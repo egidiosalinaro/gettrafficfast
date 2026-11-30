@@ -482,8 +482,22 @@ standalone post, and a reply in one's own threads, are always allowed. So:
 `placement-draft` writes the variants the surface calls for (`variantsFor`):
 a short comment and a detailed answer for threads, an issue comment for
 GitHub issues, the exact list line plus a PR description for awesome-lists,
-a reply and an article draft for LinkedIn and DEV, and only the reply on X.
+a reply and an article draft for LinkedIn and DEV, only the reply on X,
+and — on Reddit only — an original text post beside the two replies.
 Answer first.
+
+**An original Reddit post, for a profile that has not published.** Reddit
+removes replies from profiles that have not published, so a reply on its
+own does not survive on a new or thin profile. The same discovered thread
+is why the post exists: that subreddit is where engines already read.
+`original_post` is a text submission, not a comment. The title is the first
+line, a blank line, then the body. It names no product and carries no URL,
+the same rule as a reply. **Copy & open subreddit** puts the title in
+Reddit's form and the text on the clipboard. **Mark post published**
+(`mark_post_published`, `placements.published_at`) records that and leaves
+the thread open. **I posted it** on a reply is still what closes the thread.
+Nothing in this path posts. The column and the variant check are already
+in `supabase/migrations/20261102181255_placement_original_post.sql`.
 
 **A reply names no product and carries no link, on every surface.** Two
 variants still name the project once and carry one link, because naming

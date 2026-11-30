@@ -132,7 +132,8 @@ type ManualMove =
   | "unmark_published"
   | "set_published_url"
   | "mark_removed"
-  | "unmark_removed";
+  | "unmark_removed"
+  | "mark_post_published";
 
 /**
  * Whether GTF is looking for a reply's link on X at this moment: after I
@@ -433,7 +434,9 @@ export default function TodayPage() {
       const target = result.target as PlacementTargetRecord;
       if (data?.hasBusiness && !inView(target, listOf(data.view), now) && open === id) setOpenId(nextOpenId(rowIds, id));
       replaceTarget(target);
-      if (action === "mark_published") {
+      if (action === "mark_post_published") {
+        showToast({ text: "Original post recorded. The reply is still here." });
+      } else if (action === "mark_published") {
         setReplied((current) => toggled(current, id, false));
         dismissToast();
         // Recorded. GTF finds the link on X by itself where it can; elsewhere
@@ -1110,6 +1113,7 @@ export default function TodayPage() {
         onDraftAnyway={() => void followDraft(target.id, true, true)}
         onAction={(action) => void act(target.id, action)}
         onMarkPublished={(extra) => act(target.id, "mark_published", extra)}
+        onMarkPostPublished={(extra) => act(target.id, "mark_post_published", extra)}
         onSaveDraft={saveDraft}
         onSaveOwnReply={(body) => saveOwnReply(target.id, body)}
         onCorrectDraft={correctDraft}

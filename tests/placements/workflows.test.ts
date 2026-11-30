@@ -416,7 +416,9 @@ describe("placement-discovery workflow", () => {
       title: `How do I get cited by AI answer engines? (${surface} ${i})`,
       excerpt: "Our ai seo is fine, answer engines ignore us.",
       community: surface === "github" ? "acme/tool" : "r/SEO",
-      posted_at: dated ? `2026-09-${String(1 + i).padStart(2, "0")}T00:00:00Z` : null,
+      // Inside the 90-day GitHub reply window, and still ordered. A fixed
+      // September date falls out of that window once the clock passes it.
+      posted_at: dated ? daysBefore(80 - i) : null,
       score: dated ? 3 : null,
       comment_count: dated ? 4 : null,
       found_for: "ai seo",
@@ -1433,7 +1435,7 @@ describe("placement-draft workflow", () => {
     expect(audited).toMatchObject({ status: "drafted" });
     const saved = db.tables.placements[0] as { audit_status: string; agent_version: number; audit: { checks: Array<{ id: string; status: string }> } };
     expect(saved.audit_status).toBe("passed");
-    expect(saved.agent_version).toBe(23);
+    expect(saved.agent_version).toBe(24);
     expect(saved.audit.checks.find((c) => c.id === "follows_your_notes")?.status).toBe("pass");
   });
 

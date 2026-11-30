@@ -198,6 +198,8 @@ describe("workflow transitions", () => {
     expect(transition("drafted", "approve")).toBe("approved");
     expect(transition("qualified", "mark_published")).toBe("published_manually");
     expect(transition("approved", "mark_published")).toBe("published_manually");
+    expect(transition("drafted", "mark_post_published")).toBe("drafted");
+    expect(transition("published_manually", "mark_post_published")).toBeNull();
     expect(transition("published_manually", "approve")).toBeNull();
     expect(transition("discovered", "approve")).toBeNull();
     expect(transition("rejected", "reopen")).toBe("qualified");
@@ -244,12 +246,18 @@ describe("workflow transitions", () => {
     expect(preferredDraft(drafts)?.id).toBe("article");
     expect(preferredDraft([{ id: "a", auditStatus: "blocked" }])?.id).toBe("a");
     expect(preferredDraft([])).toBeNull();
+    expect(
+      preferredDraft([
+        { id: "post", auditStatus: "passed", variant: "original_post" },
+        { id: "reply", auditStatus: "passed", variant: "short_comment" },
+      ])?.id
+    ).toBe("reply");
   });
 
   it("proposes the draft shapes a surface can take", () => {
     expect(variantsFor("github", "repository")).toEqual(["github_pr_proposal"]);
     expect(variantsFor("github", "issue")).toEqual(["github_issue"]);
-    expect(variantsFor("reddit", "thread")).toEqual(["short_comment", "detailed_answer"]);
+    expect(variantsFor("reddit", "thread")).toEqual(["short_comment", "detailed_answer", "original_post"]);
     // On X only the reply: the long form is an X Article, a separate use.
     expect(variantsFor("x", "post")).toEqual(["short_comment"]);
     expect(variantsFor("x", "article")).toEqual(["short_comment"]);
@@ -294,6 +302,23 @@ describe("planManualAction", () => {
     expect(thread).toMatchObject({ ok: false, httpStatus: 400 });
     const good = planManualAction({ status: "drafted", ...onX }, { action: "mark_published", publishedUrl: reply }, now);
     expect(good.ok && good.patch.published_url).toBe(reply);
+  });
+
+  it("records an original post on the draft and leaves the thread open", () => {
+    const plan = planManualAction(
+      { status: "drafted", surface: "reddit", url: "https://www.reddit.com/r/SEO/comments/1abc2d/x/" },
+      { action: "mark_post_published", placementId: "11111111-1111-4111-8111-111111111111" },
+      now
+    );
+    expect(plan).toEqual({
+      ok: true,
+      status: "drafted",
+      patch: {},
+      recordOriginalPost: { placementId: "11111111-1111-4111-8111-111111111111", publishedAt: now.toISOString() },
+    });
+    expect(
+      planManualAction({ status: "drafted", surface: "reddit", url: "https://www.reddit.com/r/SEO/comments/1abc2d/x/" }, { action: "mark_post_published" }, now)
+    ).toMatchObject({ ok: false, httpStatus: 400 });
   });
 
   it("refuses I posted it where it cannot be said, in the person's words", () => {

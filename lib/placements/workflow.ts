@@ -35,6 +35,7 @@ export const PLACEMENT_VARIANTS = [
   "article_draft",
   "github_issue",
   "github_pr_proposal",
+  "original_post",
 ] as const;
 export type PlacementVariant = (typeof PLACEMENT_VARIANTS)[number];
 
@@ -65,10 +66,11 @@ export const MANUAL_ACTIONS = [
   "dismiss",
   "snooze",
   "reopen",
+  "mark_post_published",
 ] as const;
 export type ManualAction = (typeof MANUAL_ACTIONS)[number];
 
-const MOVES: Record<Exclude<ManualAction, "snooze">, { from: TargetStatus[]; to: TargetStatus }> = {
+const MOVES: Record<Exclude<ManualAction, "snooze" | "mark_post_published">, { from: TargetStatus[]; to: TargetStatus }> = {
   approve: { from: ["qualified", "drafted", "needs_review"], to: "approved" },
   mark_published: { from: ["qualified", "drafted", "needs_review", "approved"], to: "published_manually" },
   // The Undo of "I posted it": back to an open row, as it was a moment ago.
@@ -84,8 +86,9 @@ const MOVES: Record<Exclude<ManualAction, "snooze">, { from: TargetStatus[]; to:
 
 /** The status after a manual action, or null when the move is not allowed. */
 export function transition(current: TargetStatus, action: ManualAction): TargetStatus | null {
-  if (action === "snooze") {
-    // Snoozing hides, it does not move: a snoozed row keeps its status.
+  if (action === "snooze" || action === "mark_post_published") {
+    // Snoozing hides, and recording an original post keeps the thread open
+    // for the reply. Neither move changes the status.
     return ["qualified", "drafted", "needs_review", "approved"].includes(current) ? current : null;
   }
   const move = MOVES[action];
@@ -147,6 +150,13 @@ export function variantsFor(surface: string, kind: string): PlacementVariant[] {
     // two calls, the second only to rewrite an article nobody wanted.
     return ["short_comment"];
   }
+  if (surface === "reddit") {
+    // The replies, and a text post the same subreddit can take. Reddit
+    // removes replies from a profile that has not published, so the post
+    // is what that profile submits first. Still three variants: the draft
+    // call's schema stops at three.
+    return ["short_comment", "detailed_answer", "original_post"];
+  }
   if (surface === "linkedin" || surface === "devto") {
     // A reply under the post, or a piece on the owner's own account.
     return ["short_comment", "article_draft"];
@@ -198,9 +208,20 @@ export function draftPrerequisite(businessName: string, voice: VoiceSettings): s
  * blocked one is what is left when nothing passed. Ties keep the order the
  * drafts were written in.
  */
-export function preferredDraft<T extends { auditStatus: string }>(drafts: readonly T[]): T | null {
-  const rank = (status: string) => (status === "passed" ? 0 : status === "warning" ? 1 : 2);
-  return [...drafts].sort((a, b) => rank(a.auditStatus) - rank(b.auditStatus))[0] ?? null;
+/** A new submission, not a reply under the thread. */
+export function isOriginalPost(variant: string): boolean {
+  return variant === "original_post";
+}
+
+export function preferredDraft<T extends { auditStatus: string; variant?: string }>(drafts: readonly T[]): T | null {
+  // A reply the gate passed is what the queue opens on. An original post at
+  // the same verdict stays one tab away: a thin profile publishes it first,
+  // and the reply is still the answer to the thread.
+  const rank = (draft: T) => {
+    const audit = draft.auditStatus === "passed" ? 0 : draft.auditStatus === "warning" ? 1 : 2;
+    return audit * 2 + (draft.variant === "original_post" ? 1 : 0);
+  };
+  return [...drafts].sort((a, b) => rank(a) - rank(b))[0] ?? null;
 }
 
 export interface ManualActionInput {
@@ -215,7 +236,13 @@ export interface ManualActionInput {
 }
 
 export type ManualActionPlan =
-  | { ok: true; status: TargetStatus; patch: Record<string, unknown> }
+  | {
+      ok: true;
+      status: TargetStatus;
+      patch: Record<string, unknown>;
+      /** Set on the draft, not the thread: the reply stays available. */
+      recordOriginalPost?: { placementId: string; publishedAt: string };
+    }
   | { ok: false; httpStatus: 400 | 409; error: string };
 
 /** What the action route says when a move is not allowed, in the person's words. */
@@ -233,6 +260,8 @@ function refusedMove(action: ManualAction): string {
       return "This reply is not marked as removed.";
     case "reopen":
       return "This post is already in your inbox.";
+    case "mark_post_published":
+      return "This original post can't be marked as posted yet.";
     default:
       return "This post can't be changed that way any more. Reload the page.";
   }
@@ -337,6 +366,17 @@ export function planManualAction(
       patch.dismissed_reason = null;
       patch.snoozed_until = null;
       break;
+    case "mark_post_published": {
+      if (!input.placementId) return { ok: false, httpStatus: 400, error: "An original post draft is required." };
+      // The thread is not the thing that was published. The draft row records
+      // the moment, and the reply stays in the inbox.
+      return {
+        ok: true,
+        status: next,
+        patch: {},
+        recordOriginalPost: { placementId: input.placementId, publishedAt: iso },
+      };
+    }
   }
   return { ok: true, status: next, patch };
 }

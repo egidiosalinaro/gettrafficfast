@@ -42,6 +42,12 @@ export interface PlacementDraftRecord {
   auditStatus: AuditResult["status"];
   agentVersion: number;
   updatedAt: string;
+  /**
+   * When the person submitted this draft. Set on an original Reddit post so
+   * the thread stays open for the reply. Absent on a payload from before the
+   * column was read.
+   */
+  publishedAt?: string | null;
 }
 
 export interface PlacementTargetRecord {
@@ -376,7 +382,7 @@ export const TARGET_COLUMNS =
   "id, surface, kind, url, title, excerpt, community, author, posted_at, posted_at_precision, score, comment_count, found_for, found_via, status, qualify_score, qualify_reason, qualify_angle, qualified_by, qualified_at, topic, intent, fresh_until, snoozed_until, review_note, dismissed_reason, published_url, published_at, published_note, published_text, aeo_query_id, selected_placement_id, last_seen_at, created_at";
 
 export const DRAFT_COLUMNS =
-  "id, target_id, variant, body, link_url, claims, audit, audit_status, agent_version, updated_at";
+  "id, target_id, variant, body, link_url, claims, audit, audit_status, agent_version, updated_at, published_at";
 
 export function mapDraft(row: Row): PlacementDraftRecord {
   return {
@@ -389,6 +395,7 @@ export function mapDraft(row: Row): PlacementDraftRecord {
     auditStatus: row.audit_status as AuditResult["status"],
     agentVersion: Number(row.agent_version ?? 1),
     updatedAt: row.updated_at as string,
+    publishedAt: row.published_at == null ? null : String(row.published_at),
   };
 }
 

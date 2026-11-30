@@ -43,6 +43,18 @@ const base = {
 };
 
 describe("placement-draft prompt", () => {
+  it("asks for an original Reddit post only when that variant is requested", () => {
+    const withPost = buildPlacementDraftPrompt(
+      PlacementDraftInput.parse({ ...base, variants: ["short_comment", "detailed_answer", "original_post"] })
+    );
+    expect(withPost).toContain("original_post, is not a reply");
+    expect(withPost).toContain("Reddit removes replies from a profile that has not published");
+    expect(withPost).toContain("Never name GetTrafficFast");
+    expect(withPost).toContain("original_post: a new Reddit text post, not a reply.");
+    const repliesOnly = buildPlacementDraftPrompt(PlacementDraftInput.parse(base));
+    expect(repliesOnly).not.toContain("original_post, is not a reply");
+  });
+
   it("defaults the voice and the approach when the caller gives none", () => {
     const parsed = PlacementDraftInput.parse(base);
     expect(parsed.voice).toEqual(DEFAULT_VOICE_SETTINGS);
@@ -491,7 +503,7 @@ describe("placement-draft output", () => {
     expect(article.variant).toBe("article_draft");
     expect(article.body).toContain("GetTrafficFast (https://gettrafficfa.st)");
     expect(article.linkUrl).toBe("https://gettrafficfa.st");
-    expect(placementDraftAgent.version).toBe(23);
+    expect(placementDraftAgent.version).toBe(24);
   });
 
   it("leaves a URL the model wrote into a reply where it is, so the gate refuses it and the rewrite is told why", async () => {

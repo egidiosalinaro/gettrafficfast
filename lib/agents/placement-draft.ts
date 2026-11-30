@@ -395,6 +395,8 @@ const VARIANT_BRIEF: Record<(typeof PLACEMENT_VARIANTS)[number], string> = {
     "github_issue: a comment on the issue, technical and concise, addressing the maintainers: what the problem is and how it can be solved. No product named, no link.",
   github_pr_proposal:
     "github_pr_proposal: the exact line(s) to add to the list, in the list's existing format, followed by a two-sentence PR description. Nothing promotional.",
+  original_post:
+    "original_post: a new Reddit text post, not a reply. Line 1 is the title (a question or a concrete observation a regular of that subreddit would post, under 120 characters, no brand, no URL). A blank line. Then the body, 80–180 words, at least 60 words in the whole post, plain paragraphs, no headings, no emoji. It stands alone on the thread's topic. No business name, no domain, no URL. linkUrl is null.",
 };
 
 /**
@@ -708,7 +710,13 @@ export function buildPlacementDraftPrompt(
   const staleRule = staleFactsRule(input.staleFacts, "the voice section");
   const recentRule = recentFactsRule(input.recentFacts);
 
+  const original = input.variants.includes("original_post");
   return `You are writing a reply to a public discussion in the name of a business owner. The owner will read it, edit it and paste it by hand under their own name. Nothing you write is posted automatically.
+${
+  original
+    ? `One variant, original_post, is not a reply. It is a new text post in ${input.thread.community.trim() || "the same subreddit"}, about this thread's topic, because that is where answer engines already read. Reddit removes replies from a profile that has not published, so this post is what that profile submits first. Never name ${name}, any product, or any domain. No URL. Do not address the thread's author. Nothing is posted automatically, including that post.\n`
+    : ""
+}
 
 The business:
 ${business}
@@ -772,7 +780,7 @@ Return JSON, with "reading" first, before any variant: { "reading": { "tone": ${
 
 export const placementDraftAgent: Agent<PlacementDraftInput, PlacementDraftOutput> = {
   name: "placement-draft",
-  version: 23,
+  version: 24,
   inputSchema: PlacementDraftInput,
   outputSchema: PlacementDraftOutput,
 

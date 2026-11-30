@@ -28,6 +28,7 @@ const VARIANT_NAME: Record<string, string> = {
   article_draft: "The post",
   github_issue: "The issue comment",
   github_pr_proposal: "The list entry",
+  original_post: "The original post",
 };
 
 /**

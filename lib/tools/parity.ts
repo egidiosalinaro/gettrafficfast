@@ -42,6 +42,7 @@ export const ROUTE_PARITY: Readonly<Record<string, ParityEntry>> = {
   "POST /api/placements/[id]/action": {
     tools: [
       "mark_reply_posted",
+      "mark_original_post_published",
       "unmark_reply_posted",
       "set_reply_link",
       "mark_reply_removed",
@@ -165,6 +166,7 @@ export const ROUTE_PARITY: Readonly<Record<string, ParityEntry>> = {
  */
 export const MANUAL_ACTION_PARITY: Readonly<Record<ManualAction, string | { except: "legacy"; note: string }>> = {
   mark_published: "mark_reply_posted",
+  mark_post_published: "mark_original_post_published",
   unmark_published: "unmark_reply_posted",
   set_published_url: "set_reply_link",
   mark_removed: "mark_reply_removed",

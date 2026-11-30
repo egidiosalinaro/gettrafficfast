@@ -9,6 +9,8 @@ import { repeatedFacts } from "./fact-repeats";
 import { unrecordedEvents } from "./first-hand-events";
 import { undeclaredNumberSentences } from "./numeric-claims";
 import { variantCarriesLink, variantNamesBusiness } from "./link";
+import { splitOriginalPost } from "./original-post";
+import { isOriginalPost } from "./workflow";
 import { contentTokens, overlap } from "./rules";
 import type { DraftImages } from "./media";
 import type { PostReading } from "./reading";
@@ -674,6 +676,8 @@ const LENGTH_LIMITS: Record<PlacementVariant, { minWords: number; maxChars: numb
   article_draft: { minWords: 300, maxChars: 20_000 },
   github_issue: { minWords: 40, maxChars: 6_000 },
   github_pr_proposal: { minWords: 20, maxChars: 4_000 },
+  // A text post a new profile can submit: long enough to be a post, short of a blog dump.
+  original_post: { minWords: 60, maxChars: 4_000 },
 };
 
 /** X's limit for a reply, and what X counts a link as: every URL is wrapped to 23 characters. */
@@ -1001,6 +1005,33 @@ export function auditDraft(draft: DraftForAudit, ctx: AuditContext): AuditResult
     });
   }
 
+  // An original post is a submission, not a comment. The title is the first
+  // line. A brand or a link in it is what a profile that has not published loses.
+  if (isOriginalPost(draft.variant)) {
+    const split = splitOriginalPost(body);
+    const title = split?.title ?? "";
+    const titleBrand = countMatches(title, brand) > 0;
+    const titleUrl = hasUrl(title);
+    const titleOk = Boolean(split) && title.length >= 12 && title.length <= 300 && !titleBrand && !titleUrl;
+    const titleDetail = !split
+      ? "Needs a title on the first line, then a blank line, then the post."
+      : titleUrl
+        ? "The title contains a link. A new profile's post cannot."
+        : titleBrand
+          ? `The title names ${businessName}. A new profile's first post cannot.`
+          : title.length < 12
+            ? "The title is too short to be a post."
+            : title.length > 300
+              ? "Reddit titles stop at 300 characters."
+              : "A title, then a text post, with no brand and no link in the title.";
+    checks.push({
+      id: "new_profile",
+      label: "A profile that has not published can submit this",
+      status: titleOk ? "pass" : "fail",
+      detail: titleDetail,
+    });
+  }
+
   // 6. Not spam.
   const capsWords = (body.match(/\b[A-Z]{4,}\b/g) ?? []).filter((w) => !["HTML", "JSON", "API", "SEO", "AEO", "URL", "HTTP", "HTTPS", "CSS"].includes(w));
   const exclamations = (body.match(/!/g) ?? []).length;
@@ -1101,16 +1132,18 @@ export function auditDraft(draft: DraftForAudit, ctx: AuditContext): AuditResult
   const carriesUrl = variantCarriesLink(draft.variant, ctx.thread.surface);
   let linkStatus: CheckStatus = "pass";
   let linkDetail: string;
-  const linkLabel = carriesUrl ? "One link to your own site, beside the name" : "No link in the reply";
+  const originalPost = isOriginalPost(draft.variant);
+  const linkLabel = carriesUrl ? "One link to your own site, beside the name" : originalPost ? "No link in the post" : "No link in the reply";
   if (!carriesUrl) {
     if (hasUrl(body) || draft.linkUrl) {
       linkStatus = "fail";
-      linkDetail =
-        ctx.thread.surface === "reddit"
+      linkDetail = originalPost
+        ? "A profile that has not published loses a post that contains a link. Leave every URL out."
+        : ctx.thread.surface === "reddit"
           ? "Reddit removes a comment that contains a link. Leave every URL out."
           : "A reply carries no link: readers find the business through the profile. Leave every URL out.";
     } else {
-      linkDetail = "No URL in the reply.";
+      linkDetail = originalPost ? "No URL. A text post is what a new profile can publish." : "No URL in the reply.";
     }
   } else if (!draft.linkUrl) {
     if (site) {

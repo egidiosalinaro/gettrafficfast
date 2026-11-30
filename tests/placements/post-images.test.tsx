@@ -109,7 +109,7 @@ describe("the cass_builds post: the drafter sees the screenshot", () => {
     // Seen: the check passes, as a note.
     const record = draftImagesRecord(plan, result.output.images);
     expect(record).toEqual({ inPost: 1, seen: 1, note: null });
-    expect(placementDraftAgent.version).toBe(23);
+    expect(placementDraftAgent.version).toBe(24);
   });
 
   it("says the rule in the words the owner asked for, with the poster's alt text", () => {

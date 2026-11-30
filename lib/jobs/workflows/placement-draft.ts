@@ -29,7 +29,8 @@ import { pickVoiceExamples, readPostedReplies } from "@/lib/placements/voice-exa
 import { loadRecentReplies, recentFacts } from "@/lib/placements/recent-facts";
 import { RecentFacts } from "@/lib/voice/fact-rules";
 import { PERSON_VERDICT, angleFromVerdict, angleIsPitch, toThreads, type TargetRow } from "@/lib/placements/qualification";
-import { draftPrerequisite, statusAfterAudit, variantsFor } from "@/lib/placements/workflow";
+import { splitOriginalPost } from "@/lib/placements/original-post";
+import { draftPrerequisite, isOriginalPost, statusAfterAudit, variantsFor } from "@/lib/placements/workflow";
 import { declinedByModelMessage, declinedMessage } from "@/lib/placements/draft-progress";
 import { parseAeoSettings } from "@/lib/visibility/settings";
 import { parseVoiceSettings, voiceForWriter } from "@/lib/voice/settings";
@@ -487,6 +488,20 @@ export const placementDraftWorkflow: Workflow = {
         const ready = (drafts: DraftVariant[]) =>
           drafts.map((variant) => {
             if (variant.variant === "github_pr_proposal") return { variant, removed: null };
+            if (isOriginalPost(variant.variant)) {
+              // withoutTells rejoins with spaces, which would delete the blank
+              // line the title needs. The title stays; only the post under it
+              // is cleaned, and only when a tell was actually removed.
+              const split = splitOriginalPost(variant.body);
+              const source = split?.text ?? variant.body;
+              const repaired = repairDraft(source, brandNames);
+              const cleaned = withoutTells(repaired, variant.variant);
+              const flat = repaired.replace(/\s+/g, " ").trim();
+              const text = cleaned === flat ? repaired.trim() : cleaned;
+              const body = split ? `${split.title}\n\n${text}` : text;
+              const removed = text === repaired.trim() ? null : removedTellsProblem(tellsIn(repaired, variant.variant));
+              return { variant: { ...variant, linkUrl: null, body }, removed };
+            }
             const repaired = repairDraft(variant.body, brandNames);
             const body = withoutTells(repaired, variant.variant);
             const removed = body === repaired ? null : removedTellsProblem(tellsIn(repaired, variant.variant));

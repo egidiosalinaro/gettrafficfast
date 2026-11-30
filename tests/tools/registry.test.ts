@@ -59,7 +59,7 @@ describe("TOOLS", () => {
   const names = TOOLS.list().map((t) => t.name);
 
   it("serves Today, then the Replies surface under its agreed names, first", () => {
-    expect(names.slice(0, 25)).toEqual([
+    expect(names.slice(0, 26)).toEqual([
       "whoami",
       "get_today",
       "list_reply_inbox",
@@ -75,6 +75,7 @@ describe("TOOLS", () => {
       "correct_reply_draft",
       "get_reply_intent_url",
       "mark_reply_posted",
+      "mark_original_post_published",
       "unmark_reply_posted",
       "set_reply_link",
       "paste_reply_links",
@@ -148,7 +149,7 @@ describe("TOOLS", () => {
       const input = TOOLS.get(name)!.input as unknown as z.ZodObject;
       expect(input.safeParse({ confirm: false }).success, name).toBe(false);
     }
-    const allowed = ["add_x_post", "mark_reply_posted", "publish_article", "post_on_x"];
+    const allowed = ["add_x_post", "mark_reply_posted", "mark_original_post_published", "publish_article", "post_on_x"];
     expect(names.some((n) => /(^|_)(post|publish|send|tweet)(_|$)/.test(n) && !allowed.includes(n))).toBe(false);
   });
 

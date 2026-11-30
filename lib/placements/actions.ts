@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { MANUAL_ACTIONS, isTargetStatus, planManualAction, type ManualActionInput } from "./workflow";
+import { MANUAL_ACTIONS, isOriginalPost, isTargetStatus, planManualAction, type ManualActionInput } from "./workflow";
 import { mapTarget, TARGET_COLUMNS, type PlacementTargetRecord } from "./read";
 import { capturePublishedText } from "./published-text";
 import { loadMedia, withMedia } from "./media";
@@ -103,6 +103,51 @@ export async function applyManualAction(params: {
     params.now
   );
   if (!plan.ok) return { ok: false, status: plan.httpStatus, error: plan.error };
+
+  // The original post is recorded on its draft. The thread stays open, so
+  // the reply can still be copied. A draft that is not an original post is
+  // refused: "I posted it" on a reply is mark_published.
+  if (plan.recordOriginalPost) {
+    const { placementId, publishedAt } = plan.recordOriginalPost;
+    const { data: draft } = await supabase
+      .from("placements")
+      .select("id, variant")
+      .eq("id", placementId)
+      .eq("target_id", id)
+      .eq("business_id", businessId)
+      .maybeSingle();
+    if (!draft || !isOriginalPost(String(draft.variant))) {
+      return { ok: false, status: 400, error: "That draft is not an original post on this thread." };
+    }
+    const { error: postError } = await supabase
+      .from("placements")
+      .update({ published_at: publishedAt, updated_at: publishedAt })
+      .eq("id", placementId)
+      .eq("target_id", id)
+      .eq("business_id", businessId);
+    if (postError) return { ok: false, status: 500, error: postError.message };
+    const { data, error } = await supabase
+      .from("placement_targets")
+      .select(TARGET_COLUMNS)
+      .eq("id", id)
+      .eq("business_id", businessId)
+      .maybeSingle();
+    if (error) return { ok: false, status: 500, error: error.message };
+    if (!data) return { ok: false, status: 404, error: TARGET_GONE };
+    const [removals, media, referenced, searches] = await Promise.all([
+      loadRemovals(supabase, businessId, [id]),
+      loadMedia(supabase, businessId, [id]),
+      loadReferenced(supabase, businessId, [id]),
+      loadLinkSearches(supabase, [id]),
+    ]);
+    return {
+      ok: true,
+      target: mapTarget(
+        withLinkSearch(withReferenced(withMedia(withRemoval(data as Record<string, unknown>, removals), media), referenced), searches)
+      ),
+    };
+  }
+
   const patch = plan.patch;
   const savedUrl = typeof patch.published_url === "string" ? patch.published_url : null;
   const previousUrl = typeof current.published_url === "string" ? current.published_url : null;

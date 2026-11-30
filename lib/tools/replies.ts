@@ -796,6 +796,19 @@ export const markReplyPosted = defineTool({
   },
 });
 
+export const markOriginalPostPublished = defineTool({
+  name: "mark_original_post_published",
+  title: "Mark the original post published",
+  description:
+    "Records that the person submitted the original Reddit post themselves. The thread stays open so the reply can still be copied. This records; it never posts to Reddit.",
+  input: z.object({ targetId: TargetId, draftId: DraftId }),
+  output: TargetOutput,
+  scope: "write",
+  paid: false,
+  owns: { targetId: "placement_targets", draftId: "placements" },
+  handler: (ctx, input) => manualAction(ctx, input.targetId, { action: "mark_post_published", placementId: input.draftId }),
+});
+
 export const unmarkReplyPosted = defineTool({
   name: "unmark_reply_posted",
   title: "Undo I posted it",
@@ -1062,6 +1075,7 @@ export const REPLIES_TOOLS = [
   correctReplyDraft,
   getReplyIntentUrl,
   markReplyPosted,
+  markOriginalPostPublished,
   unmarkReplyPosted,
   setReplyLink,
   pasteReplyLinks,

@@ -11,7 +11,8 @@ import { xReplyIntentUrl } from "@/lib/placements/intent";
 import { xReplyAllowance } from "@/lib/placements/x-reply-allowed";
 import { surfaceLabel } from "@/lib/placements/surfaces";
 import { draftWaitMessage, type DraftFailureKind } from "@/lib/placements/draft-progress";
-import { OPEN_STATUSES, isHumanWritten, preferredDraft, takesReply } from "@/lib/placements/workflow";
+import { redditSubmitUrl, splitOriginalPost } from "@/lib/placements/original-post";
+import { OPEN_STATUSES, isHumanWritten, isOriginalPost, preferredDraft, takesReply } from "@/lib/placements/workflow";
 import { aiCitationLine } from "@/lib/placements/ai-citation";
 import { MEDIA_UNREAD_LINE, imageUrlOf, showsUnreadImage } from "@/lib/placements/media";
 import { cn } from "@/lib/utils";
@@ -84,6 +85,7 @@ const VARIANT_LABEL: Record<string, string> = {
   article_draft: "Post",
   github_issue: "Issue comment",
   github_pr_proposal: "PR proposal",
+  original_post: "Original post",
 };
 
 /** What J/K's siblings press on the open item: set by the item, called by the page's shortcuts. */
@@ -118,6 +120,11 @@ export interface ReplyItemProps {
   onAction: (action: "dismiss" | "snooze" | "reopen") => void;
   /** "I posted it": null once recorded, else the server's sentence. */
   onMarkPublished: (extra: { placementId?: string | null }) => Promise<string | null>;
+  /**
+   * "I posted it" for an original Reddit post. Records the draft and leaves
+   * the thread open. Absent: the reply's mark is used, which closes the thread.
+   */
+  onMarkPostPublished?: (extra: { placementId?: string | null }) => Promise<string | null>;
   onSaveDraft: (draftId: string, body: string, linkUrl: string | null) => Promise<SaveDraftResult>;
   onSaveOwnReply: (body: string) => Promise<SaveDraftResult>;
   onCorrectDraft: (draftId: string, reason: string, body: string | null) => Promise<CorrectionResult>;
@@ -150,6 +157,7 @@ export function ReplyItem({
   onDraftAnyway,
   onAction,
   onMarkPublished,
+  onMarkPostPublished,
   onSaveDraft,
   onSaveOwnReply,
   onCorrectDraft,
@@ -179,7 +187,8 @@ export function ReplyItem({
     setPosting(true);
     setPostError(null);
     try {
-      setPostError(await onMarkPublished({ placementId: draft.id }));
+      const record = draft && isOriginalPost(draft.variant) && onMarkPostPublished ? onMarkPostPublished : onMarkPublished;
+      setPostError(await record({ placementId: draft.id }));
     } finally {
       setPosting(false);
     }
@@ -698,6 +707,7 @@ function DraftBlock({
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const original = isOriginalPost(draft.variant);
   const reply = async (anyway: boolean) => {
     if (replying || saving || rewriting) return;
     setReplying(true);
@@ -711,9 +721,11 @@ function DraftBlock({
         anyway,
         body,
         save,
-        urlFor: (text) => intentFor(text) ?? target.url,
+        urlFor: (text) =>
+          original ? redditSubmitUrl(target.community, splitOriginalPost(text)?.title ?? "") : (intentFor(text) ?? target.url),
         copy: async (text) => {
-          if (await copyText(text)) flash();
+          const payload = original ? (splitOriginalPost(text)?.text ?? text) : text;
+          if (await copyText(payload)) flash();
         },
         open: (url) => openIn(reserved, url),
         then: canAct ? () => onRepliedChange(true) : undefined,
@@ -940,6 +952,13 @@ function DraftBlock({
         </ul>
       )}
 
+      {original && (
+        <p className="text-xs text-muted-foreground">
+          A new post for this subreddit, not a reply. Submit it first if this profile has not published: Reddit removes replies from profiles
+          that have not. It names no product. The first line is the title.
+        </p>
+      )}
+
       {/* One primary button: Reply, then I posted it in the same place. */}
       {replied && canAct ? (
         <Actions
@@ -975,7 +994,7 @@ function DraftBlock({
               ) : (
                 <Reply className="h-4 w-4" aria-hidden="true" />
               )}{" "}
-              {copied ? "Copied, opening…" : stopped ? "Reply anyway" : replyLabel(surface)}
+              {copied ? "Copied, opening…" : stopped ? (original ? "Post anyway" : "Reply anyway") : original ? "Copy & open subreddit" : replyLabel(surface)}
             </button>
             )
           }
