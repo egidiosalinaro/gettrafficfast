@@ -61,13 +61,13 @@ describe("parseChatGptResponse", () => {
 describe("isChatGptCitationsEnabled", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("needs both the switch and the key: the key alone is not consent to spend", () => {
-    vi.stubEnv("OPENAI_API_KEY", "sk-test-fictional");
+  it("is on when the key is present, off without it, and off when the operator says false", () => {
     vi.stubEnv("CITATIONS_CHATGPT", "");
-    expect(isChatGptCitationsEnabled()).toBe(false);
-    vi.stubEnv("CITATIONS_CHATGPT", "true");
-    expect(isChatGptCitationsEnabled()).toBe(true);
     vi.stubEnv("OPENAI_API_KEY", "");
+    expect(isChatGptCitationsEnabled()).toBe(false);
+    vi.stubEnv("OPENAI_API_KEY", "sk-test-fictional");
+    expect(isChatGptCitationsEnabled()).toBe(true);
+    vi.stubEnv("CITATIONS_CHATGPT", "false");
     expect(isChatGptCitationsEnabled()).toBe(false);
   });
 });

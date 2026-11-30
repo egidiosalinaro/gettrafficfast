@@ -362,9 +362,15 @@ Before adding a loop that calls a provider, work out what it costs per run
 and cap it.
 
 **Cost must never switch itself on.** A feature that spends money is opt-in
-behind an env var, even when the API key is already present. Search-grounded
-Gemini, Perplexity, Serper, image generation, Autopilot: the key existing
-is not consent to spend.
+behind an env var, even when the API key is already present. Serper, image
+generation, Autopilot: the key existing is not consent to spend.
+
+One exception, the owner's decision of 2026-12-01: the answer engines of the
+citation checks (ChatGPT, Claude, Gemini, Perplexity) are on when their key
+is present, so the founder only pastes a key. Their spend is bounded by the
+sweeps' caps, not by a switch, and `CITATIONS_<ENGINE>=false` turns one off
+(`docs/CITATIONS.md`, "Cost per engine per week"). Do not extend this to
+another paid feature without the owner's decision.
 
 Agents honour `AgentContext.budget`. A resumed job must not restart the
 budget from zero (`docs/AGENT_RUNTIME.md`).

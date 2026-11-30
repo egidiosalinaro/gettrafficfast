@@ -1,5 +1,5 @@
 import { CitationProvider } from "./types";
-import { PerplexityCitationProvider } from "./perplexity";
+import { isPerplexityCitationsEnabled, PerplexityCitationProvider } from "./perplexity";
 import { GeminiCitationProvider, isGeminiCitationsEnabled } from "./gemini";
 import { ChatGptCitationProvider, isChatGptCitationsEnabled } from "./chatgpt";
 import { ClaudeCitationProvider, isClaudeCitationsEnabled } from "./claude";
@@ -25,8 +25,7 @@ export function getCitationProviders(): CitationProvider[] {
 
   const providers: CitationProvider[] = [];
 
-  // ChatGPT and Claude with their official web search tools. Each is opt-in
-  // by its own flag because its key exists for other work (images, writing).
+  // Each engine is on when its key is present (engineEnabled, ./types).
   if (isChatGptCitationsEnabled()) {
     providers.push(new ChatGptCitationProvider(process.env.OPENAI_API_KEY as string));
   }
@@ -34,16 +33,13 @@ export function getCitationProviders(): CitationProvider[] {
     providers.push(new ClaudeCitationProvider(process.env.ANTHROPIC_API_KEY as string));
   }
 
-  // Gemini with Google Search grounding: no new vendor, it reuses the key the
-  // platform already has. Opt-in because grounded queries are billed.
   if (isGeminiCitationsEnabled()) {
     providers.push(new GeminiCitationProvider(process.env.GEMINI_API_KEY as string));
   }
 
-  const perplexityKey = process.env.PERPLEXITY_API_KEY;
-  if (perplexityKey) {
+  if (isPerplexityCitationsEnabled()) {
     providers.push(
-      new PerplexityCitationProvider(perplexityKey, process.env.PERPLEXITY_MODEL || undefined)
+      new PerplexityCitationProvider(process.env.PERPLEXITY_API_KEY as string, process.env.PERPLEXITY_MODEL || undefined)
     );
   }
 

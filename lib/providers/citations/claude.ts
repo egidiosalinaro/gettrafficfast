@@ -6,6 +6,7 @@ import {
   CitationQuery,
   CitationSource,
   domainOf,
+  engineEnabled,
   retryAfterSecondsFrom,
 } from "./types";
 
@@ -14,8 +15,7 @@ import {
  * tool, which returns the pages the answer cites as `web_search_result_location`
  * citations on its text blocks.
  *
- * Opt-in by `CITATIONS_CLAUDE=true`: `ANTHROPIC_API_KEY` already exists for
- * writing, and that key existing is not consent to pay for searches.
+ * On when `ANTHROPIC_API_KEY` is set (`CITATIONS_CLAUDE=false` turns it off).
  *
  * Only cited pages are sources, never every search result the tool returned:
  * a page Claude read and did not cite was not cited.
@@ -30,7 +30,7 @@ const MAX_SEARCHES = 1;
 const MAX_OUTPUT_TOKENS = 1_024;
 
 export function isClaudeCitationsEnabled(): boolean {
-  return process.env.CITATIONS_CLAUDE === "true" && Boolean(process.env.ANTHROPIC_API_KEY);
+  return engineEnabled("CITATIONS_CLAUDE", process.env.ANTHROPIC_API_KEY);
 }
 
 interface TextCitation {

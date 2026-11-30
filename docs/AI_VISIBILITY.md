@@ -13,7 +13,7 @@ with its sources. The prompt set and these settings are under it,
 words. Sentiment, an averaged visibility score, and engines this deployment
 does not ask are not shown: Copilot and Google AI Overviews never (no
 official API with sources; docs/CITATIONS.md), and ChatGPT, Claude, Gemini or
-Perplexity whenever its switch or key is missing. Each engine that is asked
+Perplexity whenever its key is missing. Each engine that is asked
 gets its own row.
 
 `docs/CITATIONS.md` measures one article against the keyword it was written
@@ -159,10 +159,11 @@ everything): `RUN_COLUMNS` and `PROBE_COLUMNS` leave `cost_usd` out, so no
 "Run now" say what a run asks (prompts × engines, "Asks Gemini 30 of your
 35 questions once"), never a price, and the copy uses "prompt" where the
 code says query. The engines: ChatGPT with web search
-(`CITATIONS_CHATGPT=true` + `OPENAI_API_KEY`, ≈ $0.015 per prompt), Claude
-with web search (`CITATIONS_CLAUDE=true`, ≈ $0.012), Gemini with Google
-Search grounding (`CITATIONS_GEMINI=true`, ≈ $0.035 per grounded prompt) and
-Perplexity (`PERPLEXITY_API_KEY`, ≈ $0.005 per request plus tokens). Per
+(`OPENAI_API_KEY`, ≈ $0.015 per prompt), Claude with web search
+(`ANTHROPIC_API_KEY`, ≈ $0.012), Gemini with Google Search grounding
+(`GEMINI_API_KEY`, ≈ $0.035 per grounded prompt) and
+Perplexity (`PERPLEXITY_API_KEY`, ≈ $0.005 per request plus tokens), each on
+when its key is present. Per
 week at the current sample size: docs/CITATIONS.md, "Cost per engine per
 week".
 

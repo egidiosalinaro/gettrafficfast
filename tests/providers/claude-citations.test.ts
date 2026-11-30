@@ -53,11 +53,14 @@ describe("parseClaudeSearchResponse", () => {
 describe("isClaudeCitationsEnabled", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("needs the switch: the writing key existing is not consent to spend", () => {
+  it("is on with the key already there for writing, and off only when the operator says false", () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test-fictional");
     vi.stubEnv("CITATIONS_CLAUDE", "");
-    expect(isClaudeCitationsEnabled()).toBe(false);
-    vi.stubEnv("CITATIONS_CLAUDE", "true");
     expect(isClaudeCitationsEnabled()).toBe(true);
+    vi.stubEnv("CITATIONS_CLAUDE", "false");
+    expect(isClaudeCitationsEnabled()).toBe(false);
+    vi.stubEnv("CITATIONS_CLAUDE", "");
+    vi.stubEnv("ANTHROPIC_API_KEY", " ");
+    expect(isClaudeCitationsEnabled()).toBe(false);
   });
 });

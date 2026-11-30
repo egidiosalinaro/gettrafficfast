@@ -1,9 +1,9 @@
 /**
  * Which answer engines the public pages may name, and how.
  *
- * Every engine is switched on by the operator, per deployment: ChatGPT by
- * `CITATIONS_CHATGPT`, Claude by `CITATIONS_CLAUDE`, Gemini by
- * `CITATIONS_GEMINI`, Perplexity by its key. The landing used to name engines
+ * An engine is on, per deployment, when its key is present (ChatGPT by
+ * `OPENAI_API_KEY`, Claude by `ANTHROPIC_API_KEY`, Gemini by `GEMINI_API_KEY`,
+ * Perplexity by `PERPLEXITY_API_KEY`). The landing used to name engines
  * unconditionally ("Perplexity · when enabled"), which reads like a feature
  * that has not shipped. The server page reads the registry and passes the
  * list down; these helpers only turn that list into words, so a client

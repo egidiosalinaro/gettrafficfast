@@ -95,7 +95,8 @@ lifecycle code and any feature built on it:
 covering everything each run. Before adding a loop that calls a provider, work
 out what it costs per run and cap it. Cost must never switch itself on: a
 feature that spends money is opt-in behind an env var, even when the API key
-is already present.
+is already present. The one exception is the citation answer engines, on when
+their key is present (owner's decision, 2026-12-01; `AGENTS.md` §12).
 
 **No invented data.** When something is uncertain, record the uncertainty and
 say so in the UI. Never fill a gap with a plausible value.

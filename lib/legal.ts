@@ -18,7 +18,7 @@
  * line says when the text changed, not when the page was rendered. Change it
  * with the text, in the same commit.
  */
-export const LEGAL_LAST_UPDATED = "2026-11-30";
+export const LEGAL_LAST_UPDATED = "2026-12-01";
 
 /** "17 November 2026", the way the pages print LEGAL_LAST_UPDATED. */
 export function formatLegalDate(iso: string = LEGAL_LAST_UPDATED): string {
@@ -67,6 +67,8 @@ export type ProviderId =
   | "google-sign-in"
   | "youtube"
   | "anthropic"
+  | "openai"
+  | "perplexity"
   | "serper"
   | "x"
   | "unavatar";
@@ -92,6 +94,8 @@ export interface ServiceProvider {
  * The providers that process personal data for the hosted service at
  * gettrafficfa.st, as enabled in production on LEGAL_LAST_UPDATED (checked
  * against the production environment's variable names, not their values).
+ * OpenAI and Perplexity are listed ahead of their keys: an answer engine turns
+ * on when its key is pasted, with no code change (docs/LEGAL.md).
  */
 export const SERVICE_PROVIDERS: readonly ServiceProvider[] = [
   {
@@ -145,10 +149,26 @@ export const SERVICE_PROVIDERS: readonly ServiceProvider[] = [
   {
     id: "anthropic",
     name: "Anthropic (Claude API)",
-    purpose: "AI models that write and revise articles and drafts, and, where switched on, run the sampled Claude answer checks.",
+    purpose: "AI models that write and revise articles and drafts, and run the sampled Claude answer checks.",
     data: "The content the task needs, as for Google Gemini above.",
     privacyUrl: "https://www.anthropic.com/legal/privacy",
     evidence: { file: "lib/providers/llm/anthropic.ts", contains: "api.anthropic.com" },
+  },
+  {
+    id: "openai",
+    name: "OpenAI (API)",
+    purpose: "The sampled ChatGPT answer checks: asking ChatGPT, with web search, the questions your site should be cited for.",
+    data: "The question asked: one of your site's keywords or a question you chose for it. No account data.",
+    privacyUrl: "https://openai.com/policies/privacy-policy/",
+    evidence: { file: "lib/providers/citations/chatgpt.ts", contains: "api.openai.com" },
+  },
+  {
+    id: "perplexity",
+    name: "Perplexity (API)",
+    purpose: "The sampled Perplexity answer checks: asking Perplexity the questions your site should be cited for.",
+    data: "The question asked: one of your site's keywords or a question you chose for it. No account data.",
+    privacyUrl: "https://www.perplexity.ai/hub/legal/privacy-policy",
+    evidence: { file: "lib/providers/citations/perplexity.ts", contains: "api.perplexity.ai" },
   },
   {
     id: "google-search-console",
@@ -214,7 +234,7 @@ export const PUBLIC_SOURCES: readonly { id: PublicSourceId; name: string }[] = [
   { id: "devto", name: "DEV" },
 ];
 
-export type DisabledId = "openai" | "perplexity" | "reddit-api" | "resend";
+export type DisabledId = "openai-images" | "reddit-api" | "resend";
 
 /**
  * Integrations present in the code that the hosted service does not use
@@ -227,8 +247,7 @@ export const DISABLED_INTEGRATIONS: readonly {
   name: string;
   evidence: { file: string; contains: string };
 }[] = [
-  { id: "openai", name: "OpenAI (image generation, ChatGPT answer checks)", evidence: { file: "lib/providers/images/openai.ts", contains: "api.openai.com" } },
-  { id: "perplexity", name: "Perplexity (AI answer checks)", evidence: { file: "lib/providers/citations/perplexity.ts", contains: "api.perplexity.ai" } },
+  { id: "openai-images", name: "OpenAI (image generation)", evidence: { file: "lib/providers/images/openai.ts", contains: "api.openai.com" } },
   { id: "reddit-api", name: "Reddit Data API", evidence: { file: "lib/providers/discovery/reddit.ts", contains: "oauth.reddit.com" } },
   { id: "resend", name: "Resend (notification emails)", evidence: { file: "lib/notifications/email.ts", contains: "api.resend.com" } },
 ];
@@ -253,10 +272,10 @@ export const PROVIDER_MODULES: Record<string, ModuleDisclosure> = {
   "lib/providers/analytics/search-console.ts": { kind: "provider", ids: ["google-search-console"] },
   "lib/providers/analytics/types.ts": INTERNAL,
   "lib/providers/avatars/public.ts": { kind: "provider", ids: ["unavatar"] },
-  "lib/providers/citations/chatgpt.ts": { kind: "disabled", id: "openai" },
+  "lib/providers/citations/chatgpt.ts": { kind: "provider", ids: ["openai"] },
   "lib/providers/citations/claude.ts": { kind: "provider", ids: ["anthropic"] },
   "lib/providers/citations/gemini.ts": { kind: "provider", ids: ["google-gemini"] },
-  "lib/providers/citations/perplexity.ts": { kind: "disabled", id: "perplexity" },
+  "lib/providers/citations/perplexity.ts": { kind: "provider", ids: ["perplexity"] },
   "lib/providers/citations/registry.ts": INTERNAL,
   "lib/providers/citations/resolve.ts": INTERNAL,
   "lib/providers/citations/types.ts": INTERNAL,
@@ -268,7 +287,7 @@ export const PROVIDER_MODULES: Record<string, ModuleDisclosure> = {
   "lib/providers/discovery/types.ts": INTERNAL,
   "lib/providers/discovery/web-search.ts": { kind: "provider", ids: ["serper"] },
   "lib/providers/images/google.ts": { kind: "provider", ids: ["google-gemini"] },
-  "lib/providers/images/openai.ts": { kind: "disabled", id: "openai" },
+  "lib/providers/images/openai.ts": { kind: "disabled", id: "openai-images" },
   "lib/providers/images/registry.ts": INTERNAL,
   "lib/providers/images/types.ts": INTERNAL,
   "lib/providers/llm/anthropic.ts": { kind: "provider", ids: ["anthropic"] },

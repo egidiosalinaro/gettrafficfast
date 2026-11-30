@@ -5,6 +5,7 @@ import {
   CitationQuery,
   CitationSource,
   domainOf,
+  engineEnabled,
   retryAfterSecondsFrom,
 } from "./types";
 
@@ -13,9 +14,8 @@ import {
  * the official way to ask an OpenAI model a question and get back the pages
  * its answer cites (`url_citation` annotations on the output text).
  *
- * Opt-in by `CITATIONS_CHATGPT=true` on top of `OPENAI_API_KEY`: that key can
- * exist for image generation, and a key existing is not consent to pay for
- * searches.
+ * On when `OPENAI_API_KEY` is set (`CITATIONS_CHATGPT=false` turns it off).
+ * Images do not ride on that key: they stay on IMAGE_PROVIDER.
  *
  * Only the pages the answer cites are sources. The search step may read more
  * pages than it cites; a page that was read but not cited was not cited, and
@@ -28,7 +28,7 @@ const ENDPOINT = "https://api.openai.com/v1/responses";
 const DEFAULT_MODEL = "gpt-5-mini";
 
 export function isChatGptCitationsEnabled(): boolean {
-  return process.env.CITATIONS_CHATGPT === "true" && Boolean(process.env.OPENAI_API_KEY);
+  return engineEnabled("CITATIONS_CHATGPT", process.env.OPENAI_API_KEY);
 }
 
 interface UrlCitation {

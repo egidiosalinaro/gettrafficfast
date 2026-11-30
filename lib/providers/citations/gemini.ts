@@ -5,6 +5,7 @@ import {
   CitationQuery,
   CitationSource,
   domainOf,
+  engineEnabled,
   retryAfterSecondsFrom,
 } from "./types";
 import { isGoogleHost } from "./resolve";
@@ -27,10 +28,7 @@ const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const DEFAULT_MODEL = "gemini-2.5-flash";
 
 export function isGeminiCitationsEnabled(): boolean {
-  // Explicit opt-in even though the key is always present: grounded requests
-  // are billed per query, and a cost must never switch itself on because an
-  // unrelated key happened to exist.
-  return process.env.CITATIONS_GEMINI === "true" && Boolean(process.env.GEMINI_API_KEY);
+  return engineEnabled("CITATIONS_GEMINI", process.env.GEMINI_API_KEY);
 }
 
 interface GroundingChunk {

@@ -5,14 +5,19 @@ import {
   CitationQuery,
   CitationSource,
   domainOf,
+  engineEnabled,
   retryAfterSecondsFrom,
 } from "./types";
 
 /**
  * Perplexity — an answer engine that returns its sources with the answer,
- * which is exactly what makes citation probing possible at all. Optional:
- * without PERPLEXITY_API_KEY the sweep simply reports the engine as disabled.
+ * which is exactly what makes citation probing possible at all. On when
+ * PERPLEXITY_API_KEY is set (`CITATIONS_PERPLEXITY=false` turns it off).
  */
+
+export function isPerplexityCitationsEnabled(): boolean {
+  return engineEnabled("CITATIONS_PERPLEXITY", process.env.PERPLEXITY_API_KEY);
+}
 
 const ENDPOINT = "https://api.perplexity.ai/chat/completions";
 

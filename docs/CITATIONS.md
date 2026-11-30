@@ -85,7 +85,18 @@ is keyed by engine and one engine's rate says little on its own. Four exist,
 each a pure parser plus a client, each its own row on every screen. The
 registry order is the display order: ChatGPT, Claude, Gemini, Perplexity.
 
-**ChatGPT** (`CITATIONS_CHATGPT=true` and `OPENAI_API_KEY`) asks an OpenAI
+**On when the key is present** (owner's decision, 2026-12-01): the founder
+pastes a key in the production environment and redeploys, nothing else. Each
+engine can still be turned off by the operator with `CITATIONS_<ENGINE>=false`
+(`CITATIONS_CHATGPT`, `CITATIONS_CLAUDE`, `CITATIONS_GEMINI`,
+`CITATIONS_PERPLEXITY`); unset means on. This replaces the earlier opt-in
+switches (`CITATIONS_GEMINI=true`): an old `true` still reads as on. The
+spend is bounded by the sweeps' caps, which did not change: at most 25
+article checks per engine per week, and at most `maxQueriesPerRun` (30)
+prompts per site per run, weekly by default. A key is the operator's consent
+for its engine; see the table below for what that costs.
+
+**ChatGPT** (`OPENAI_API_KEY`) asks an OpenAI
 model through the Responses API with the hosted `web_search` tool (default
 `gpt-5-mini`, low reasoning effort, `CITATIONS_CHATGPT_MODEL` overrides). The
 sources are the `url_citation` annotations on the answer text: the pages the
@@ -94,21 +105,19 @@ answer cites, not every page the search read. OpenAI appends
 URL match against the article still works. ChatGPT matters most: it is the
 engine the plan wants citing the site, so it is first in the registry.
 
-**Claude** (`CITATIONS_CLAUDE=true` on the existing `ANTHROPIC_API_KEY`) asks
+**Claude** (on the existing `ANTHROPIC_API_KEY`) asks
 the fast-tier model (`ANTHROPIC_MODEL_FAST`, `CITATIONS_CLAUDE_MODEL`
 overrides) through the Messages API with the server-side `web_search` tool,
 one search per question (`max_uses: 1`). Sources are the
 `web_search_result_location` citations on the text blocks, again cited pages
 only.
 
-Both are behind a flag on top of the key because each key exists for other
-work (OpenAI images, Claude writing): a key existing is not consent to pay
-for searches.
+Images do not ride on `OPENAI_API_KEY`: they stay on `IMAGE_PROVIDER`
+(Imagen by default), so the key turns on ChatGPT answer checks and nothing
+else.
 
-**Gemini with Google Search grounding** (`CITATIONS_GEMINI=true`) needs no new
-vendor: it reuses the key the platform already has. It is opt-in rather than
-automatic precisely because the key is always present and grounded queries are
-billed; a cost must never switch itself on.
+**Gemini with Google Search grounding** (`GEMINI_API_KEY`) needs no new
+vendor: it reuses the key the platform already has for writing.
 
 It carries one trap, and the parser exists for it. A grounded response does
 **not** return the source URL: `uri` is a Google redirect that resolves to the
@@ -163,11 +172,12 @@ week (`maxQueriesPerRun`); the article sweep stays capped at 25.
 | Where | What |
 | --- | --- |
 | `/api/cron/probe-citations` | weekly (Tue 09:00 UTC), `CRON_SECRET`; probes the articles of owners who pay only (`hasPaidAccess`; the others are left out of the pool before the rotation picks, and logged as `cron.unpaid_skipped`) |
-| `CITATIONS_CHATGPT` + `OPENAI_API_KEY` | `true` plus the key enables ChatGPT with web search |
-| `CITATIONS_CLAUDE` | `true` enables Claude with web search on the existing Anthropic key |
-| `CITATIONS_GEMINI` | `true` enables Google Search grounding on the existing Gemini key |
-| `PERPLEXITY_API_KEY` | enables the Perplexity engine |
-| (none set) | the sweep reports "disabled" and records nothing |
+| `OPENAI_API_KEY` | ChatGPT with web search |
+| `ANTHROPIC_API_KEY` | Claude with web search (the writing key) |
+| `GEMINI_API_KEY` | Gemini with Google Search grounding (the writing key) |
+| `PERPLEXITY_API_KEY` | Perplexity |
+| `CITATIONS_<ENGINE>=false` | turns that engine off despite its key (unset: on) |
+| (no key) | the sweep reports "disabled" and records nothing |
 | `CITATIONS_CHATGPT_MODEL`, `CITATIONS_CLAUDE_MODEL` | override the default models |
 | `PERPLEXITY_MODEL` | defaults to `sonar` — we want the sources, not the prose |
 
