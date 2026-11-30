@@ -41,6 +41,16 @@ describe("describeAutopilotRun", () => {
     expect(describeAutopilotRun({ enabled: true, run: run() })?.message).toBe("Last run: the next 14 days were already covered.");
   });
 
+  it("says how many overlapping topics it merged, and a record from before the field reads as none", () => {
+    expect(describeAutopilotRun({ enabled: true, run: run({ scheduled: 1, questionsAdded: 3, topicsMerged: 4 }) })?.message).toBe(
+      "Last run scheduled 1 article, added 3 questions people ask, merged 4 overlapping topics."
+    );
+    expect(describeAutopilotRun({ enabled: true, run: run({ topicsMerged: 1 }) })?.message).toBe("Last run merged 1 overlapping topic.");
+    const legacy = parseAutopilotRun({ ...run({ scheduled: 1 }), topicsMerged: undefined });
+    expect(legacy).not.toBeNull();
+    expect(describeAutopilotRun({ enabled: true, run: legacy })?.message).toBe("Last run scheduled 1 article.");
+  });
+
   it("puts the reason that explains the empty days first", () => {
     const view = describeAutopilotRun({
       enabled: true,

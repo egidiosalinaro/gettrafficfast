@@ -191,7 +191,7 @@ describe("list_duplicate_keywords", () => {
         { keywordId: KW_POOL, article: null, searchConsole: null },
       ],
     });
-    expect(run.output.note).toMatch(/nothing is deleted, merged or redirected/);
+    expect(run.output.note).toMatch(/never unpublished, deleted or redirected/);
     expect(JSON.stringify(Object.entries(db.tables).filter(([table]) => table !== "tool_calls"))).toBe(before);
     // A free read that deletes nothing: the read scope, no paywall, not destructive.
     expect(TOOLS.get("list_duplicate_keywords")).toMatchObject({ scope: "read", paid: false });

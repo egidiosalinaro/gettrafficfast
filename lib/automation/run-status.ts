@@ -47,6 +47,12 @@ export const AutopilotRunRecord = z.object({
   topicsAdded: z.number().int().min(0),
   /** Questions people ask added to the pool. */
   questionsAdded: z.number().int().min(0),
+  /**
+   * Overlapping topics merged into the one kept, those taken off the
+   * calendar included (lib/keywords/resolve-overlaps.ts). Absent on a run
+   * recorded before 2026-12-01.
+   */
+  topicsMerged: z.number().int().min(0).optional(),
   /** Days of the buffer (tomorrow onward) still without an article after the run; null when not counted. */
   emptyDays: z.number().int().min(0).nullable(),
   bufferDays: z.number().int().min(0),
@@ -144,6 +150,7 @@ export function describeAutopilotRun(input: { enabled: boolean; run: AutopilotRu
     run.scheduled > 0 ? `scheduled ${plural(run.scheduled, "article", "articles")}` : null,
     run.topicsAdded > 0 ? `added ${plural(run.topicsAdded, "topic", "topics")}` : null,
     run.questionsAdded > 0 ? `added ${plural(run.questionsAdded, "question", "questions")} people ask` : null,
+    (run.topicsMerged ?? 0) > 0 ? `merged ${plural(run.topicsMerged ?? 0, "overlapping topic", "overlapping topics")}` : null,
   ].filter(Boolean);
   return {
     state: "working",

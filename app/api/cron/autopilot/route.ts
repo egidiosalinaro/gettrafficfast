@@ -13,6 +13,7 @@ import { addAskedQuestions } from "@/lib/automation/questions";
 import { chooseForPool, intentOf, parseTopicIntent, type TopicIntent } from "@/lib/keywords/intent";
 import { loadNamedTools, settleSuggestions } from "@/lib/keywords/named-tools";
 import { loadSiteTopics } from "@/lib/keywords/overlap";
+import { applyOverlapResolution, planOverlapResolution, topicsAfterResolution } from "@/lib/keywords/resolve-overlaps";
 import { AUTOPILOT_SOURCE } from "@/lib/keywords/source";
 import { generateKeywordsFromBusiness } from "@/lib/research/keywords";
 import { isCronAuthorized } from "@/lib/cron-auth";
@@ -54,7 +55,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * Autopilot never schedules a keyword whose near-duplicate is already
  * scheduled, being written or published, and never buys one that overlaps a
  * topic the site has (lib/keywords/duplicates.ts): two articles on one topic
- * compete with each other. What it left out is in `notes`.
+ * compete with each other. What it left out is in `notes`. Before it
+ * schedules, it resolves the groups of overlapping topics the site already
+ * has (lib/keywords/resolve-overlaps.ts): the most advanced topic of each is
+ * kept, the others with no written article are merged into it, and a
+ * duplicate scheduled after today comes off the calendar so the freed day
+ * gets another topic. Nobody is asked to choose.
  *
  * Every site with Autopilot on is swept, oldest first, every one of an
  * owner's sites alike (2026-11-24). At the end of each site's run the sweep
@@ -149,6 +155,7 @@ async function run(request: NextRequest) {
       scheduled: 0,
       topicsAdded: 0,
       questionsAdded: 0,
+      topicsMerged: 0,
       emptyDays: null,
       bufferDays: settings.bufferDays,
       reasons: [],
@@ -232,17 +239,38 @@ async function run(request: NextRequest) {
       // scheduled, being written or published is not schedulable, and is
       // not counted as fuel either. An unreadable graph stops this site's
       // run rather than scheduling blind.
-      const topics = await loadSiteTopics(supabase, businessId, { serp: true });
-      if (!topics.ok) throw new Error("could not read the site's topics");
-      const { schedulable: available, refused: overlapping } = withoutOverlapping(topics, pool);
+      const read = await loadSiteTopics(supabase, businessId, { serp: true });
+      if (!read.ok) throw new Error("could not read the site's topics");
+
+      // ── Resolve overlapping topics: nobody is asked which one to keep ────
+      // Free, and before scheduling, so a day freed from a duplicate is
+      // filled by this same run.
+      const todayDay = today.toISOString().slice(0, 10);
+      const resolution = await applyOverlapResolution({
+        supabase,
+        businessId,
+        today: todayDay,
+        plan: planOverlapResolution({ topics: read, scores: new Map(pool.map((k) => [k.id, k.score])), today: todayDay }),
+      });
+      for (const message of resolution.errors) notes.push(`${business.id}: ${message}`);
+      record.topicsMerged = resolution.merged.length + resolution.unscheduled.length;
+      const topics = topicsAfterResolution(read, resolution);
+      const mergedIds = new Set([...resolution.merged, ...resolution.unscheduled.map((u) => u.keywordId)]);
+      const freedDays = new Set(resolution.unscheduled.map((u) => u.scheduledDate));
+      const booked = (upcoming ?? []).filter((a) => !freedDays.has(String(a.scheduled_date).slice(0, 10)));
+
+      const { schedulable: available, refused: overlapping } = withoutOverlapping(
+        topics,
+        pool.filter((k) => !mergedIds.has(k.id))
+      );
       if (overlapping.length > 0) {
         notes.push(`${business.id}: ${overlapping.length} keyword(s) not scheduled, overlapping a topic already covered (e.g. ${overlapping[0].reason})`);
       }
 
-      const occupied = new Set((upcoming ?? []).map((a) => a.scheduled_date as string));
+      const occupied = new Set(booked.map((a) => a.scheduled_date as string));
       // What each booked day is about, for the week's mix.
       const occupiedIntents = new Map<string, TopicIntent | null>();
-      for (const row of upcoming ?? []) {
+      for (const row of booked) {
         const joined = (row as { keywords?: unknown }).keywords as
           | { keyword?: unknown; intent?: unknown }
           | Array<{ keyword?: unknown; intent?: unknown }>

@@ -4,9 +4,9 @@ import { selectedBusinessId } from "@/lib/tenancy";
 import { OVERLAP_NOTE, loadOverlappingTopics } from "@/lib/keywords/overlap";
 
 /**
- * "Overlapping topics" on the Keywords screen: clusters of the selected
- * site's keywords that are near-duplicates, each with its articles, what
- * Search Console counted for them, and the one to keep. The same read as
+ * The clusters of the selected site's keywords that are near-duplicates and
+ * that Autopilot left standing (each member has written work), each with its
+ * articles, what Search Console counted for them, and the one to keep. The same read as
  * `list_duplicate_keywords` (lib/keywords/overlap.ts): the site's own rows,
  * no model, nothing changed.
  */

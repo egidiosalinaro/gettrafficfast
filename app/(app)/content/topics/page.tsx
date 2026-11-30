@@ -24,7 +24,6 @@ import {
 import { AddKeywordsModal } from "@/components/keywords/add-keywords-modal";
 import { BackToContent } from "@/components/content/back-to-content";
 import { AskedInPublicThread, QuestionIdeas } from "@/components/keywords/question-ideas";
-import { OverlappingTopics } from "@/components/keywords/overlapping-topics";
 import { QUESTION_SOURCE } from "@/lib/keywords/questions";
 import { refreshOnboarding } from "@/lib/onboarding";
 import {
@@ -724,8 +723,6 @@ export default function KeywordsPage() {
           </div>
         )}
       </div>
-
-      <OverlappingTopics refreshKey={`${poolVersion}:${keywords.length}`} />
 
       <QuestionIdeas
         refreshKey={poolVersion}

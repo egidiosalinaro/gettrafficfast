@@ -23,7 +23,7 @@ vi.mock("@/components/dashboard/calendar-view", () => ({
   CalendarView: () => <div data-testid="calendar-view" />,
 }));
 
-import { ContentHeader, ContentTop, NextTopicsList, TopicLinks, TopicNotices } from "@/components/content/content-parts";
+import { ContentHeader, ContentTop, NextTopicsList, QuestionsWaitingLink } from "@/components/content/content-parts";
 import ContentPage from "@/app/(app)/content/page";
 import ContentArticlesPage from "@/app/(app)/content/articles/page";
 import type { ContentView } from "@/lib/calendar/content";
@@ -149,15 +149,18 @@ describe("the page", () => {
     expect(html).not.toContain("All articles");
   });
 
-  it("puts the Autopilot state, its last run and the way to the topics above the calendar", () => {
+  it("puts the Autopilot state and its last run above the calendar, and nothing to pick or resolve", () => {
     const html = renderToStaticMarkup(<ContentTop view={VIEW} failed={false} onRetry={noop} />);
     const shown = text(html);
     expect(shown).toContain("Autopilot on");
     expect(shown).toContain("Autopilot: 5 days of the next 14 have no article: no topic was left to schedule.");
     expect(html).toContain('role="status"');
-    expect(shown).toContain("Next topics · 12 to pick from");
-    expect(html).toContain(`href="${CONTENT_PATHS.topics}"`);
-    expect(shown).toContain("2 groups of topics overlap");
+    // Autopilot picks the next topics and merges overlapping ones itself:
+    // no chip asks the person to do either (2026-12-01).
+    expect(shown).not.toContain("Next topics");
+    expect(shown).not.toContain("to pick from");
+    expect(shown).not.toMatch(/overlap/i);
+    expect(html).not.toContain("#overlapping-topics");
   });
 
   it("shows the title alone while loading, and a way to read again when it failed", () => {
@@ -211,27 +214,13 @@ describe("next topics", () => {
   });
 });
 
-describe("the links to the topics", () => {
-  it("appear only with something in them", () => {
-    expect(renderToStaticMarkup(<TopicNotices view={{ overlapGroups: 0, questionsWaiting: null }} />)).toBe("");
-    expect(renderToStaticMarkup(<TopicNotices view={{ overlapGroups: 0, questionsWaiting: 0 }} />)).toBe("");
-    const both = renderToStaticMarkup(<TopicNotices view={{ overlapGroups: 2, questionsWaiting: 5 }} />);
-    expect(text(both)).toBe("2 groups of topics overlap Questions people ask · 5");
-    expect(both).toContain('href="/content/topics#overlapping-topics"');
-    expect(both).toContain('href="/content/topics#questions-people-ask"');
-    expect(text(renderToStaticMarkup(<TopicNotices view={{ overlapGroups: 1, questionsWaiting: null }} />))).toBe(
-      "1 group of topics overlaps"
-    );
-  });
-
-  it("always lead to every topic, with how many are left to pick from, 44px on a phone", () => {
-    const html = renderToStaticMarkup(<TopicLinks view={{ topicsTotal: 0, overlapGroups: 0, questionsWaiting: null }} />);
-    expect(text(html)).toBe("Next topics");
-    expect(html).toContain(`href="${CONTENT_PATHS.topics}"`);
+describe("the questions link, for a site with Autopilot off", () => {
+  it("appears only when questions wait for a person", () => {
+    expect(renderToStaticMarkup(<QuestionsWaitingLink view={{ questionsWaiting: null }} />)).toBe("");
+    expect(renderToStaticMarkup(<QuestionsWaitingLink view={{ questionsWaiting: 0 }} />)).toBe("");
+    const html = renderToStaticMarkup(<QuestionsWaitingLink view={{ questionsWaiting: 5 }} />);
+    expect(text(html)).toBe("Questions people ask · 5");
+    expect(html).toContain('href="/content/topics#questions-people-ask"');
     expect(html).toContain("min-h-11");
-    expect(text(renderToStaticMarkup(<TopicLinks view={{ topicsTotal: 7, overlapGroups: 0, questionsWaiting: 3 }} />))).toBe(
-      "Next topics · 7 to pick from Questions people ask · 3"
-    );
   });
-
 });

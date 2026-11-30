@@ -25,8 +25,16 @@ import {
  *
  * Reads only, through the caller's client, every one filtered by
  * `business_id`. No model is asked and nothing is fetched from outside: free.
- * Nothing here deletes, merges or redirects anything.
+ * Nothing here writes; Autopilot resolves the clusters
+ * (lib/keywords/resolve-overlaps.ts), and a merged keyword is in no cluster.
  */
+
+/**
+ * A keyword folded into a near-duplicate the site keeps
+ * (lib/keywords/resolve-overlaps.ts): out of the pool and out of the
+ * clusters, still known, so the same phrase is never added or bought again.
+ */
+export const MERGED_KEYWORD_STATUS = "merged";
 
 /** How many of the site's most recent SERP snapshots are read for the second signal. */
 export const SERP_SNAPSHOTS_READ = 500;
@@ -347,7 +355,7 @@ export interface OverlapCluster {
 }
 
 export const OVERLAP_NOTE =
-  "Clusters are found by comparing the keywords' words, and, where both keywords have a stored results page, their top 10 results. Impressions, clicks and position are Search Console's own counts for each article over the days stored; null means not measured, never zero. The keeper is a suggestion: nothing is deleted, merged or redirected.";
+  "Clusters are found by comparing the keywords' words, and, where both keywords have a stored results page, their top 10 results. Impressions, clicks and position are Search Console's own counts for each article over the days stored; null means not measured, never zero. With Autopilot on, each run merges the members with no written article into the topic kept, and takes a duplicate scheduled after today off the calendar; published and written articles are never unpublished, deleted or redirected, so a cluster listed here is one whose members all have written work.";
 
 function totalsOf(rows: Array<{ position: number | null; impressions: number | null; clicks: number | null }>): SearchConsoleTotals {
   if (rows.length === 0) return { impressions: null, clicks: null, position: null, days: 0 };
@@ -423,7 +431,12 @@ export type OverlappingTopicsRead = { ok: true; clusters: OverlapCluster[] } | {
  * read: the Content screen's notice says how many, and its link shows them.
  */
 export function countOverlapClusters(topics: SiteTopics): number {
-  return clusterDuplicates(topics.keywords.map(keywordEntry)).length;
+  return clusterDuplicates(activeKeywords(topics).map(keywordEntry)).length;
+}
+
+/** The keywords that are still topics of their own: a merged one is part of the one kept. */
+function activeKeywords(topics: SiteTopics): TopicKeyword[] {
+  return topics.keywords.filter((k) => k.status !== MERGED_KEYWORD_STATUS);
 }
 
 /**
@@ -437,7 +450,7 @@ export async function loadOverlappingTopics(supabase: SupabaseClient, businessId
 
   const keywordById = new Map(topics.keywords.map((k) => [k.id, k]));
   const articleById = new Map(topics.articles.map((a) => [a.id, a]));
-  const found = clusterDuplicates(topics.keywords.map(keywordEntry));
+  const found = clusterDuplicates(activeKeywords(topics).map(keywordEntry));
   if (found.length === 0) return { ok: true, clusters: [] };
 
   const memberKeywords = found.map((cluster) =>

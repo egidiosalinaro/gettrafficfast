@@ -327,8 +327,10 @@ snapshots (two or three reads, never one per row, all filtered by
 | Suggesting (`suggestKeywords`: `POST /api/keywords/suggest`, `suggest_keywords`) | Overlapping ideas are left out of `suggestions` and listed in `duplicates`. The modal says how many were left out and why. |
 | Scheduling (`scheduleKeywords`, `scheduleOverlap`: `/api/calendar/add-bulk`, `/api/calendar/add`, `schedule_keywords`) | A keyword whose near-duplicate is **already scheduled, being written or published** (any keyword with an article row, or a published title) is never scheduled. It stays in the pool and is reported in `overlapping` with the sentence the screen shows; the single add answers 409 `overlapping_topic`. Of two duplicates in one call the first, in the order given, is scheduled. A near-duplicate that only sits in the pool blocks nothing. There is no override here. |
 | Autopilot (`withoutOverlapping`, `freshSuggestions` in `lib/automation/autopilot.ts`) | The same refusal, best score first, so the better of two duplicates is the one kept; and no suggestion that overlaps a topic of the site is bought. What was left out is in the sweep's `notes`. |
+| Autopilot, resolving (`planOverlapResolution`, `applyOverlapResolution` in `lib/keywords/resolve-overlaps.ts`, since 2026-12-01) | Before scheduling, the clusters the site already has are resolved with no one asked: the most advanced member is kept (published, then being written or written, then earliest on the calendar, then best score), a member with no article becomes `status = 'merged'`, and a member queued after today comes off the calendar and is merged. Written, held, failed and published articles, and today's, are never touched. A merged keyword is in no cluster, out of the pool and hidden from the topics list (`loadKeywords` lists it only for `status: "merged"`), and still blocks the same phrase from being added or bought again. |
 
-**The clusters that already exist** are reported, and only reported:
+**The clusters left standing** (every member has written work, which
+Autopilot never touches) are reported:
 `loadOverlappingTopics` groups the site's keywords (A~B and B~C puts A, B and
 C together), and gives each member its article and what Search Console
 counted for it from `content_metrics` (`source = 'search_console'`):
@@ -344,14 +346,12 @@ with `days: 0`, never 0 impressions. The cluster names the member to keep:
 | `not_measured` | several published, none measured: nobody is named |
 | `nothing_published` | none published: write one of them, not all |
 
-Surfaces: the "Overlapping topics" section of Content → All topics
-(`/content/topics#overlapping-topics`; `components/keywords/overlapping-topics.tsx`,
-shown only when a cluster exists), reached from the Content screen's "N groups
-of topics overlap" (`countOverlapClusters`), `GET /api/keywords/overlaps`, and
-the tool `list_duplicate_keywords`
-(read, free). **Nothing is deleted, merged or redirected**, by the screen, the
-tool or Autopilot: the section has no destructive action, and what to do with
-the articles that are not kept is the owner's call.
+Surfaces: `GET /api/keywords/overlaps`, the tool `list_duplicate_keywords`
+(read, free) and `get_content`'s `overlapGroups` (`countOverlapClusters`).
+Since 2026-12-01 no screen shows them: the "Overlapping topics" section of
+All topics and the Content screen's amber "N groups of topics overlap" chip
+asked a person to decide what the product decides by itself, and are gone.
+A live page is never unpublished, deleted or redirected for overlapping.
 
 Cost: none. No model and no provider is called; the rule reads rows the site
 already has. `serp_snapshots` joined `OWNED_TABLES`
@@ -364,7 +364,8 @@ one.
 
 Tests: `tests/keywords/duplicates.test.ts` (the rule, on the audited
 clusters), `tests/keywords/overlap.test.ts` (adding, suggesting, the clusters
-and the keeper), `tests/calendar/overlap.test.ts` (scheduling),
+and the keeper), `tests/keywords/resolve-overlaps.test.ts` (resolving),
+`tests/calendar/overlap.test.ts` (scheduling),
 `tests/automation/autopilot.test.ts`, and the tools in
 `tests/tools/{read-keywords,write-keywords,write-calendar}.test.ts`.
 

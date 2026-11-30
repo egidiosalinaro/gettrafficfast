@@ -30,12 +30,14 @@ it was "All articles" at `/content/articles`, behind a first view of today's
 article and the week in words): the production board, every article by day
 with every action, one board in that loop, not the product. Above it, the
 Autopilot state with what its last run did and, in amber, why it did less,
-and the links to the topics ("Next topics", and "Overlapping topics" or
-"Questions people ask" when they have something in them); under it, the
+and, only for a site with Autopilot off, a link to "Questions people ask"
+(since 2026-12-01 there is no "Next topics" or "topics overlap" chip:
+Autopilot picks the topics and merges overlapping ones itself,
+`lib/keywords/resolve-overlaps.ts`); under it, the
 topics Autopilot picks next with where each came from, read from
 `lib/calendar/content.ts` (`get_content`, which still gives today and the
 week in words). All topics (`/content/topics`) is the keyword pool with its
-estimates, "Overlapping topics" and "Questions people ask". A link about one
+estimates and "Questions people ask". A link about one
 article opens it on the calendar, `/content?article=<id>`
 (`articlePath`); `/content/articles` and `/dashboard/calendar` redirect to
 `/content`, `/keywords` and `/dashboard/keywords` to the topics, with their

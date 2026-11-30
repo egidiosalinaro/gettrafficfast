@@ -4,7 +4,7 @@ import { useEffect } from "react";
 
 /**
  * Scrolls to `id` once it is on the page, when the address asks for it
- * (`/content/topics#overlapping-topics`). The browser does it by itself only
+ * (`/content/topics#questions-people-ask`). The browser does it by itself only
  * for an element present at load; these sections render after their read.
  */
 export function useHashScroll(id: string, ready: boolean) {

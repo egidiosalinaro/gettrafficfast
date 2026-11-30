@@ -83,8 +83,20 @@ already on the calendar when generation looks for it.
   (`freshSuggestions`). Overlapping keywords do not count as fuel either, so
   a pool of duplicates still triggers the top-up. What was left out, and
   why, is in the response's `notes`. The rule and its limits:
-  docs/INTELLIGENCE.md, "Overlapping topics". Autopilot never deletes a
-  keyword or an article for overlapping.
+  docs/INTELLIGENCE.md, "Overlapping topics".
+- **Overlapping topics resolve themselves** (2026-12-01,
+  `lib/keywords/resolve-overlaps.ts`). Before scheduling, each run keeps
+  the most advanced topic of every group of near-duplicates (published,
+  then being written or written, then the earliest on the calendar, then
+  the best-scored in the pool) and folds the others into it: a topic with
+  no article gets `status = 'merged'` (out of the pool, still known, so it
+  is never added or bought again), and a duplicate queued **after today**
+  comes off the calendar the same way, its day filled by this same run.
+  Never touched: today's article (the generation cron may hold it) and any
+  article being written, written, held, failed or published. At most 7
+  articles are taken off and 200 topics merged per run; free. The count is
+  `topicsMerged` on the run record. There is no screen where a person
+  picks the keeper.
 - **Never for an owner who does not pay.** The sweep runs on the service
   role, where the screens' paywall does not reach, so it asks
   `hasPaidAccess` (`lib/paid-access.ts`, the paywall's own rule) once per
@@ -152,7 +164,8 @@ Three changes, all in the same sweep:
   owner (`spendingOwners`), so two sites of one account get the same answer.
 - **The run record.** At the end of every run for a site with Autopilot on,
   the sweep stores `businesses.autopilot_run`: when, how many articles it
-  scheduled, topics it bought, questions it added, the days of the buffer
+  scheduled, topics it bought, questions it added, overlapping topics it
+  merged (`topicsMerged`, absent on records before 2026-12-01), the days of the buffer
   still empty after it, and the reasons it did less than the calendar
   needed, each as a code and a sentence (`lib/automation/run-status.ts`):
 
@@ -161,7 +174,7 @@ Three changes, all in the same sweep:
   | `no_plan` | the account has no active plan: the site was skipped whole |
   | `ai_limit` | today's AI limit reached: new topics wait, scheduling went on |
   | `ai_paused` | AI work paused for billing: the same |
-  | `pool_overlaps` | days stay empty and topics in the pool were held back, each overlapping one already covered |
+  | `pool_overlaps` | days stay empty and topics in the pool were held back, each overlapping one already covered (rare since 2026-12-01: the run merges such topics before scheduling; kept for records and caps) |
   | `no_new_topics` | the top-up was paid for and every suggestion overlapped a topic the site has |
   | `days_empty` | days stay empty and no schedulable topic is left |
   | `failed` | the run stopped with an error for this site; tried again next run |

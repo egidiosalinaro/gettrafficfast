@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { MERGED_KEYWORD_STATUS } from "./overlap";
 import { questionIdeas, type QuestionIdea, type QuestionThread } from "./questions";
 
 /**
@@ -46,7 +47,11 @@ export async function loadKeywords(
 
   // Where a keyword's article went live, for "View article". One batched
   // read for the whole list, scoped to the same site, never one per row.
-  const rows = (data || []) as Array<{ article_id: string | null } & Record<string, unknown>>;
+  // A merged keyword is part of the topic kept (lib/keywords/resolve-overlaps.ts):
+  // listed only when asked for by its status.
+  const rows = ((data || []) as Array<{ article_id: string | null } & Record<string, unknown>>).filter(
+    (row) => status === MERGED_KEYWORD_STATUS || row.status !== MERGED_KEYWORD_STATUS
+  );
   const articleIds = [...new Set(rows.map((row) => row.article_id).filter((id): id is string => Boolean(id)))];
   const publishedUrlById = new Map<string, string>();
   if (articleIds.length > 0) {

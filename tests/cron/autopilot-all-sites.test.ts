@@ -163,9 +163,14 @@ describe("Autopilot on every site of an account", () => {
     expect(scheduledFor(db, "older")).toHaveLength(0);
     const run = runOf(db, "older");
     expect(run).not.toBeNull();
-    expect(run).toMatchObject({ scheduled: 0, topicsAdded: 0, emptyDays: 5, bufferDays: 5 });
-    expect(run!.reasons.map((r) => r.code)).toEqual(["no_new_topics", "pool_overlaps", "days_empty"]);
-    expect(run!.reasons.find((r) => r.code === "pool_overlaps")!.message).toContain("2 topics in the pool were not scheduled");
+    // The two pool topics that overlap what it published are merged into
+    // those articles on their own (2026-12-01), not left for a person.
+    expect(run).toMatchObject({ scheduled: 0, topicsAdded: 0, topicsMerged: 2, emptyDays: 5, bufferDays: 5 });
+    expect(run!.reasons.map((r) => r.code)).toEqual(["no_new_topics", "days_empty"]);
+    expect(db.tables.keywords.filter((k) => k.business_id === "older" && k.status === "merged").map((k) => k.id).sort()).toEqual([
+      "older-free-1",
+      "older-free-2",
+    ]);
     expect(body.stalled).toBe(2);
   });
 
@@ -187,9 +192,27 @@ describe("Autopilot on every site of an account", () => {
     await call();
     expect(scheduledFor(db, "older")).toHaveLength(3);
     const run = runOf(db, "older")!;
-    expect(run).toMatchObject({ scheduled: 3, topicsAdded: 3, emptyDays: 2 });
-    // The two empty days are explained: nothing left that does not overlap.
-    expect(run.reasons.map((r) => r.code)).toEqual(["pool_overlaps", "days_empty"]);
+    expect(run).toMatchObject({ scheduled: 3, topicsAdded: 3, topicsMerged: 2, emptyDays: 2 });
+    // The two empty days are explained: no topic was left to schedule.
+    expect(run.reasons.map((r) => r.code)).toEqual(["days_empty"]);
+  });
+
+  it("takes a duplicate queued after today off the calendar and fills its day in the same run", async () => {
+    const db = seed();
+    const own = { user_id: "owner", business_id: "older" };
+    db.tables.keywords.push({ id: "older-dup", ...own, keyword: "abandoned cart email", status: "queued", article_id: "older-a-dup", intent: null });
+    db.tables.articles.push({ id: "older-a-dup", ...own, keyword_id: "older-dup", status: "queued", title: null, published_url: null, scheduled_date: day(2) });
+    state.db = db;
+    state.suggestions["older-site"] = ["subject lines that get opened", "growing a newsletter list", "post-purchase email flow"];
+    await call();
+    expect(db.tables.articles.find((a) => a.id === "older-a-dup")).toBeUndefined();
+    expect(db.tables.keywords.find((k) => k.id === "older-dup")).toMatchObject({ status: "merged", article_id: null });
+    // The published article it duplicated is untouched.
+    expect(db.tables.articles.filter((a) => a.business_id === "older" && a.status === "published")).toHaveLength(3);
+    const days = scheduledFor(db, "older").map((a) => a.scheduled_date);
+    expect(days).toContain(day(2));
+    expect(new Set(days).size).toBe(days.length);
+    expect(runOf(db, "older")).toMatchObject({ topicsMerged: 3, scheduled: 3 });
   });
 
   it("records a skipped site whole for an account with no plan, on every site of it", async () => {

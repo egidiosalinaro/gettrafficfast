@@ -8,7 +8,7 @@ import { TOPIC_SOURCE_LABEL } from "@/lib/keywords/source";
 import { CONTENT_PATHS } from "@/lib/content-paths";
 import type { ContentTopic } from "@/lib/calendar/content-plan";
 import type { ContentView } from "@/lib/calendar/content";
-import { cn, pluralize } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 /**
  * The pieces of the Content screen (`/content`) around the calendar,
@@ -16,7 +16,7 @@ import { cn, pluralize } from "@/lib/utils";
  * passes the view and the handlers. Rendered on their own in tests.
  *
  * Phone first: one column, rows of 56px, every control 44px. The header
- * (Autopilot, the links to the topics) sits above the calendar; the topics
+ * (Autopilot and what its last run did) sits above the calendar; the topics
  * Autopilot picks next sit under it.
  */
 
@@ -92,9 +92,9 @@ export function ContentHeader({
 }
 
 /**
- * Everything above the calendar: the title, the Autopilot state and the
- * links to the topics; while GET /api/content has not answered, the title
- * alone, and if it failed, a way to read it again.
+ * Everything above the calendar: the title and the Autopilot state; while
+ * GET /api/content has not answered, the title alone, and if it failed, a
+ * way to read it again.
  */
 export function ContentTop({
   view,
@@ -109,7 +109,7 @@ export function ContentTop({
     <div className="flex flex-col gap-3">
       <ContentHeader view={view} />
       {view ? (
-        <TopicLinks view={view} />
+        <QuestionsWaitingLink view={view} />
       ) : (
         failed && (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
@@ -202,48 +202,20 @@ export function NextTopicsList({
 }
 
 /**
- * The way to the topics, above the calendar: every topic, then the two
- * sections of the topics view worth a look, only when they have something
- * in them. Chips that wrap, 44px tall on a phone.
+ * Above the calendar, nothing to pick and nothing to resolve: Autopilot
+ * picks the next topics (listed under the calendar) and merges overlapping
+ * ones on its own (lib/keywords/resolve-overlaps.ts). The one link left is
+ * for a site with Autopilot off, where a person adds the questions people
+ * ask; `questionsWaiting` is null while Autopilot is on.
  */
-export function TopicLinks({ view }: { view: Pick<ContentView, "topicsTotal" | "overlapGroups" | "questionsWaiting"> }) {
+export function QuestionsWaitingLink({ view }: { view: Pick<ContentView, "questionsWaiting"> }) {
+  if (view.questionsWaiting === null || view.questionsWaiting <= 0) return null;
   return (
     <nav aria-label="Topics" className="flex flex-wrap gap-2">
-      <Link href={CONTENT_PATHS.topics} className={cn(CHIP, "bg-card font-semibold")}>
-        <span>Next topics{view.topicsTotal > 0 ? ` · ${view.topicsTotal} to pick from` : ""}</span>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+      <Link href={CONTENT_PATHS.questions} className={cn(CHIP, "bg-card")}>
+        <span className="min-w-0 break-words">Questions people ask · {view.questionsWaiting}</span>
+        <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
       </Link>
-      <TopicNotices view={view} />
     </nav>
-  );
-}
-
-/** The links beside "Next topics": only what has something in it. */
-export function TopicNotices({ view }: { view: Pick<ContentView, "overlapGroups" | "questionsWaiting"> }) {
-  const rows: Array<{ href: string; text: string; tone: string }> = [];
-  if (view.overlapGroups > 0) {
-    rows.push({
-      href: CONTENT_PATHS.overlapping,
-      text: `${pluralize(view.overlapGroups, "group of topics overlaps", "groups of topics overlap")}`,
-      tone: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200",
-    });
-  }
-  if (view.questionsWaiting !== null && view.questionsWaiting > 0) {
-    rows.push({
-      href: CONTENT_PATHS.questions,
-      text: `Questions people ask · ${view.questionsWaiting}`,
-      tone: "bg-card",
-    });
-  }
-  if (rows.length === 0) return null;
-  return (
-    <>
-      {rows.map((row) => (
-        <Link key={row.href} href={row.href} className={cn(CHIP, row.tone)}>
-          <span className="min-w-0 break-words">{row.text}</span>
-          <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
-        </Link>
-      ))}
-    </>
   );
 }

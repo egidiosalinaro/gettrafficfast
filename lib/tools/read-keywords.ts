@@ -101,7 +101,7 @@ const SORTS = ["created_at", ...KEYWORD_SORT_COLUMNS] as const;
 export const listKeywords = defineTool({
   name: "list_keywords",
   title: "List keywords",
-  description: `The site's keyword pool, newest first unless sorted, as the Keywords screen shows it. search matches part of the keyword (any case); status filters (available, queued, published); starred keeps the starred ones. sort by created_at, opportunity, difficulty, search_volume or cpc, direction desc by default; unknown values sort last. Pages of limit, continued with nextCursor. ${ESTIMATES_NOTE}`,
+  description: `The site's keyword pool, newest first unless sorted, as the Keywords screen shows it. search matches part of the keyword (any case); status filters (available, queued, published; merged: folded into a near-duplicate the site keeps, listed only when asked for); starred keeps the starred ones. sort by created_at, opportunity, difficulty, search_volume or cpc, direction desc by default; unknown values sort last. Pages of limit, continued with nextCursor. ${ESTIMATES_NOTE}`,
   input: z.object({
     search: z.string().trim().min(1).max(100).optional(),
     status: z.string().trim().min(1).max(40).optional(),
@@ -237,7 +237,7 @@ export const listDuplicateKeywords = defineTool({
   name: "list_duplicate_keywords",
   title: "List overlapping topics",
   description:
-    "Clusters of this site's keywords that are near-duplicates of each other (the same words in another order or form, most words in common, one phrase inside the other, or, where both have a stored results page, at least 6 of the top 10 results in common): articles written for them compete with each other in search. Each member comes with its article, what Search Console counted for it (impressions, clicks, average position; null when not measured) and the cluster with the member to keep: most impressions, then best position. Reads the site's own rows: no model is asked, nothing is fetched. It changes nothing: no keyword or article is deleted, merged or redirected; the owner decides. \"Overlapping topics\" on the Keywords screen.",
+    "Clusters of this site's keywords that are near-duplicates of each other (the same words in another order or form, most words in common, one phrase inside the other, or, where both have a stored results page, at least 6 of the top 10 results in common): articles written for them compete with each other in search. Each member comes with its article, what Search Console counted for it (impressions, clicks, average position; null when not measured) and the cluster with the member to keep: most impressions, then best position. Reads the site's own rows: no model is asked, nothing is fetched. It changes nothing itself. With Autopilot on, each run merges the members with no written article into the one kept and takes a duplicate scheduled after today off the calendar, so a cluster listed here is one whose members all have written work; published and written articles are never unpublished, deleted or redirected. Merged keywords are in no cluster.",
   input: z.object({ limit: z.number().int().min(1).max(100).default(50) }),
   output: z.object({
     clusters: z.array(OverlapClusterView),

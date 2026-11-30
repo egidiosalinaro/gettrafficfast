@@ -14,7 +14,6 @@ export const CONTENT_PATHS = {
   /** Every topic, with search, sort, estimates and bulk scheduling: what was "Keywords". */
   topics: "/content/topics",
   /** The sections of the topics view a link on the Content screen opens. */
-  overlapping: "/content/topics#overlapping-topics",
   questions: "/content/topics#questions-people-ask",
 } as const;
 

@@ -276,7 +276,9 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             Comparison, How-to (about a tool your audience uses), Problem, or Core topic. Autopilot aims each week
             for one or two comparisons, two how-tos and two or three problem pieces when the pool has them, and a
             comparison only ever names products your own site&apos;s data names. Two topics that overlap are never
-            both scheduled.
+            both scheduled: on every run Autopilot keeps the one furthest along and merges the other into it, and a
+            duplicate not written yet comes off the calendar so its day gets another topic. There is nothing for you
+            to pick or resolve. An article already written or published is never removed or changed for it.
           </li>
           <li>
             <Strong>Autopilot</Strong> is on for every site, with nothing to turn on. It keeps the calendar filled
@@ -285,8 +287,8 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             remove it first. GTF writes and publishes to your connected site without asking each time; with no site
             connected, nothing is published. Each of your sites has its own Autopilot setting, and{" "}
             <Place>Settings → Autopilot</Place> turns it off. After every daily run, Content says what it did for the
-            site and, when it left days empty, why: topics that all overlap articles you already have, no new topic
-            found, today&apos;s limit for AI work, or no active plan.
+            site (articles scheduled, topics and questions added, overlapping topics merged) and, when it left days
+            empty, why: no new topic found, today&apos;s limit for AI work, or no active plan.
           </li>
           <li>
             <Strong>Images.</Strong> Every new article gets a generated featured image, included in your plan, once you
