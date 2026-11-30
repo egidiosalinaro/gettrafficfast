@@ -21,7 +21,9 @@ import {
   blockingReasons,
   chooseDraft,
   clearFirstHandFindings,
+  isBlockingFinding,
 } from "@/lib/content/quality/blocking";
+import { findingsAfterTrim, namedFigures, trimUnverifiable } from "@/lib/content/quality/repair";
 import { logPipelineRun } from "@/lib/content/trace";
 import { slugify } from "@/lib/content/text";
 import {
@@ -63,13 +65,9 @@ import { chooseArticleArm } from "@/lib/providers/llm/registry";
 import { isLlmBillingRefusal, llmFailureKind, LlmArm } from "@/lib/providers/llm/types";
 import { getSerpProvider } from "@/lib/providers/serp/registry";
 import { getVideoProvider } from "@/lib/providers/video/registry";
-import { renderFullHtml } from "@/lib/publishing/types";
+import { escapeHtml, renderFullHtml } from "@/lib/publishing/types";
 import { transitionArticle, ArticleState } from "@/lib/domain/lifecycle";
-import {
-  articleFailedEmail,
-  articleNeedsReviewEmail,
-  sendNotificationEmail,
-} from "@/lib/notifications/email";
+import { articleFailedEmail, sendNotificationEmail } from "@/lib/notifications/email";
 import { parseVoiceSettings } from "@/lib/voice/settings";
 import { StepContext, StepIncomplete, TerminalStepError, Workflow, isSubscriptionInactive } from "../types";
 
@@ -643,7 +641,11 @@ export const produceArticleWorkflow: Workflow = {
 
     {
       // Checks the revised draft (the same gates, the same audit, once) and
-      // moves the article out of `generating`.
+      // moves the article out of `generating` when nothing holds it. A draft
+      // something still holds stays `generating` for `repair` and `resolve`;
+      // `status: "needs_review"` in this step's output is the verdict on the
+      // writer's drafts, which the provider comparison reads, not the
+      // article's state.
       name: "settle",
       async run(ctx) {
         const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
@@ -677,10 +679,11 @@ export const produceArticleWorkflow: Workflow = {
         const keepFirst = async (why: string | null, record?: RevisionRecord) => {
           const revision: RevisionRecord | null =
             record ?? (problems.length > 0 ? { ran: false, reason: why ?? undefined, problems } : null);
-          const status = await settle(ctx.supabase, ctx.job, production, first, revision);
+          const { status, held } = await settleOrHold(ctx.supabase, ctx.job, production, first, revision, undefined, audit.score ?? null);
           return {
             revised: false,
             status,
+            ...(held ? { held } : {}),
             ...(why ? { reason: why } : {}),
             problems: problems.length,
             wordCount: first.canonical.wordCount,
@@ -760,11 +763,20 @@ export const produceArticleWorkflow: Workflow = {
           ...buildQualityReport(result),
           ...(secondAudit ? { aeo: auditReport(secondAudit) } : {}),
         };
-        const status = await settle(ctx.supabase, ctx.job, production, second, revision, report);
+        const { status, held } = await settleOrHold(
+          ctx.supabase,
+          ctx.job,
+          production,
+          second,
+          revision,
+          report,
+          secondAudit?.score ?? null
+        );
 
         return {
           revised: true,
           status,
+          ...(held ? { held } : {}),
           model: revise.model ?? null,
           fallback: revise.fallback ?? null,
           problems: problems.length,
@@ -779,9 +791,156 @@ export const produceArticleWorkflow: Workflow = {
     },
 
     {
+      // One more rewrite, told only what still holds the draft. Its own
+      // checkpoint, like `revise`, so a re-entered `resolve` never pays for
+      // it twice.
+      name: "repair",
+      async run(ctx) {
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        if (production.status !== "generating") {
+          return { repaired: false, skipped: `article already ${production.status}` };
+        }
+        const held = heldDraftOf(ctx.outputs);
+        if (!held) return { repaired: false, skipped: "nothing holds the article" };
+
+        const reasons = blockingReasons(held).map((reason) => reason.message);
+        const agentCtx = await agentContext(ctx, production);
+        if (agentCtx.budget.remainingUsd() < REVISION_RESERVE_USD) {
+          const output: RepairOutput = {
+            repaired: false,
+            reasons,
+            reason: "not rewritten: what is left of the article's budget for AI work is less than a rewrite needs",
+          };
+          return output;
+        }
+
+        try {
+          const repaired = await runAgent(
+            revisionAgent,
+            {
+              keyword: production.keyword,
+              language: production.language,
+              draftHtml: renderFullHtml(held.canonical),
+              problems: reasons,
+              ...businessFacts(production),
+              evidence: researchOf(ctx.outputs).evidence,
+            },
+            agentCtx,
+            supabaseRecorder(ctx.supabase)
+          );
+          const output: RepairOutput = {
+            repaired: true,
+            reasons,
+            html: repaired.html,
+            model: repaired.model ?? null,
+            fallback: repaired.fallback ?? null,
+          };
+          return output;
+        } catch (err) {
+          if (ctx.signal?.aborted) throw err;
+          const output: RepairOutput = {
+            repaired: false,
+            reasons,
+            reason: `rewrite failed: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500),
+          };
+          return output;
+        }
+      },
+    },
+
+    {
+      // The end of every held draft, with no person asked: the repaired
+      // draft when it passes, else the held one with the blocks that hold
+      // it taken out when that passes, else the day is skipped. Never
+      // `needs_review` (owner's rule, 2026-12-01).
+      name: "resolve",
+      async run(ctx) {
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        if (production.status !== "generating") {
+          return { skipped: `article already ${production.status}` };
+        }
+        const held = heldDraftOf(ctx.outputs);
+        if (!held) return { skipped: "nothing holds the article" };
+
+        const repair = (ctx.outputs.repair ?? {}) as Partial<RepairOutput>;
+        const evidence = researchOf(ctx.outputs).evidence;
+        const record: AutoRepairRecord = {
+          reasons: blockingReasons(held).map((reason) => reason.message),
+          rewrite: { ran: Boolean(repair.repaired), ...(repair.reason ? { reason: repair.reason } : {}) },
+          outcome: "skipped",
+        };
+
+        let best: HeldDraft = held;
+        let report: Record<string, unknown> | undefined;
+        if (repair.repaired && repair.html) {
+          const result = runContentPipeline({
+            raw: repair.html,
+            articleId: production.articleId,
+            keyword: production.keyword,
+            slug: slugify(production.keyword),
+            language: production.language,
+            scheduledDate: production.scheduledDate,
+            gateContext: gateContextFor(production, evidence),
+          });
+          logPipelineRun(
+            { articleId: production.articleId, keyword: production.keyword, jobId: ctx.job.id },
+            result
+          );
+          if (result.decision === "regenerate" || !result.article) {
+            record.rewrite.reason = "the rewrite was not a usable article; the held draft is kept";
+          } else {
+            let rewriteAudit: AeoOutput | null = null;
+            try {
+              rewriteAudit = await auditArticle(ctx, production, result.article);
+            } catch (err) {
+              if (ctx.signal?.aborted) throw err;
+            }
+            const candidate: HeldDraft = {
+              canonical: rewriteAudit ? withAuditMetadata(result.article, rewriteAudit) : result.article,
+              issues: storedIssues(result.issues),
+              // An audit that could not run is not assumed to have found nothing.
+              findings: rewriteAudit
+                ? rewriteAudit.findings.filter((f) => f.severity !== "info")
+                : held.findings.filter(isBlockingFinding),
+              auditScore: rewriteAudit?.score ?? null,
+            };
+            const before = summaryOf(held, held.auditScore);
+            const after = summaryOf(candidate, candidate.auditScore);
+            const choice = chooseDraft(standingOf(before), standingOf(after));
+            Object.assign(record.rewrite, {
+              model: repair.model ?? null,
+              before,
+              after,
+              kept: choice.keep === "revision" ? "rewrite" : "held",
+              reason: choice.reason,
+            });
+            if (choice.keep === "revision") {
+              best = candidate;
+              report = { ...buildQualityReport(result), ...(rewriteAudit ? { aeo: auditReport(rewriteAudit) } : {}) };
+              await ctx.supabase
+                .from("articles")
+                .update({ raw_content: repair.html, updated_at: new Date().toISOString() })
+                .eq("id", production.articleId);
+            }
+          }
+        }
+
+        const status = await resolveHeld(ctx.supabase, ctx.job, production, best, evidence, record, report);
+        return {
+          status,
+          outcome: record.outcome,
+          rewrite: { ran: record.rewrite.ran, kept: record.rewrite.kept ?? null },
+          removed: record.trim?.removed.length ?? 0,
+        };
+      },
+    },
+
+    {
       name: "enrich",
       async run(ctx) {
         const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        // A skipped article is not published: no image is paid for it.
+        if (production.status === "failed") return { skipped: "article skipped" };
         const settings = production.mediaSettings;
 
         // Read the CURRENT canonical: the audit step already improved its
@@ -1086,6 +1245,7 @@ export const produceArticleWorkflow: Workflow = {
       name: "knowledge",
       async run(ctx) {
         const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        if (production.status === "failed") return { skipped: "article skipped" };
 
         // Read the CURRENT canonical — audit metadata and media enrichment
         // already live in it and must not be lost.
@@ -1269,7 +1429,7 @@ export const produceArticleWorkflow: Workflow = {
       // The draft is written and stored. It is settled as validated, without
       // the revision: a held job must not leave a finished article reading
       // "generating" for as long as the hold lasts.
-      await settleFromValidation(supabase, job, production, outputs);
+      await settleFromValidation(supabase, job, production, outputs, { final: false });
       return;
     }
     await requeueArticle(supabase, job.id, production, reason ?? LLM_DELAY_CAUSE);
@@ -1285,7 +1445,7 @@ export const produceArticleWorkflow: Workflow = {
     // validated.
     if (outputs.validate) {
       const stopped = await loadContext(supabase, articleId).catch(() => null);
-      if (stopped) await settleFromValidation(supabase, job, stopped, outputs).catch(() => undefined);
+      if (stopped) await settleFromValidation(supabase, job, stopped, outputs, { final: true }).catch(() => undefined);
       console.warn(
         JSON.stringify({
           level: "warn",
@@ -1474,12 +1634,13 @@ function businessFacts(production: ProductionContext): BusinessFacts {
 }
 
 /**
- * What the gates check the article against: the owner's Facts for articles
- * and the research are what a figure may come from; About you is what it
- * may not (2026-11-12, docs/VOICE.md).
+ * What the gates check the article against: the owner's Facts for articles,
+ * the research and the business profile are what a figure may come from;
+ * About you is what it may not (2026-11-12, docs/VOICE.md).
  */
 export function gateContextFor(
-  production: Pick<ProductionContext, "businessName" | "websiteUrl" | "firstHandFacts" | "privateFacts" | "topicIntent">,
+  production: Pick<ProductionContext, "businessName" | "websiteUrl" | "firstHandFacts" | "privateFacts" | "topicIntent"> &
+    Partial<Pick<ProductionContext, "businessNiche" | "businessDescription">>,
   evidence: ArticleEvidence | undefined
 ): GateContext {
   return {
@@ -1487,6 +1648,9 @@ export function gateContextFor(
     websiteUrl: production.websiteUrl,
     facts: production.firstHandFacts,
     privateFacts: production.privateFacts,
+    // The business context the writer is given (businessBlock): what the
+    // business says about itself is a source, like its facts.
+    profile: [production.businessNiche, production.businessDescription].filter(Boolean).join("\n"),
     evidence: evidence
       ? [
           ...evidence.results.map((r) => `${r.title}\n${r.snippet}`),
@@ -1661,10 +1825,76 @@ function summaryOf(draft: Draft, aeoScore: number | null): DraftSummary {
   };
 }
 
+/** The draft `settle` left held, with its audit score: what `repair` and `resolve` work on. */
+interface HeldDraft extends Draft {
+  auditScore: number | null;
+}
+
+/** The `repair` step's checkpoint: the rewrite aimed at what still holds the draft, or why there is none. */
+interface RepairOutput {
+  repaired: boolean;
+  reasons: string[];
+  html?: string;
+  reason?: string;
+  model?: string | null;
+  fallback?: boolean | null;
+}
+
 /**
- * Moves the article out of `generating` with the draft given: `needs_review`
- * when something still blocks it, `generated` otherwise. The owner is told
- * once, here, and only for `needs_review`.
+ * Stored in `quality_report.autoRepair` (since 2026-12-01): what held the
+ * draft after the revision, and what the workflow did about it, with no
+ * person asked.
+ */
+interface AutoRepairRecord {
+  reasons: string[];
+  rewrite: {
+    ran: boolean;
+    reason?: string;
+    kept?: "held" | "rewrite";
+    model?: string | null;
+    before?: DraftSummary;
+    after?: DraftSummary;
+  };
+  trim?: { removed: string[]; cleared: boolean };
+  /** repaired: the rewrite passes; trimmed: the blocks that held it were taken out; skipped: nothing was published. */
+  outcome: "repaired" | "trimmed" | "skipped";
+}
+
+/**
+ * Why an article the workflow could not make pass was skipped, on its card.
+ * "Skipped: " like the intent gate's: no failure email, nothing to do.
+ */
+export const UNVERIFIABLE_SKIP_REASON = `${SKIP_PREFIX}every draft of this article stated something that could not be verified, so nothing was published for this day. Nothing for you to do: the next articles are written as planned.`;
+
+export function heldDraftOf(outputs: Record<string, unknown>): HeldDraft | null {
+  const held = (outputs.settle as { held?: Partial<HeldDraft> } | undefined)?.held;
+  if (!held?.canonical) return null;
+  return {
+    canonical: held.canonical,
+    issues: held.issues ?? [],
+    findings: held.findings ?? [],
+    auditScore: typeof held.auditScore === "number" ? held.auditScore : null,
+  };
+}
+
+/** The quality report of the row, or the one given. */
+async function reportFor(
+  supabase: SupabaseClient,
+  production: ProductionContext,
+  report?: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  if (report) return report;
+  const { data: current } = await supabase
+    .from("articles")
+    .select("quality_report")
+    .eq("id", production.articleId)
+    .maybeSingle();
+  return (current?.quality_report as Record<string, unknown>) ?? {};
+}
+
+/**
+ * Moves the article out of `generating` as `generated`, with the draft
+ * given, which nothing holds.
  */
 async function settle(
   supabase: SupabaseClient,
@@ -1672,21 +1902,11 @@ async function settle(
   production: ProductionContext,
   draft: Draft,
   revision: RevisionRecord | null,
-  report?: Record<string, unknown>
-): Promise<ArticleState> {
-  const blocking: BlockingReason[] = blockingReasons(draft);
-  const reasons = blocking.map((reason) => reason.message);
-  const status: ArticleState = reasons.length > 0 ? "needs_review" : "generated";
-
-  let qualityReport = report;
-  if (!qualityReport) {
-    const { data: current } = await supabase
-      .from("articles")
-      .select("quality_report")
-      .eq("id", production.articleId)
-      .maybeSingle();
-    qualityReport = (current?.quality_report as Record<string, unknown>) ?? {};
-  }
+  report?: Record<string, unknown>,
+  autoRepair?: AutoRepairRecord
+): Promise<"generated"> {
+  const qualityReport = await reportFor(supabase, production, report);
+  const how = autoRepair ? `, ${autoRepair.outcome} automatically` : revision?.ran ? ", after one revision" : "";
 
   await transitionArticle({
     supabase,
@@ -1694,57 +1914,209 @@ async function settle(
     userId: production.userId,
     businessId: production.businessId,
     from: "generating",
-    to: status,
-    cause: `content pipeline decision: ${status === "needs_review" ? "needs_review" : "publish"}${
-      revision?.ran ? ", after one revision" : ""
-    }`,
+    to: "generated",
+    cause: `content pipeline decision: publish${how}`,
     actor: "system",
-    metadata: { job_id: job.id, issues: draft.issues.map((i) => i.code), revised: revision?.ran ?? false },
+    metadata: {
+      job_id: job.id,
+      issues: draft.issues.map((i) => i.code),
+      revised: revision?.ran ?? false,
+      ...(autoRepair ? { auto_repair: autoRepair.outcome } : {}),
+    },
     patch: {
       content: renderFullHtml(draft.canonical),
       canonical: draft.canonical,
       quality_report: {
         ...qualityReport,
-        decision: status === "needs_review" ? "needs_review" : "publish",
-        // Why it is held, as the calendar and publish_article show it.
-        blocking,
+        decision: "publish",
+        blocking: [],
         ...(revision ? { revision } : {}),
+        ...(autoRepair ? { autoRepair } : {}),
       },
       attempt_count: job.attempts,
-      last_error: status === "needs_review" ? reasons.join(" | ").slice(0, 2000) : null,
+      last_error: null,
       failed_at: null,
     },
   });
+  return "generated";
+}
 
-  if (status === "needs_review") {
-    await emailOwner(supabase, production.userId, articleNeedsReviewEmail(production.keyword, reasons));
+/** The draft with an audit finding about a figure it does not state made a note: it holds nothing. */
+function statedOnly(draft: Draft): Draft {
+  return { ...draft, findings: findingsAfterTrim(draft.findings, draft.canonical.bodyHtml.replace(/<[^>]+>/g, " "), false) };
+}
+
+/**
+ * `settle` for a draft that passes; for one something still holds, the
+ * draft and its reasons are stored and the article stays `generating`, so
+ * nothing can publish it while `repair` and `resolve` work on it.
+ */
+async function settleOrHold(
+  supabase: SupabaseClient,
+  job: { id: string; attempts: number },
+  production: ProductionContext,
+  draft: Draft,
+  revision: RevisionRecord | null,
+  report: Record<string, unknown> | undefined,
+  auditScore: number | null
+): Promise<{ status: "generated" | "needs_review"; held?: HeldDraft }> {
+  draft = statedOnly(draft);
+  const blocking: BlockingReason[] = blockingReasons(draft);
+  if (blocking.length === 0) {
+    return { status: await settle(supabase, job, production, draft, revision, report) };
   }
-  return status;
+  const qualityReport = await reportFor(supabase, production, report);
+  await supabase
+    .from("articles")
+    .update({
+      content: renderFullHtml(draft.canonical),
+      canonical: draft.canonical,
+      quality_report: { ...qualityReport, blocking, ...(revision ? { revision } : {}) },
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", production.articleId);
+  return { status: "needs_review", held: { ...draft, auditScore } };
+}
+
+/**
+ * The held draft with the blocks that hold it taken out
+ * (lib/content/quality/repair.ts), run through the whole pipeline and every
+ * gate again. Null when it cannot be trimmed or is no longer an article.
+ */
+function trimmedDraft(
+  draft: Draft,
+  production: ProductionContext,
+  evidence: ArticleEvidence | undefined
+): { draft: Draft; removed: string[]; report: Record<string, unknown> } | null {
+  const context = gateContextFor(production, evidence);
+  const figures = new Set(
+    draft.findings.filter(isBlockingFinding).flatMap((finding) => [...namedFigures(finding.message)])
+  );
+  const dropDataSection = draft.issues.some((i) => i.code === "DATA_SECTION" && i.action === "review");
+  const trim = trimUnverifiable(draft.canonical.bodyHtml, context, { figures, dropDataSection });
+  if (!trim) return null;
+
+  const result = runContentPipeline({
+    raw: `<h1>${escapeHtml(draft.canonical.title)}</h1>\n${trim.bodyHtml}`,
+    articleId: production.articleId,
+    keyword: production.keyword,
+    slug: slugify(production.keyword),
+    language: production.language,
+    scheduledDate: production.scheduledDate,
+    gateContext: context,
+  });
+  if (result.decision === "regenerate" || !result.article) return null;
+  const canonical = withAuditMetadata(result.article, draft.canonical);
+  const text = canonical.bodyHtml.replace(/<[^>]+>/g, " ");
+  return {
+    draft: {
+      canonical,
+      issues: storedIssues(result.issues),
+      findings: findingsAfterTrim(draft.findings, text),
+    },
+    removed: trim.removed,
+    report: { ...buildQualityReport(result) },
+  };
+}
+
+/**
+ * The last word on a draft something holds, with no person asked: trimmed
+ * and `generated` when the trimmed draft passes every gate, else skipped
+ * (`failed`, "Skipped: …", no email; Today lists no article). Never
+ * published as held.
+ */
+async function resolveHeld(
+  supabase: SupabaseClient,
+  job: { id: string; attempts: number },
+  production: ProductionContext,
+  draft: Draft,
+  evidence: ArticleEvidence | undefined,
+  record: AutoRepairRecord,
+  report?: Record<string, unknown>
+): Promise<"generated" | "failed"> {
+  const stated = statedOnly(draft);
+  if (blockingReasons(stated).length === 0) {
+    record.outcome = "repaired";
+    return settle(supabase, job, production, stated, null, report, record);
+  }
+  draft = stated;
+
+  const trimmed = trimmedDraft(draft, production, evidence);
+  if (trimmed) {
+    const cleared = blockingReasons(trimmed.draft).length === 0;
+    record.trim = { removed: trimmed.removed, cleared };
+    if (cleared) {
+      record.outcome = "trimmed";
+      const base = await reportFor(supabase, production, report);
+      return settle(supabase, job, production, trimmed.draft, null, { ...base, ...trimmed.report }, record);
+    }
+  }
+
+  record.outcome = "skipped";
+  const blocking = blockingReasons(draft);
+  const qualityReport = await reportFor(supabase, production, report);
+  const now = new Date().toISOString();
+  await transitionArticle({
+    supabase,
+    articleId: production.articleId,
+    userId: production.userId,
+    businessId: production.businessId,
+    from: "generating",
+    to: "failed",
+    cause: "content pipeline decision: skipped, no draft passed the checks after the automatic repairs",
+    actor: "system",
+    metadata: { job_id: job.id, skipped: "unverifiable", issues: blocking.map((b) => b.code) },
+    patch: {
+      content: renderFullHtml(draft.canonical),
+      canonical: draft.canonical,
+      quality_report: { ...qualityReport, decision: "skipped", blocking, autoRepair: record },
+      attempt_count: job.attempts,
+      last_error: UNVERIFIABLE_SKIP_REASON,
+      failed_at: now,
+    },
+  });
+  return "failed";
 }
 
 /**
  * Settles an article whose job stopped (held or failed) after validation and
- * before `settle`: as validated, with whatever the audit had already found.
- * Nothing to do when it is already settled or was never validated here.
+ * before `resolve`, from the furthest draft it has: the one `settle` held,
+ * else the validated one with whatever the audit had already found.
+ * A draft nothing holds becomes `generated`. One something holds: on a
+ * pause (`final: false`) it stays `generating`, since the job resumes and
+ * repairs it; when the job is over it is resolved as `resolve` does, without
+ * the rewrite. Nothing to do when it is already settled or was never
+ * validated here.
  */
 async function settleFromValidation(
   supabase: SupabaseClient,
   job: { id: string; attempts: number },
   production: ProductionContext,
-  outputs: Record<string, unknown>
+  outputs: Record<string, unknown>,
+  options: { final: boolean }
 ): Promise<void> {
-  const validated = outputs.validate as Partial<ValidateOutput> | undefined;
-  if (production.status !== "generating" || !validated?.canonical) return;
-  const audit = (outputs.audit ?? {}) as Partial<AuditOutput>;
-  await settle(
-    supabase,
-    job,
-    production,
-    {
+  if (production.status !== "generating") return;
+  const held = heldDraftOf(outputs);
+  let draft: Draft | null = held;
+  if (!draft) {
+    const validated = outputs.validate as Partial<ValidateOutput> | undefined;
+    if (!validated?.canonical) return;
+    const audit = (outputs.audit ?? {}) as Partial<AuditOutput>;
+    draft = {
       canonical: withAuditMetadata(validated.canonical, audit),
       issues: validated.issues ?? [],
       findings: audit.actionable ?? [],
-    },
-    null
-  );
+    };
+  }
+  const blocking = blockingReasons(draft);
+  if (blocking.length === 0) {
+    await settle(supabase, job, production, draft, null);
+    return;
+  }
+  if (!options.final) return;
+  await resolveHeld(supabase, job, production, draft, researchOf(outputs).evidence, {
+    reasons: blocking.map((reason) => reason.message),
+    rewrite: { ran: false, reason: "the job stopped before the rewrite" },
+    outcome: "skipped",
+  });
 }

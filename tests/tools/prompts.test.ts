@@ -193,7 +193,7 @@ describe("the prompts' text", () => {
 
   it("names no tool that does not exist (snake_case words are tools, or values the tools answer)", () => {
     const registered = new Set(TOOLS.list().map((t) => t.name));
-    const values = new Set(["article_held", "article_failed", "reply_link", "fact_stale"]);
+    const values = new Set(["reply_link", "fact_stale", "article_push"]);
     for (const { prompt, text } of texts) {
       const words = [...text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map((m) => m[0]);
       expect(words.filter((w) => !registered.has(w) && !values.has(w)), prompt.name).toEqual([]);

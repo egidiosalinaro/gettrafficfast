@@ -32,6 +32,14 @@ export interface GateContext {
   /** Text of the research evidence: titles, snippets and questions of the real results. */
   evidence?: string;
   /**
+   * The business profile the writer is given as its context (Settings →
+   * Business: niche and description). A figure the business states about
+   * itself there ("articles of 900 to 1,500 words") is supported, as it is
+   * in the facts; until 2026-12-01 it was not read, so the writer was shown
+   * a figure the gate then held the article for.
+   */
+  profile?: string;
+  /**
    * The topic is a comparison (`keywords.intent`): the business may be one
    * of the options compared (`productMentionProblems`).
    */
@@ -167,10 +175,15 @@ export function figuresIn(text: string): Set<string> {
   return figures;
 }
 
+/** Everything a figure may come from: the owner's facts, the research, the business profile. */
+function sourcesOf(context: GateContext): string {
+  return [context.facts, context.evidence, context.profile].filter(Boolean).join("\n");
+}
+
 /**
  * The figures the article states that nothing it was written from contains.
  * A figure is supported when the same number appears in the business's own
- * facts or in the research evidence. Years, list counts and step numbers are
+ * facts, in the research evidence or in the business profile. Years, list counts and step numbers are
  * never claims: only prices, percentages, ratings and hedged estimates are
  * read at all. It runs only for a caller that passes `facts` or `evidence`
  * (an empty string counts: "the business told us nothing" is an answer).
@@ -180,7 +193,7 @@ export function unsupportedNumbers(bodyHtml: string, context: GateContext): Numb
   // this check: with nothing to compare against, every figure would fail.
   if (context.facts === undefined && context.evidence === undefined) return [];
   const text = prose(parse(bodyHtml, { comment: false }));
-  const supported = figuresIn(`${context.facts ?? ""}\n${context.evidence ?? ""}`);
+  const supported = figuresIn(sourcesOf(context));
   return numberClaims(text).filter((claim) => !supported.has(claim.value));
 }
 
@@ -199,7 +212,7 @@ export function privateFigures(bodyHtml: string, context: GateContext): NumberCl
   const own = (context.privateFacts ?? "").trim();
   if (!own) return [];
   const privateSet = figuresIn(own);
-  const allowed = figuresIn(`${context.facts ?? ""}\n${context.evidence ?? ""}`);
+  const allowed = figuresIn(sourcesOf(context));
   const text = prose(parse(bodyHtml, { comment: false }));
   const claims: NumberClaim[] = [];
   const seen = new Set<string>();

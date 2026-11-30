@@ -177,6 +177,19 @@ describe("the numbers gate", () => {
     expect(unsupportedNumbers(p("Klaviyo starts at $60 a month."), { evidence })).toHaveLength(1);
   });
 
+  it("lets through a figure the business profile states about its own product (2026-12-01)", () => {
+    // The writer is given the profile as its business context; a product spec
+    // stated there is the business's own fact, not an invented figure.
+    const sentence = "Articles are optimized for search engines, typically ranging from 900 to 1500 words.";
+    const profile = "Content platform\nPlans, writes and publishes articles of 900 to 1,500 words for small businesses.";
+    expect(unsupportedNumbers(p(sentence), { facts: "", evidence: "", profile })).toEqual([]);
+    expect(unsupportedNumbers(p(sentence), nothing).map((c) => c.value)).toContain("900");
+    // A figure the profile does not state is still held.
+    expect(unsupportedNumbers(p("Plans start at $49 a month."), { facts: "", evidence: "", profile })).toHaveLength(1);
+    // The profile alone does not switch the gate on for a caller that passes no sources.
+    expect(unsupportedNumbers(p("Open rates rise by 23%."), { profile })).toEqual([]);
+  });
+
   it("does not read years, list counts or the article's own step numbers as claims", () => {
     const body =
       p("In 2026 the rules changed. Step 3 comes after step 2. Here are 7 ways to do it, in 5 minutes.") +

@@ -110,7 +110,7 @@ export async function resettleArticle(params: {
 
   const { data: business } = await admin
     .from("businesses")
-    .select("name, website_url, voice_settings")
+    .select("name, niche, description, website_url, voice_settings")
     .eq("id", businessId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -123,6 +123,8 @@ export async function resettleArticle(params: {
       {
         businessName: (business?.name as string | undefined) ?? undefined,
         websiteUrl: (business?.website_url as string | undefined) ?? undefined,
+        businessNiche: (business?.niche as string | undefined) ?? undefined,
+        businessDescription: (business?.description as string | undefined) ?? undefined,
         firstHandFacts: voice.articleFacts.trim(),
         privateFacts: voice.aboutYou.trim(),
       },

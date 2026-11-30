@@ -398,11 +398,11 @@ decide what runs next, and never call another agent.
   left. The rewrite is its own checkpoint so a resumed job never pays for it
   twice.
 - **settle** re-runs the gates and the audit once on the revised draft,
-  keeps the better of the two drafts, and moves the article out of
-  `generating`: `needs_review` when a gate still says review or the audit
-  has a critical finding in a blocking category (invented fact, wrong
-  link, factual error, unsafe: `lib/content/quality/blocking.ts`),
-  `generated` otherwise. Since 2026-11-12 the revision is kept only when it
+  keeps the better of the two drafts, and moves the article to `generated`
+  when nothing holds it. A draft a gate still says review on, or with a
+  critical audit finding in a blocking category (invented fact, wrong link,
+  factual error, unsafe: `lib/content/quality/blocking.ts`), is held inside
+  the job (`settle.held`) and the article stays `generating`. Since 2026-11-12 the revision is kept only when it
   is better: fewer blocking problems, then fewer criticals, then fewer gate
   issues, then a higher score; a tie keeps the original. A revision that is
   not an article is discarded. `quality_report.revision` records whether it
@@ -410,6 +410,15 @@ decide what runs next, and never call another agent.
   before and after, which draft was `kept` and why; `quality_report.blocking`
   the reasons it is held. Both the writing and the revision are rows in
   `agent_runs`, as are both audits. There is never a second revision.
+- **repair** (since 2026-12-01, only for a held draft): one focused rewrite
+  by the revision agent, told only the reasons that hold it, skipped with
+  the reason recorded when less than $0.10 of the budget is left.
+- **resolve**: re-checks the rewrite (pipeline and audit), keeps the better
+  draft, and settles with no person asked: `generated` when it passes, else
+  `generated` after the blocks that hold it are taken out with no model and
+  every gate passes again, else skipped (`failed`, "Skipped: …", no
+  email). Never `needs_review`. `quality_report.autoRepair` records it;
+  docs/CONTENT_PIPELINE.md, "When a check still fails".
 
 - **enrich** adds media when the business enabled it (Settings → Autopilot → Images and video):
   the image-brief agent plans a hero (and in-article scenes, when the business
@@ -426,7 +435,9 @@ The draft exists after `validate` but is not publishable until `settle`: an
 article with an invented price must not sit in `generated` for the seconds
 the audit takes, where the publishing cron could pick it up. If the job is
 held or fails between the two, `onPause` / `onFailure` settle the article
-from the validation alone (never `generated` over a gate that says review).
+from the furthest draft it has (never `generated` over a gate that says
+review): a pause leaves a held draft `generating` for the resumed job, a
+failure trims it or skips the day as `resolve` does.
 `enrich` and `knowledge` only enrich it.
 
 What one article costs in model calls, from the October 2026 runs in
@@ -442,6 +453,7 @@ arm is expected at $0.07 to $0.10 without a revision and $0.13 to $0.18
 with one. The two arm figures are computed from prices and the token
 counts above, not measured: no article has been written on either arm end
 to end yet, and `compare_article_providers` is what will say.
+A held draft adds at most one repair rewrite and one audit (about $0.05).
 All inside the $0.50 ceiling. A finished article (generated, published, needs_review) can be
 rewritten from the calendar: **Regenerate** enqueues the same workflow as a
 first run.

@@ -103,7 +103,7 @@ export function factsBlock(facts: BusinessFacts): string {
     own
       ? `First-hand facts, in the owner's own words. These are the ONLY first-hand facts and numbers you may state, and you may leave any of them out:\n"""\n${own}\n"""\nWhen you state a figure from these facts, attribute it in the same sentence: whose it is and when, taken from the owner's wording (for example "in my own Search Console, between September and November 2026"). If the facts give no period, say whose it is ("on my own site") and give no date.`
       : `No first-hand facts are on record for this article, so it states none: no results, no numbers of the writer's own, no customer counts, no time spent, no "we have seen". Write from the search evidence and general expertise. Use the first person only for method and opinion ("the way I check a draft is…", "I think…"), never for results.`,
-    `Every other number (a price, a percentage, a rating, "typically N", a count of customers) must appear in the search evidence given to you, or it does not appear at all. When you do not have a figure, describe the thing in words. Never estimate, never round a guess into a number, never rate anything out of 5.`,
+    `Every other number (a price, a percentage, a rating, "typically N", a count of customers) must appear in the search evidence given to you, or in the business context for what the business says about itself, or it does not appear at all. When you do not have a figure, describe the thing in words. Never estimate, never round a guess into a number, never rate anything out of 5.`,
     notes ? `The owner's notes on how they write. Follow them:\n"""\n${notes}\n"""` : null,
   ].filter((line): line is string => line !== null);
   return lines.join("\n");

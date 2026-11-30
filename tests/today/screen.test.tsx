@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 /**
  * What Today shows (2026-11-14): the progress card and its link line, the
- * Also today cards (and no section when there is nothing), and the old
+ * Also today cards (no article waiting, and no section when there is
+ * nothing), and the old
  * addresses redirecting here with their query.
  */
 
@@ -16,9 +17,9 @@ const redirect = vi.hoisted(() => vi.fn((to: string) => {
 vi.mock("next/navigation", () => ({ redirect }));
 
 import { ProgressCard } from "@/components/today/progress-card";
-import { AlsoToday, articleLabel, scheduledDay } from "@/components/today/also-today";
+import { AlsoToday } from "@/components/today/also-today";
 import { todayLinks, todayLinksLine, todayProgress, todayProgressLine, type TodayReply } from "@/lib/placements/today";
-import { articleItems, factItems, replyLinkItems, type AlsoTodayItem } from "@/lib/today/also-today";
+import { alsoTodayItems, factItems, replyLinkItems, type AlsoTodayItem } from "@/lib/today/also-today";
 import { factKey, staleFacts } from "@/lib/voice/staleness";
 import { APP_HOME } from "@/lib/app-home";
 import PlacementsPage from "@/app/(app)/placements/page";
@@ -104,14 +105,6 @@ describe("the progress card", () => {
 
 describe("Also today", () => {
   const items: AlsoTodayItem[] = [
-    ...articleItems(
-      [
-        { id: "a1", status: "needs_review", scheduledDate: "2026-11-14", keyword: "how answer engines pick their sources", lastError: "One number has no source." },
-        { id: "a2", status: "failed", scheduledDate: "2026-11-12", keyword: "aeo vs seo" },
-        { id: "a3", status: "published", scheduledDate: "2026-11-13", keyword: "live" },
-      ],
-      "2026-11-14"
-    ),
     ...replyLinkItems(
       [
         reply({ id: "stopped", linkSearch: { attempts: 4, lastAttemptAt: ago(10), outcome: "ambiguous", postsSeen: 2, foundUrl: null, foundAt: null }, publishedAt: ago(800) }),
@@ -135,10 +128,8 @@ describe("Also today", () => {
     ]),
   ];
 
-  it("holds a held or failed article, a reply whose link GTF stopped looking for, and a stale fact, each with what resolves it", () => {
+  it("holds a reply whose link GTF stopped looking for and a stale fact, each with what resolves it", () => {
     expect(items.map((i) => [i.kind, i.id])).toEqual([
-      ["article_held", "article:a1"],
-      ["article_failed", "article:a2"],
       ["reply_link", "reply:stopped"],
       ["fact_stale", expect.stringMatching(/^fact:/)],
     ]);
@@ -146,19 +137,9 @@ describe("Also today", () => {
   });
 
   it("renders one card per item, with one primary action each, and no paid action", () => {
-    const html = renderToStaticMarkup(<AlsoToday items={items} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} onDismissArticles={noop} />);
+    const html = renderToStaticMarkup(<AlsoToday items={items} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />);
     expect(html).toContain(">Also today</h2>");
-    expect(html.match(/<article/g)).toHaveLength(4);
-    expect(html).toContain("Today&#x27;s article is waiting for you");
-    expect(html).toContain("One number has no source.");
-    expect(html).toContain("The article for Nov 12 failed");
-    expect(html.match(/>Open the article</g)).toHaveLength(2);
-    // The held and the failed article can be ignored, and two of them get "Ignore all".
-    expect(html.match(/>Ignore</g)).toHaveLength(2);
-    expect(html.replace(/<!-- -->/g, "")).toContain("Ignore all 2 articles");
-    // Each lands on the calendar with that article open, today's or any other.
-    expect(html).toContain('href="/content?article=a1"');
-    expect(html).toContain('href="/content?article=a2"');
+    expect(html.match(/<article/g)).toHaveLength(2);
     expect(html).toContain("Paste link");
     expect(html).toContain("GTF found more than one reply of yours there");
     expect(html).toContain("Still true?");
@@ -168,7 +149,7 @@ describe("Also today", () => {
     // Nothing on a card writes, publishes or regenerates.
     expect(html).not.toMatch(/Regenerate|Publish|Generate|Draft it/);
     // 44px actions on a phone.
-    expect(html.match(/min-h-11/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(html.match(/min-h-11/g)?.length).toBeGreaterThanOrEqual(3);
   });
 
   it("says 'confirmed' with the age of the confirmation when a fact confirmed as still true is asked about again", () => {
@@ -179,41 +160,19 @@ describe("Also today", () => {
     expect(staleFacts(sentence, new Date("2026-12-14T10:00:00Z"), { confirmations })).toEqual([]);
     const [again] = factItems(staleFacts(sentence, new Date("2026-12-16T10:00:00Z"), { confirmations }));
     expect(again).toMatchObject({ sentence, confirmedOn: "2026-11-14", dateLabel: "October 2026", age: "32 days ago" });
-    const html = renderToStaticMarkup(<AlsoToday items={[again]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} onDismissArticles={noop} />);
+    const html = renderToStaticMarkup(<AlsoToday items={[again]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />);
     expect(html.replace(/<!-- -->/g, "")).toContain(", confirmed 32 days ago");
     expect(html).not.toContain("still true on");
   });
 
-  it("offers Ignore all once two articles or more wait on Today, and none for one", () => {
-    const failed = articleItems(
-      [
-        { id: "f1", status: "failed", scheduledDate: "2026-11-08", keyword: "abandoned cart emails" },
-        { id: "f2", status: "failed", scheduledDate: "2026-11-07", keyword: "welcome series ideas" },
-      ],
-      "2026-11-14"
-    );
-    expect(failed.every((i) => i.tools.includes("dismiss_today_articles"))).toBe(true);
-    const html = renderToStaticMarkup(
-      <AlsoToday items={failed} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} onDismissArticles={noop} />
-    );
-    expect(html.replace(/<!-- -->/g, "")).toContain("Ignore all 2 articles");
-    expect(html.match(/>Ignore</g)).toHaveLength(2);
-    const one = renderToStaticMarkup(
-      <AlsoToday items={failed.slice(0, 1)} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} onDismissArticles={noop} />
-    );
-    expect(one).toContain(">Ignore<");
-    expect(one).not.toContain("Ignore all");
+  it("never lists an article waiting for the owner: a failed check is resolved by its production job", () => {
+    expect(source("lib/today/read.ts")).not.toMatch(/needs_review|"failed"/);
+    expect(alsoTodayItems({ replies: [], staleFacts: [], now: NOW })).toEqual([]);
+    expect(source("components/today/also-today.tsx")).not.toMatch(/is waiting for you|Ignore all|onDismissArticles/);
   });
 
   it("renders nothing at all when there is nothing: no heading, no empty box", () => {
-    expect(renderToStaticMarkup(<AlsoToday items={[]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} onDismissArticles={noop} />)).toBe("");
-  });
-
-  it("names the article's day the way the calendar does", () => {
-    expect(scheduledDay("2026-11-12")).toBe("Nov 12");
-    const failedToday = articleItems([{ id: "a", status: "failed", scheduledDate: "2026-11-14", keyword: "k" }], "2026-11-14")[0];
-    if (failedToday.kind !== "article_failed") throw new Error("kind");
-    expect(articleLabel(failedToday)).toBe("Today's article failed");
+    expect(renderToStaticMarkup(<AlsoToday items={[]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />)).toBe("");
   });
 });
 

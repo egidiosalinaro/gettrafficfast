@@ -5,6 +5,7 @@ import { StepIncomplete, TerminalStepError, type JobRow } from "@/lib/jobs/types
 import {
   INTENT_SKIP_REASON,
   RESEARCH_HOLD_PREFIX,
+  UNVERIFIABLE_SKIP_REASON,
   isIntentSkip,
   produceArticleWorkflow,
 } from "@/lib/jobs/workflows/produce-article";
@@ -17,8 +18,10 @@ import { FakeSupabase } from "../support/fake-supabase";
 /**
  * The production workflow from research to `revise`, against a stub model
  * and an in-memory database: the revision runs once and only when something
- * was found, an article that is still wrong afterwards waits for a person,
- * the intent gate skips without writing, and failed research holds.
+ * was found, an article that is still wrong afterwards is repaired without a
+ * person (one focused rewrite, then the blocks that hold it taken out) or
+ * skipped quietly, never left in needs_review (2026-12-01); the intent gate
+ * skips without writing, and failed research holds.
  */
 
 const emails = vi.hoisted(() => ({ sent: [] as Array<{ to: string; subject: string; html: string }> }));
@@ -222,7 +225,7 @@ describe("produce-article: research, revision and settling", () => {
     return outputs;
   }
 
-  const ALL = ["research", "outline", "write", "validate", "audit", "revise", "settle"];
+  const ALL = ["research", "outline", "write", "validate", "audit", "revise", "settle", "repair", "resolve"];
 
   beforeEach(() => {
     emails.sent.length = 0;
@@ -236,7 +239,7 @@ describe("produce-article: research, revision and settling", () => {
     vi.restoreAllMocks();
   });
 
-  it("has the revision and the settling between the audit and the enrichment", () => {
+  it("has the revision, the settling and the repair between the audit and the enrichment", () => {
     expect(produceArticleWorkflow.steps.map((s) => s.name)).toEqual([
       "arm",
       "research",
@@ -246,6 +249,8 @@ describe("produce-article: research, revision and settling", () => {
       "audit",
       "revise",
       "settle",
+      "repair",
+      "resolve",
       "enrich",
       "knowledge",
     ]);
@@ -314,22 +319,59 @@ describe("produce-article: research, revision and settling", () => {
     expect(canonical.metaDescription).toBe("What goes in a content calendar and how to keep it.");
   });
 
-  it("sends the article to needs_review when the revision still states the invented figure, and never revises twice", async () => {
-    const calls = model({ drafts: [FLAWED, FLAWED], audits: [audit(55), audit(55)] });
+  it("takes the invented figure out when neither the revision nor the repair could: generated, never needs_review, no email", async () => {
+    const calls = model({ drafts: [FLAWED, FLAWED, FLAWED], audits: [audit(55), audit(55), audit(55)] });
 
     const outputs = await run(ALL);
 
-    expect(calls.text).toHaveLength(2);
-    // A revision no better on any measure is not kept (2026-11-12).
+    // One revision, one repair rewrite told only what holds it, never a third.
+    expect(calls.text).toHaveLength(3);
+    expect(calls.text[2]).toContain("$49/month");
+    // A revision no better on any measure is not kept (2026-11-12): the verdict on the writer's drafts.
     expect(outputs.settle).toMatchObject({ revised: false, status: "needs_review" });
-    expect((row().quality_report as { revision: { ran: boolean; kept: string } }).revision).toMatchObject({ ran: true, kept: "original" });
-    expect(row().status).toBe("needs_review");
-    expect(String(row().last_error)).toContain("found neither in the business's own facts nor in the research");
-    expect(String(row().last_error)).toContain("$49/month");
-    expect(emails.sent).toHaveLength(1);
+    expect(outputs.repair).toMatchObject({ repaired: true });
+    expect(row().status).toBe("generated");
+    expect(String(row().content)).not.toContain("$49/month");
+    expect(String(row().content)).toContain("What goes in it?");
+    expect(row().last_error).toBeNull();
+    const report = row().quality_report as { blocking: unknown[]; autoRepair: { outcome: string; reasons: string[]; trim: { removed: string[] } } };
+    expect(report.blocking).toEqual([]);
+    expect(report.autoRepair.outcome).toBe("trimmed");
+    expect(report.autoRepair.reasons.join(" ")).toContain("found neither in the business's own facts nor in the research");
+    expect(report.autoRepair.trim.removed.join(" ")).toContain("$49/month");
+    expect(emails.sent).toHaveLength(0);
   });
 
-  it("revises on a critical audit finding alone, and holds the article if it is still critical in a blocking category", async () => {
+  it("keeps the repair rewrite when it passes, and records it", async () => {
+    const calls = model({ drafts: [FLAWED, FLAWED, CLEAN], audits: [audit(55), audit(55), audit(80)] });
+
+    await run(ALL);
+
+    expect(calls.text).toHaveLength(3);
+    expect(row().status).toBe("generated");
+    expect(row().raw_content).toBe(CLEAN);
+    const report = row().quality_report as { autoRepair: { outcome: string; rewrite: { ran: boolean; kept: string } } };
+    expect(report.autoRepair).toMatchObject({ outcome: "repaired", rewrite: { ran: true, kept: "rewrite" } });
+    expect(emails.sent).toHaveLength(0);
+  });
+
+  it("skips the day quietly when nothing can be repaired: failed with a Skipped reason, no email, never published", async () => {
+    const stuck = draft({ extra: "<h2>Is a plan from $49/month worth it?</h2><p>It depends on the team.</p>" });
+    model({ drafts: [stuck, stuck, stuck], audits: [audit(55), audit(55), audit(55)] });
+
+    await run(ALL);
+
+    expect(row().status).toBe("failed");
+    expect(row().last_error).toBe(UNVERIFIABLE_SKIP_REASON);
+    expect(String(row().last_error)).toMatch(/^Skipped: /);
+    expect((row().quality_report as { decision: string; autoRepair: { outcome: string } })).toMatchObject({ decision: "skipped", autoRepair: { outcome: "skipped" } });
+    expect(emails.sent).toHaveLength(0);
+    // The later steps do nothing for a skipped article.
+    const outputs = await run(["enrich", "knowledge"], {});
+    expect(outputs.enrich).toEqual({ skipped: "article skipped" });
+  });
+
+  it("revises on a critical audit finding alone, and does not hold the article for a figure it does not state", async () => {
     const critical = [
       { area: "eeat", severity: "critical", category: "invented_fact", message: "The article says the tool has 3,000 users; nothing supports it." },
     ];
@@ -339,12 +381,30 @@ describe("produce-article: research, revision and settling", () => {
 
     expect(calls.text).toHaveLength(2);
     expect(calls.text[1]).toContain("[eeat, critical] The article says the tool has 3,000 users");
-    // The revision scored higher with nothing else changed: it is kept, and still held.
-    expect(outputs.settle).toMatchObject({ revised: true, status: "needs_review" });
-    expect(String(row().last_error)).toContain("The audit found an invented fact or figure");
-    const report = row().quality_report as { blocking: { code: string }[]; aeo: { findings: { category: string }[] } };
-    expect(report.blocking.map((b) => b.code)).toEqual(["audit:invented_fact"]);
+    // The revision scored higher with nothing else changed: it is kept. The
+    // article states no 3,000, so the finding holds nothing and no repair is paid for.
+    expect(outputs.settle).toMatchObject({ revised: true, status: "generated" });
+    expect(outputs.repair).toMatchObject({ skipped: expect.any(String) });
+    expect(row().status).toBe("generated");
+    const report = row().quality_report as { blocking: unknown[]; aeo: { findings: { category: string }[] } };
+    expect(report.blocking).toEqual([]);
     expect(report.aeo.findings[0].category).toBe("invented_fact");
+  });
+
+  it("holds and repairs when the critical finding names a figure the article does state", async () => {
+    const stating = draft({ extra: "<p>The tool has 3,000 users.</p>" });
+    const critical = [
+      { area: "eeat", severity: "critical", category: "invented_fact", message: "The article says the tool has 3,000 users; nothing supports it." },
+    ];
+    const calls = model({ drafts: [stating, stating, stating], audits: [audit(48, critical), audit(48, critical), audit(48, critical)] });
+
+    await run(ALL);
+
+    expect(calls.text).toHaveLength(3);
+    expect(row().status).toBe("generated");
+    expect(String(row().content)).not.toContain("3,000 users");
+    const report = row().quality_report as { autoRepair: { outcome: string } };
+    expect(report.autoRepair.outcome).toBe("trimmed");
   });
 
   it("revises on an editorial critical but never holds the article for it", async () => {
@@ -375,6 +435,9 @@ describe("produce-article: research, revision and settling", () => {
     const outputs = await run(ALL);
     expect(outputs.settle).toMatchObject({ revised: false, status: "needs_review" });
     expect(row().raw_content).toBe(FLAWED);
+    // The repair rewrite failed too (the stub has no third draft): the figure is taken out instead.
+    expect(row().status).toBe("generated");
+    expect(String(row().content)).not.toContain("$49/month");
     const report = row().quality_report as { revision: { ran: boolean; reason: string } };
     expect(report.revision).toMatchObject({ ran: false });
     expect(report.revision.reason).toContain("not a usable article");
@@ -410,9 +473,18 @@ describe("produce-article: research, revision and settling", () => {
 
     await produceArticleWorkflow.onFailure!({ job: job(), supabase: supabase(), error: "boom", outputs });
 
-    expect(row().status).toBe("needs_review");
-    expect(emails.sent).toHaveLength(1);
-    expect(emails.sent[0].subject).not.toMatch(/failed/i);
+    // Over without a rewrite: the invented figure is taken out, and nobody is asked.
+    expect(row().status).toBe("generated");
+    expect(String(row().content)).not.toContain("$49/month");
+    expect((row().quality_report as { autoRepair: { outcome: string } }).autoRepair.outcome).toBe("trimmed");
+    expect(emails.sent).toHaveLength(0);
+  });
+
+  it("leaves a held draft generating on a pause, so the resumed job repairs it", async () => {
+    model({ drafts: [FLAWED], audits: [] });
+    const outputs = await run(["research", "outline", "write", "validate"]);
+    await produceArticleWorkflow.onPause!({ job: job(), supabase: supabase(), reason: "later", outputs });
+    expect(row().status).toBe("generating");
   });
 
   it("gives the outline and the writer the evidence, the first-hand facts and the real site", async () => {
@@ -543,19 +615,20 @@ describe("produce-article: research, revision and settling", () => {
       expect(calls.text[0]).not.toContain("342");
     });
 
-    it("holds an article that states a weak About you figure, and asks the revision to take it out", async () => {
+    it("never publishes a weak About you figure: the revision is asked to take it out, then it is taken out", async () => {
       voice({ aboutYou: OWNER_ABOUT, articleFacts: "", instructions: "" });
       const weak = draft({ extra: WEAK });
-      const calls = model({ drafts: [weak, weak], audits: [audit(62), audit(62)] });
+      const calls = model({ drafts: [weak, weak, weak], audits: [audit(62), audit(62), audit(62)] });
 
       const outputs = await run(ALL);
 
-      expect(calls.text).toHaveLength(2);
+      expect(calls.text).toHaveLength(3);
       expect(calls.text[1]).toContain("from About you");
       expect(outputs.settle).toMatchObject({ status: "needs_review" });
-      expect(row().status).toBe("needs_review");
-      expect(String(row().last_error)).toContain("figures from About you");
-      expect(String(row().last_error)).toContain("342 weekly impressions");
+      expect(row().status).toBe("generated");
+      expect(String(row().content)).not.toContain("342");
+      const report = row().quality_report as { autoRepair: { reasons: string[] } };
+      expect(report.autoRepair.reasons.join(" ")).toContain("figures from About you");
     });
 
     it("lets the same figures through when the owner put them in Facts for articles, attributed with their period", async () => {
@@ -618,28 +691,36 @@ describe("produce-article: research, revision and settling", () => {
 
     it("keeps the first draft when the revision is worse, and lists the one reason that still holds it", async () => {
       voice({ aboutYou: OWNER_ABOUT, articleFacts: "", instructions: "" });
-      const calls = model({ drafts: [REAL_FIRST, REAL_REVISED], audits: [audit(58, [REAL_FINDING]), audit(48, [REAL_FINDING])] });
+      const calls = model({
+        drafts: [REAL_FIRST, REAL_REVISED, REAL_REVISED],
+        audits: [audit(58, [REAL_FINDING]), audit(48, [REAL_FINDING]), audit(48, [REAL_FINDING])],
+      });
 
       const outputs = await run(ALL);
 
-      expect(calls.text).toHaveLength(2);
+      expect(calls.text).toHaveLength(3);
       // The rewrite was told not to add the product.
       expect(calls.text[1]).toContain("Do NOT add any mention of GetTrafficFast");
       expect(outputs.settle).toMatchObject({ revised: false, status: "needs_review" });
       expect(row().raw_content).toBe(REAL_FIRST);
       const report = row().quality_report as {
         revision: { ran: boolean; kept: string; reason: string; before: Record<string, unknown>; after: Record<string, unknown> };
-        blocking: { code: string; message: string }[];
+        blocking: unknown[];
+        autoRepair: { outcome: string; reasons: string[]; rewrite: { kept: string } };
       };
       expect(report.revision).toMatchObject({ ran: true, kept: "original" });
       expect(report.revision.reason).toContain("more gate issues");
       expect(report.revision.before).toMatchObject({ aeoScore: 58, critical: 1 });
       expect(report.revision.after).toMatchObject({ aeoScore: 48, critical: 1 });
       expect(report.revision.after.issues).toEqual(expect.arrayContaining(["PRODUCT_MENTION"]));
-      // What holds it is the About you figures, not the E-E-A-T opinion.
-      expect(report.blocking.map((b) => b.code)).toEqual(["PRIVATE_FACT"]);
-      expect(String(row().last_error)).toBe(report.blocking[0].message);
-      expect(String(row().last_error)).not.toContain("Search Console export");
+      // What held it is the About you figures, not the E-E-A-T opinion; they
+      // are taken out and the article goes on, nobody asked.
+      expect(report.autoRepair.reasons).toHaveLength(1);
+      expect(report.autoRepair.reasons[0]).not.toContain("Search Console export");
+      expect(report.autoRepair).toMatchObject({ outcome: "trimmed", rewrite: { kept: "held" } });
+      expect(report.blocking).toEqual([]);
+      expect(row().status).toBe("generated");
+      expect(String(row().content)).not.toContain("342 weekly impressions");
     });
   });
 });

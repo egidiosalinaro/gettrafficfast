@@ -14,18 +14,6 @@ const Href = z.string().describe("Where the screen resolves it.");
 
 const AlsoTodayItem = z.discriminatedUnion("kind", [
   z.object({
-    kind: z.enum(["article_held", "article_failed"]).describe("article_held: a quality gate held it (needs_review); article_failed: its production failed."),
-    id: z.string(),
-    articleId: z.string().describe("For get_article, resettle_article, publish_article, generate_article, retry_article."),
-    title: z.string().describe("The keyword it was written for."),
-    scheduledDate: z.string(),
-    isToday: z.boolean(),
-    reason: z.string().nullable().describe("Held: the first reason, as the calendar says it. Failed: null."),
-    moreReasons: z.number(),
-    href: Href,
-    tools: Tools,
-  }),
-  z.object({
     kind: z
       .literal("fact_stale")
       .describe("A dated sentence of About you more than 30 days old, or last confirmed as still true more than 30 days ago: still true?"),
@@ -71,7 +59,7 @@ export const getToday = defineTool({
   name: "get_today",
   title: "Get Today",
   description:
-    "The Today screen, the first of the day: progress (replies marked as posted today in timeZone, the daily goal, and where their links stand: how many saved, found on X by GTF, still looked for on X, to paste), counts (rows in each tab: todo = open to reply now, posted = posted and still up, archive = skipped, filtered out, expired, removed; list them with list_reply_inbox status open, published_manually or archive), and alsoToday: what else needs a gesture today, each with the tools that resolve it and where the screen does. Kinds: article_held / article_failed (an article a gate held or that failed), fact_stale (a dated About you sentence over 30 days old: confirm_about_you_fact or update_voice_settings), reply_link (a reply on X whose link GTF stopped looking for: set_reply_link), article_push (a Push page 3 proposal to apply on the site: resolve_article_push). Empty when there is nothing. Reads only; no model, no paid API.",
+    "The Today screen, the first of the day: progress (replies marked as posted today in timeZone, the daily goal, and where their links stand: how many saved, found on X by GTF, still looked for on X, to paste), counts (rows in each tab: todo = open to reply now, posted = posted and still up, archive = skipped, filtered out, expired, removed; list them with list_reply_inbox status open, published_manually or archive), and alsoToday: what else needs a gesture today, each with the tools that resolve it and where the screen does. Kinds: fact_stale (a dated About you sentence over 30 days old: confirm_about_you_fact or update_voice_settings), reply_link (a reply on X whose link GTF stopped looking for: set_reply_link), article_push (a Push page 3 proposal to apply on the site: resolve_article_push). No article held or failed is listed: its production job repairs it or skips its day, and get_content shows it. Empty when there is nothing. Reads only; no model, no paid API.",
   input: z.object({
     timeZone: z
       .string()

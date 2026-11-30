@@ -14,8 +14,8 @@ import { alsoTodayItems, pushItems } from "@/lib/today/also-today";
 describe("Today: a push to apply", () => {
   const proposal = { id: "p1", articleId: "a1", title: "Abandoned cart emails", mainQuery: "cart email subject lines", proposedLinks: 2, newTitle: true };
 
-  it("is one card that opens the article, after held articles, resolved by resolve_article_push", () => {
-    const items = alsoTodayItems({ articles: [], today: null, replies: [], staleFacts: [], now: 0, pushes: [proposal] });
+  it("is one card that opens the article, resolved by resolve_article_push", () => {
+    const items = alsoTodayItems({ replies: [], staleFacts: [], now: 0, pushes: [proposal] });
     expect(items).toEqual([
       {
         kind: "article_push",
@@ -31,7 +31,7 @@ describe("Today: a push to apply", () => {
       },
     ]);
     const html = renderToStaticMarkup(
-      <AlsoToday items={items} now={0} busyIds={new Set()} onConfirmFact={async () => null} onSaveLink={async () => null} onDismissArticles={async () => null} />
+      <AlsoToday items={items} now={0} busyIds={new Set()} onConfirmFact={async () => null} onSaveLink={async () => null} />
     );
     expect(html).toContain("Push this article");
     expect(html).toContain("Add 2 links from your best pages and a new search title, for “cart email subject lines”.");

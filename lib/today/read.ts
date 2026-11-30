@@ -4,10 +4,10 @@ import { loadAiCitations, loadToday, loadTodayReplies, readAllCountRows, viewRow
 import { loadRemovals, withRemoval } from "@/lib/placements/removed";
 import { linkFinding, X_RECENT_SEARCH_MS } from "@/lib/placements/reply-link";
 import { replyLinkFinderFor } from "@/lib/placements/reply-link-search";
-import { dayIn, todayLinks, type TodayLinks, type TodayReply } from "@/lib/placements/today";
+import { todayLinks, type TodayLinks, type TodayReply } from "@/lib/placements/today";
 import { parseVoiceSettings } from "@/lib/voice/settings";
 import { staleFacts } from "@/lib/voice/staleness";
-import { alsoTodayItems, type AlsoTodayItem, type HeldArticle, type PushProposal } from "./also-today";
+import { alsoTodayItems, type AlsoTodayItem, type PushProposal } from "./also-today";
 
 /**
  * The Today screen as one read (2026-11-14): `GET /api/today` answers it and
@@ -40,36 +40,8 @@ export interface TodayScreen {
 
 type Row = Record<string, unknown>;
 
-/** At most this many held or failed articles are read: more than a screen holds. */
-const ARTICLES_MAX = 20;
 /** At most this many posted replies without a link are checked for a stopped search. */
 const UNLINKED_MAX = 50;
-
-/** Held and failed articles of the site, newest day first. Null when they could not be read. */
-async function loadHeldArticles(supabase: SupabaseClient, businessId: string): Promise<HeldArticle[] | null> {
-  const { data, error } = await supabase
-    .from("articles")
-    .select("id, status, scheduled_date, last_error, quality_report, keywords!articles_keyword_id_fkey ( keyword )")
-    .eq("business_id", businessId)
-    .in("status", ["needs_review", "failed"])
-    // An article ignored on Today stays on the Content board only.
-    .is("dismissed_at", null)
-    .order("scheduled_date", { ascending: false })
-    .limit(ARTICLES_MAX);
-  if (error) return null;
-  return ((data ?? []) as Row[]).map((row) => {
-    const joined = row.keywords as { keyword?: string } | Array<{ keyword?: string }> | null;
-    const keyword = (Array.isArray(joined) ? joined[0] : joined)?.keyword ?? "";
-    return {
-      id: String(row.id),
-      status: String(row.status ?? ""),
-      scheduledDate: String(row.scheduled_date ?? ""),
-      keyword,
-      lastError: row.last_error,
-      qualityReport: row.quality_report,
-    };
-  });
-}
 
 /** Push page 3 proposals waiting for the person (docs/LIFECYCLE.md). Empty when they could not be read. */
 async function loadPushProposals(supabase: SupabaseClient, businessId: string): Promise<PushProposal[]> {
@@ -147,10 +119,9 @@ export async function loadTodayScreen(
   }
 ): Promise<TodayScreen> {
   const now = options.now ?? new Date();
-  const [today, counts, articles, unlinked, business, pushes] = await Promise.all([
+  const [today, counts, unlinked, business, pushes] = await Promise.all([
     loadToday(supabase, businessId, { timeZone: options.timeZone, now }),
     loadTabCounts(supabase, businessId, now),
-    loadHeldArticles(supabase, businessId),
     loadUnlinkedReplies(supabase, businessId, now),
     supabase.from("businesses").select("voice_settings").eq("id", businessId).maybeSingle(),
     loadPushProposals(supabase, businessId),
@@ -175,8 +146,6 @@ export async function loadTodayScreen(
     },
     counts,
     alsoToday: alsoTodayItems({
-      articles: articles ?? [],
-      today: dayIn(now.toISOString(), today.timeZone),
       replies: unlinked,
       staleFacts: staleFacts(voice.aboutYou, now, { confirmations: voice.confirmedFacts }),
       now: now.getTime(),

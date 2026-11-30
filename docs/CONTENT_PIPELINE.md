@@ -112,7 +112,7 @@ evidence, which sends the article to review.
 | Outcome | Meaning | What happens |
 | --- | --- | --- |
 | `publish` | every check passed | proceeds to the publisher adapter |
-| `needs_review` | plausible article, something is off | status `needs_review`, content kept, owner emailed, **never auto-published** |
+| `needs_review` | plausible article, something is off | the gates' verdict on a draft, **never auto-published**: since 2026-12-01 the workflow repairs the draft or skips the day by itself ("When a check still fails", below); an article no longer ends in the `needs_review` status and nobody is emailed |
 | `regenerate` | the output is not an article | retried like any generation failure; dead-letters to `failed` after 3 attempts |
 
 Checks: presence of a title, minimum length (hard and soft), at least two `<h2>`
@@ -138,7 +138,7 @@ revision does not remove the problem.
 | `THIN_FAQ` | an FAQ with fewer than 3 questions | warn |
 | `PRODUCT_MENTION` | the business is named in the intro, outside the closing section, in more than one sentence, or with a superlative (not read when the keyword names the business) | warn |
 | `LOOKALIKE_LINK` | a link or a written address whose host spells the business name, or carries its real host's first label under another ending, and is not the business's `website_url` host or a subdomain of it | **review** |
-| `UNSUPPORTED_NUMBER` | a price, a percentage, a rating ("N out of 5", "N stars") or a hedged estimate ("typically N") whose figure appears neither in the owner's Facts for articles (Settings → Voice; until 12 November 2026 About you, the notes and the description) nor in the research evidence | **review** |
+| `UNSUPPORTED_NUMBER` | a price, a percentage, a rating ("N out of 5", "N stars") or a hedged estimate ("typically N") whose figure appears neither in the owner's Facts for articles (Settings → Voice; until 12 November 2026 About you, the notes and the description), nor in the research evidence, nor (since 1 December 2026) in the business profile, niche and description, the business context the writer is given | **review** |
 | `PRIVATE_FACT` | since 12 November 2026: a figure of 10 or more, in any shape ("342 weekly impressions"), that is in About you and in neither Facts for articles nor the research evidence. About you is for replies; the owner keeps weak early results off the blog (docs/VOICE.md) | **review** |
 | `SHORT_VERSION` | since 15 November 2026: the body does not open with the short version (a first paragraph that starts with the bold label, "The short version:" or its translation), or it runs over 120 words ("The article's anatomy", below) | warn |
 | `QUESTION_HEADINGS` | fewer than half of the section headings are questions (the FAQ, the data section and Read next are not counted; an article with fewer than two is not judged) | warn |
@@ -152,9 +152,21 @@ not the closing section `PRODUCT_MENTION` looks for.
 The numbers gate reads only those four shapes, outside `<pre>` and `<code>`.
 Years, list counts, step numbers and "100%" are never claims. It needs to be
 told what to compare against (`gateContext.facts` / `.evidence`, passed by
-`produce-article`); a caller that passes neither does not run it. An article
-with an unsupported figure does not publish on its own: it is `needs_review`,
-with the sentence quoted in the reason.
+`produce-article`; `.profile` is read as a third source, never alone); a
+caller that passes neither facts nor evidence does not run it. An article
+with an unsupported figure does not publish as written: the sentence is
+quoted in the reason, and the workflow repairs it or skips it.
+
+**The business profile is a source (2026-12-01).** The writer is shown the
+business's niche and description as "Business context"
+(`businessBlock`, `lib/agents/article-brief.ts`), but the gate compared
+figures only against Facts for articles and the research. A product spec the
+business states about itself ("articles of 900 to 1,500 words") reached the
+article and was held as unsupported. `gateContextFor` now passes the profile
+as `gateContext.profile`, read by the numbers gate and as an allowed source
+by `PRIVATE_FACT`; the writer is told a number may come from the business
+context for what the business says about itself. `resettle_article` reads it
+too. About you is still not a source.
 
 ### The revision
 
@@ -163,18 +175,19 @@ findings were stored and never acted on. Now, after the audit, the
 `produce-article` workflow runs ONE rewrite when the editorial gates raised
 anything or the audit has a critical or warning finding, names every problem
 to it, re-runs the gates and the audit once, keeps the better draft, and
-settles the article: `needs_review` if a gate still says review or the audit
-has a critical finding in a blocking category, `generated` otherwise (since
-2026-11-12; "What may hold an article", below). Nothing found means no
-rewrite and no cost.
+settles the article: `generated` when nothing holds it; when a gate still says
+review or the audit has a critical finding in a blocking category ("What may
+hold an article", below), the draft is held inside the job and repaired
+("When a check still fails", below). Nothing found means no rewrite and no
+cost.
 The steps, the budget rule and what is recorded are in
 docs/AGENT_RUNTIME.md, "Article production".
 
-Losing a publication is always preferable to publishing corrupted content. A
-`needs_review` article keeps everything: raw output, canonical document and the
-report. From the calendar the owner can read the failed checks and either
-**Regenerate** (`POST /api/generate-now`) or **Publish anyway** — the manual
-publish from `needs_review` is the human approval path. The same **Regenerate**
+Losing a publication is always preferable to publishing corrupted content. An
+article that ended in `needs_review` before 1 December 2026 keeps everything:
+raw output, canonical document and the report. From the Content board the
+owner can still read the failed checks and either **Regenerate**
+(`POST /api/generate-now`) or **Publish anyway**. The same **Regenerate**
 action is on generated and published cards, so a finished article can be
 rewritten (for example after turning images on) without deleting it.
 
@@ -406,6 +419,51 @@ and the revision:
 that drives the revision, never a reason to hold, so its re-check is
 unaffected. Tests: `tests/agents/comparison-brief.test.ts`.
 
+## When a check still fails (2026-12-01)
+
+The owner's rule since 1 December 2026: errors are resolved by the software,
+and no article waits for a person. Until then an article still held after the
+revision ended in `needs_review`, the owner was emailed, and Today showed
+"The article for … is waiting for you". Now `produce-article` goes on by
+itself, in steps that are checkpointed like the others:
+
+1. `settle` keeps the draft that is still held inside the job
+   (`settle.held`, with its `blocking` stored on the row) and the article
+   stays `generating`, so nothing can publish it.
+2. `repair`: one focused rewrite (the revision agent), told only the reasons
+   that hold it, within the article's budget (`REVISION_RESERVE_USD`).
+3. `resolve`: the rewrite goes through the whole pipeline and the audit, and
+   `chooseDraft` keeps the better of it and the held draft. If nothing holds
+   the kept draft, the article is `generated` (`autoRepair.outcome`
+   `repaired`). Otherwise the blocks that carry what holds it are taken out
+   (`lib/content/quality/repair.ts`: a paragraph, list item, quote or table
+   row whose figure no source supports, a figure from About you, a look-alike
+   address, a figure a blocking audit finding names, or the whole "From our
+   data" section), with no model, and every gate runs again on what is left.
+   It gives up when the problem sits in a heading or the cut would remove
+   over a quarter of the words. A trimmed draft that passes is `generated`
+   (`trimmed`, with `trim.removed` quoting what was cut).
+4. Otherwise the day is skipped: `failed` with `last_error`
+   `UNVERIFIABLE_SKIP_REASON` ("Skipped: …", the prefix of the intent gate:
+   no failure email), `quality_report.decision` `skipped`. Today lists no
+   article, held or failed. Nothing is published; the next articles are written as planned.
+
+An audit finding about a figure the article does not state holds nothing
+(it becomes an `info` note, "Not in the article: …"), so no repair is paid
+for it. A job that stops early settles the same way from the furthest draft
+it has: a pause leaves a held draft `generating` for the resumed job; when
+the job is over it is trimmed or skipped, without the rewrite. Everything is
+recorded in `quality_report.autoRepair` (`reasons`, `rewrite`, `trim`,
+`outcome`). The revision's own `settle` output still says `needs_review` for
+a draft that was held: that is the verdict on the writer's drafts, which the
+provider comparison reads, not the article's state.
+
+Articles that ended in `needs_review` before this day are left as they are
+(no production data is rewritten); they stay on the Content board, where
+Regenerate and `resettle_article` work as before, and Today no longer lists
+them. Tests: `tests/jobs/produce-article-revision.test.ts`,
+`tests/content/repair.test.ts`.
+
 ## What may hold an article (2026-11-12)
 
 The case: on 12 November 2026 "AI SEO Content Writer: A Workflow From
@@ -422,7 +480,7 @@ site:" over an empty list. The requirement: an article is never held for a
 reason that is not a real problem. (The figures quoted here are the
 fictional ones of the test fixture.)
 
-**What may send an article to `needs_review`**, one place,
+**What may hold an article** (and, before 2026-12-01, send it to `needs_review`), one place,
 `lib/content/quality/blocking.ts`:
 
 - the deterministic gates that are review grade: `UNSUPPORTED_NUMBER`,

@@ -1,4 +1,3 @@
-import { holdReasons, REASON_NOT_RECORDED } from "@/lib/content/hold-reasons";
 import { articlePath } from "@/lib/content-paths";
 import { linkFinding, stoppedLine, type LinkSearchOutcome } from "@/lib/placements/reply-link";
 import type { TodayReply } from "@/lib/placements/today";
@@ -9,14 +8,14 @@ import { quoteShort, type StaleFact } from "@/lib/voice/staleness";
  * gesture today besides the replies, each with the action that resolves it.
  * Pure: the reads are in ./read.ts, the cards in components/today/.
  *
- * Three kinds, and nothing else:
+ * No held or failed article is listed (2026-12-01, the owner's rule: a failed check is
+ * resolved by the software, so no article waits for a person). An article
+ * whose checks fail is repaired or skipped by its production job
+ * (docs/CONTENT_PIPELINE.md, "When a check still fails"); a held or failed
+ * row from before stays on the Content board, never here.
  *
- * - **An article held or failed**: in `needs_review` (a gate held it; the
- *   first reason is said, from `holdReasons`, the calendar's own words) or
- *   `failed`. Resolved where the article lives (Content: today's on its screen, others on the board): re-check
- *   it free (`resettle_article`), publish it anyway, regenerate it, or for a
- *   failed one try again (`retry_article`); either can be ignored on Today
- *   (`dismiss_today_articles`; it stays on the Content board). Nothing here starts a paid run.
+ * The kinds, and nothing else:
+ *
  * - **A fact of About you old enough to ask about** (`staleFacts`,
  *   lib/voice/staleness.ts): "Still true" (`confirm_about_you_fact`) or
  *   "Update it" in Settings → Voice.
@@ -34,26 +33,6 @@ import { quoteShort, type StaleFact } from "@/lib/voice/staleness";
  */
 
 export type AlsoTodayItem =
-  | {
-      kind: "article_held" | "article_failed";
-      /** Stable per item: "article:<id>". */
-      id: string;
-      articleId: string;
-      /** The keyword the article was written for. */
-      title: string;
-      /** The day it is scheduled for, `YYYY-MM-DD`. */
-      scheduledDate: string;
-      /** Today's article, in the zone the day was read in. */
-      isToday: boolean;
-      /** Held: why, the first reason as the calendar says it. Failed: null. */
-      reason: string | null;
-      /** How many reasons beyond the first. */
-      moreReasons: number;
-      /** Where the screen resolves it. */
-      href: string;
-      /** The tools that resolve it, the free one first. */
-      tools: string[];
-    }
   | {
       kind: "fact_stale";
       id: string;
@@ -145,46 +124,11 @@ export const VOICE_HREF = "/settings/voice";
 /** Where a posted reply's link is pasted. */
 export const POSTED_HREF = "/today?view=posted";
 
-/** What is read of a held or failed article. */
-export interface HeldArticle {
-  id: string;
-  status: string;
-  scheduledDate: string;
-  keyword: string;
-  lastError?: unknown;
-  qualityReport?: unknown;
-}
-
 /** A short, stable id for a sentence (djb2), so a card keeps its key across reloads. */
 function sentenceKey(sentence: string): string {
   let hash = 5381;
   for (let i = 0; i < sentence.length; i += 1) hash = ((hash << 5) + hash + sentence.charCodeAt(i)) | 0;
   return (hash >>> 0).toString(36);
-}
-
-export function articleItems(articles: readonly HeldArticle[], today: string | null): AlsoTodayItem[] {
-  return articles
-    .filter((a) => a.status === "needs_review" || a.status === "failed")
-    .sort((a, b) => b.scheduledDate.localeCompare(a.scheduledDate))
-    .map((a) => {
-      const held = a.status === "needs_review";
-      const reasons = held ? holdReasons({ qualityReport: a.qualityReport, lastError: a.lastError }) : [];
-      const isToday = today !== null && a.scheduledDate === today;
-      return {
-        kind: held ? ("article_held" as const) : ("article_failed" as const),
-        id: `article:${a.id}`,
-        articleId: a.id,
-        title: a.keyword.trim() || "Untitled",
-        scheduledDate: a.scheduledDate,
-        isToday,
-        reason: held ? (reasons[0] ?? REASON_NOT_RECORDED) : null,
-        moreReasons: Math.max(0, reasons.length - 1),
-        href: articleModalHref(a.id),
-        tools: held
-          ? ["resettle_article", "publish_article", "generate_article", "dismiss_today_articles"]
-          : ["retry_article", "dismiss_today_articles"],
-      };
-    });
 }
 
 export function factItems(stale: readonly StaleFact[]): AlsoTodayItem[] {
@@ -243,17 +187,14 @@ export function replyLinkItems(replies: readonly TodayReply[], now: number): Als
   return out;
 }
 
-/** The section, in the order the screen shows it: articles, pushes to apply, then links to paste, then facts. */
+/** The section, in the order the screen shows it: pushes to apply, then links to paste, then facts. */
 export function alsoTodayItems(input: {
-  articles: readonly HeldArticle[];
-  today: string | null;
   replies: readonly TodayReply[];
   staleFacts: readonly StaleFact[];
   now: number;
   pushes?: readonly PushProposal[];
 }): AlsoTodayItem[] {
   return [
-    ...articleItems(input.articles, input.today),
     ...pushItems(input.pushes ?? []),
     ...replyLinkItems(input.replies, input.now),
     ...factItems(input.staleFacts),

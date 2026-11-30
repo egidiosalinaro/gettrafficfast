@@ -227,11 +227,10 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             today. Set the goal in <Place>Settings → Voice and facts</Place>, or leave it empty for a plain count.
           </li>
           <li>
-            <Strong>Also today.</Strong> Things that need you once: an article waiting for a fact, an article that
-            failed, a sentence in About you that may be out of date. They show only when there is one. An article
-            you do not want to deal with now can be ignored there (one at a time, or all at once): it leaves Today
-            and stays in Content, where you can still open it. If its state changes later (a new failure, a new
-            hold), it shows on Today again.
+            <Strong>Also today.</Strong> Things that need you once: the link of a reply GTF could not find, a
+            sentence in About you that may be out of date, a change to apply to an article on page 3. They show
+            only when there is one. An article never waits for you here: when one fails a quality check, GTF fixes
+            it by itself.
           </li>
           <li>
             <Strong>The link of your reply.</Strong> On X, GTF finds it by itself 2 minutes, 15 minutes, 2 hours and 12
@@ -298,8 +297,8 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
           </li>
         </Bullets>
 
-        <Sub id="article-waiting" title="Why an article can wait for you">
-          <P>An article is held, not published, only for a problem that can be checked:</P>
+        <Sub id="article-waiting" title="When an article fails a quality check">
+          <P>An article is held back, never published as written, only for a problem that can be checked:</P>
           <Bullets>
             <li>a fact or a number that is in neither the research nor your Facts for articles;</li>
             <li>a wrong or broken link;</li>
@@ -307,8 +306,15 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             <li>unsafe content.</li>
           </Bullets>
           <P>
-            A matter of taste never holds an article. The hold says why. Add the missing fact to Facts for articles,
-            or regenerate the article, then publish it.
+            A matter of taste never holds an article. A figure is checked against the research, your Facts for
+            articles and your business description, so what your business says about itself counts as a source.
+          </P>
+          <P>
+            You do not have to do anything. GTF rewrites the article once more, told exactly what is wrong. If that
+            does not fix it, GTF takes out the paragraph or list item that states the problem and checks the article
+            again. If it still cannot pass, that day&apos;s article is skipped and marked Skipped in Content, nothing
+            is published, and the next articles are written as planned. Each step is recorded on the article. Over
+            MCP, get_content shows the same.
           </P>
         </Sub>
 

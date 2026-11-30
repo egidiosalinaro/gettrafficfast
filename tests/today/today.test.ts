@@ -137,20 +137,11 @@ describe("loadTodayScreen", () => {
     expect(screen.counts).toEqual({ todo: 2, posted: 4, archive: 3 });
   });
 
-  it("lists the held and the failed article, the reply whose link GTF stopped looking for, and the stale fact, in that order", async () => {
+  it("lists the reply whose link GTF stopped looking for and the stale fact, and never an article held or failed", async () => {
     const db = seed();
     const screen = await loadTodayScreen(db as unknown as SupabaseClient, SITE_A, { admin: () => db as unknown as SupabaseClient, timeZone: "UTC", now: NOW });
-    expect(screen.alsoToday.map((item) => item.kind)).toEqual(["article_held", "article_failed", "reply_link", "fact_stale"]);
-    const [held, failed, link, fact] = screen.alsoToday;
-    expect(held).toMatchObject({
-      articleId: uuid("f", 1),
-      title: "how answer engines pick their sources",
-      isToday: true,
-      reason: "A figure has no source.",
-      moreReasons: 1,
-      tools: ["resettle_article", "publish_article", "generate_article", "dismiss_today_articles"],
-    });
-    expect(failed).toMatchObject({ articleId: uuid("f", 2), isToday: false, reason: null, tools: ["retry_article", "dismiss_today_articles"] });
+    expect(screen.alsoToday.map((item) => item.kind)).toEqual(["reply_link", "fact_stale"]);
+    const [link, fact] = screen.alsoToday;
     expect(link).toMatchObject({ targetId: uuid("e", 90), outcome: "ambiguous", tools: ["set_reply_link"] });
     expect(link.kind === "reply_link" && link.line).toMatch(/more than one reply of yours/);
     expect(fact).toMatchObject({ sentence: STALE, dateLabel: "October 2026", tools: ["confirm_about_you_fact", "update_voice_settings"] });
@@ -184,10 +175,7 @@ describe("get_today", () => {
     const output = run.output as { progress: { posted: number }; counts: unknown; alsoToday: Array<{ kind: string; id: string }> };
     expect(output.progress.posted).toBe(3);
     expect(output.counts).toEqual({ todo: 2, posted: 4, archive: 3 });
-    expect(output.alsoToday.map((i) => i.kind)).toEqual(["article_held", "article_failed", "reply_link", "fact_stale"]);
-    // Nothing of site B or of the other account.
-    expect(output.alsoToday.map((i) => i.id)).not.toContain(`article:${uuid("f", 4)}`);
-    expect(output.alsoToday.map((i) => i.id)).not.toContain(`article:${uuid("f", 5)}`);
+    expect(output.alsoToday.map((i) => i.kind)).toEqual(["reply_link", "fact_stale"]);
   });
 
   it("reads site B when the key is for site B", async () => {
@@ -196,7 +184,6 @@ describe("get_today", () => {
     expect(run.ok).toBe(true);
     if (!run.ok) return;
     const output = run.output as { alsoToday: Array<{ id: string }> };
-    expect(output.alsoToday.map((i) => i.id)).toContain(`article:${uuid("f", 4)}`);
-    expect(output.alsoToday.map((i) => i.id)).not.toContain(`article:${uuid("f", 1)}`);
+    expect(output.alsoToday.map((i) => i.id)).not.toContain(`reply:${uuid("e", 90)}`);
   });
 });

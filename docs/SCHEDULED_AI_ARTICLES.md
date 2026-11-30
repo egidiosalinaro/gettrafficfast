@@ -10,7 +10,7 @@ domain, not on gettrafficfast.com.
 ```
 queued ──▶ generating ──▶ generated ──▶ published
    ▲            │   │
-   │            │   └──▶ needs_review   (a quality gate refused to publish)
+   │            │   └──▶ needs_review   (before 2026-12-01: a quality gate refused to publish)
    └────────────┤
                 ▼
              failed      (generation dead-letter after 3 attempts)
@@ -35,16 +35,19 @@ for the architecture, the Canonical Article and the quality gates.
   real post URL (`external_post_id` the CMS-side id).
 - **needs_review** — the article was written and stored, but a quality gate
   refused to publish it (prompt leakage, Markdown residue, missing structure…).
-  It is **never** published automatically. The owner is emailed, and from the
-  calendar can read the failed checks and either regenerate or publish anyway.
+  It is **never** published automatically. Since 2026-12-01 production no
+  longer ends here: a held draft is repaired, trimmed, or its day skipped as
+  `failed` with a "Skipped: …" reason, with no person asked and no email
+  (docs/CONTENT_PIPELINE.md, "When a check still fails"). Articles held before
+  that day keep this state; from the Content board the owner can read the
+  failed checks and either regenerate or publish anyway.
 - **failed** — generation dead-letter. Shown in the calendar with a **Re-queue**
   action (`POST /api/calendar/requeue` resets `status='queued'`, `attempt_count=0`).
-  On Today it is an "Also today" card, like a needs_review one, until it is
-  resolved or ignored there (since 2026-11-19, `POST /api/calendar/dismiss`,
-  `dismiss_today_articles`): Ignore sets `dismissed_at` and nothing else, so
-  the article keeps its state on the board. A trigger clears the mark on any
-  change of status (migration 20261119110000), so a new failure or a new
-  hold shows on Today again.
+  Since 2026-12-01 Today lists no article, failed or held: a failed check is
+  resolved by the production job, and an article that fails otherwise is on
+  the Content board. `dismiss_today_articles` (`POST /api/calendar/dismiss`,
+  2026-11-19) still sets `dismissed_at` and nothing else; a trigger clears
+  the mark on any change of status (migration 20261119110000).
 - **Regenerate** — generated, published and needs_review cards (and the article
   modal) re-run production via `POST /api/generate-now`, the same route as
   **Generate now** on a queued card. The lifecycle decides which states may

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { UI_LOCALE } from "@/lib/format";
 import type { AlsoTodayItem } from "@/lib/today/also-today";
 import { BusyLabel, Problem } from "@/components/placements/ui";
 import { PasteLinkButton } from "@/components/placements/posted-item";
@@ -14,8 +13,9 @@ import { postedPhrase } from "@/components/placements/reply-logic";
  * replies, one card each, with the action it already had (lib/today/
  * also-today.ts). An article opens where its actions live; a stale fact is
  * "Still true" here or "Update it" in Settings → Voice; a reply whose link
- * GTF stopped looking for has Paste link; a held or failed article can be
- * ignored here (it stays on the Content board). No card starts anything paid.
+ * GTF stopped looking for has Paste link; a push opens its article. No
+ * held or failed article is shown (2026-12-01): its production job resolves
+ * it. No card starts anything paid.
  * With nothing to show, nothing is rendered: no heading, no empty box.
  */
 
@@ -25,18 +25,6 @@ const CARD_PRIMARY =
 /** The secondary one beside it. */
 const CARD_SECONDARY =
   "inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-foreground hover:bg-muted/60";
-
-/** "Nov 12" for a `YYYY-MM-DD` day, read as that calendar day wherever the reader is. */
-export function scheduledDay(date: string): string {
-  const at = new Date(`${date}T00:00:00Z`);
-  return Number.isFinite(at.getTime()) ? at.toLocaleDateString(UI_LOCALE, { month: "short", day: "numeric", timeZone: "UTC" }) : date;
-}
-
-/** The small line over an article's card. */
-export function articleLabel(item: Extract<AlsoTodayItem, { kind: "article_held" | "article_failed" }>): string {
-  const which = item.isToday ? "Today's article" : `The article for ${scheduledDay(item.scheduledDate)}`;
-  return item.kind === "article_held" ? `${which} is waiting for you` : `${which} failed`;
-}
 
 /** "Add 2 links and a new title, for “x growth tools”": what a push asks the person to do. */
 export function pushSummary(item: Extract<AlsoTodayItem, { kind: "article_push" }>): string {
@@ -56,44 +44,17 @@ export interface AlsoTodayProps {
   onConfirmFact: (sentence: string) => Promise<string | null>;
   /** Saves a posted reply's link: null once saved, else the server's sentence. */
   onSaveLink: (targetId: string, url: string) => Promise<string | null>;
-  /** Ignore failed or held articles on Today (all of them when no ids): null once done, else the sentence to show. */
-  onDismissArticles: (articleIds?: string[]) => Promise<string | null>;
 }
 
-export function AlsoToday({ items, now, busyIds, onConfirmFact, onSaveLink, onDismissArticles }: AlsoTodayProps) {
-  const [busyAll, setBusyAll] = useState(false);
-  const [problemAll, setProblemAll] = useState<string | null>(null);
+export function AlsoToday({ items, now, busyIds, onConfirmFact, onSaveLink }: AlsoTodayProps) {
   if (items.length === 0) return null;
-  const articles = items.filter((item) => item.kind === "article_failed" || item.kind === "article_held").length;
-  const dismissAll = async () => {
-    setBusyAll(true);
-    setProblemAll(null);
-    try {
-      setProblemAll(await onDismissArticles());
-    } finally {
-      setBusyAll(false);
-    }
-  };
   return (
     <section aria-labelledby="also-today" className="space-y-3">
       <div className="flex items-center justify-between gap-3 pt-1">
         <h2 id="also-today" className="text-[13px] font-semibold uppercase tracking-wider text-muted-foreground">
           Also today
         </h2>
-        {/* One gesture for a pile of old articles, instead of one per card. */}
-        {articles >= 2 && (
-          <button
-            type="button"
-            onClick={() => void dismissAll()}
-            disabled={busyAll}
-            aria-busy={busyAll || undefined}
-            className="min-h-11 rounded-lg px-3 text-sm font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
-          >
-            <BusyLabel busy={busyAll}>{`Ignore all ${articles} articles`}</BusyLabel>
-          </button>
-        )}
       </div>
-      {problemAll && <Problem>{problemAll}</Problem>}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {items.map((item) => (
           <AlsoTodayCard
@@ -103,7 +64,6 @@ export function AlsoToday({ items, now, busyIds, onConfirmFact, onSaveLink, onDi
             busyIds={busyIds}
             onConfirmFact={onConfirmFact}
             onSaveLink={onSaveLink}
-            onDismissArticles={onDismissArticles}
           />
         ))}
       </div>
@@ -117,7 +77,6 @@ function AlsoTodayCard({
   busyIds,
   onConfirmFact,
   onSaveLink,
-  onDismissArticles,
 }: Omit<AlsoTodayProps, "items"> & { item: AlsoTodayItem }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -178,56 +137,16 @@ function AlsoTodayCard({
     );
   }
 
-  if (item.kind === "article_push") {
-    return (
-      <article data-also={item.kind} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
-        <span className="text-xs font-semibold text-muted-foreground">Push this article</span>
-        <span className="text-[15px] font-semibold leading-snug">{item.title}</span>
-        <span className="text-sm leading-snug text-muted-foreground">{pushSummary(item)}</span>
-        <div className="mt-0.5 flex gap-2">
-          <Link href={item.href} className={CARD_PRIMARY}>
-            See what to change
-          </Link>
-        </div>
-      </article>
-    );
-  }
-
-  const dismiss = async () => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      setProblem(await onDismissArticles([item.articleId]));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
-    <article
-      data-also={item.kind}
-      className="flex flex-col gap-2 rounded-xl border border-amber-400/50 bg-amber-400/10 p-4"
-    >
-      <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">{articleLabel(item)}</span>
+    <article data-also={item.kind} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
+      <span className="text-xs font-semibold text-muted-foreground">Push this article</span>
       <span className="text-[15px] font-semibold leading-snug">{item.title}</span>
-      {item.reason && (
-        <span className="text-sm leading-snug text-muted-foreground">
-          {item.reason}
-          {item.moreReasons > 0 && ` (+${item.moreReasons} more)`}
-        </span>
-      )}
+      <span className="text-sm leading-snug text-muted-foreground">{pushSummary(item)}</span>
       <div className="mt-0.5 flex gap-2">
         <Link href={item.href} className={CARD_PRIMARY}>
-          Open the article
+          See what to change
         </Link>
-        {(item.kind === "article_failed" || item.kind === "article_held") && (
-          // Ignore: off Today only; the article keeps its state on the Content board.
-          <button type="button" onClick={() => void dismiss()} disabled={busy} aria-busy={busy || undefined} className={CARD_SECONDARY}>
-            <BusyLabel busy={busy}>Ignore</BusyLabel>
-          </button>
-        )}
       </div>
-      {problem && <Problem>{problem}</Problem>}
     </article>
   );
 }
