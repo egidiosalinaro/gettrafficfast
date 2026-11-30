@@ -16,7 +16,8 @@
  * fact is as old as the later of its own date and the day the person last
  * said it is still true. The words stay exactly as the person wrote them,
  * because the drafter reads them. A confirmation is for those words, so an
- * edit to the sentence drops it (`liveConfirmations`).
+ * edit to the sentence drops it (`liveConfirmations`), and the new words,
+ * written that day, count as confirmed that day (`confirmWritten`).
  *
  * What is read as a date, and what is not:
  *
@@ -159,6 +160,51 @@ export function confirmationOf(sentence: string, confirmations: FactConfirmation
 export function liveConfirmations(aboutYou: string, confirmations: FactConfirmations): Record<string, string> {
   const keys = new Set(factSentences(aboutYou).map(factKey));
   return Object.fromEntries(Object.entries(confirmations).filter(([key]) => keys.has(key)));
+}
+
+/**
+ * A short, stable id for a sentence of About you (djb2 over its words as
+ * written): Today's card key and the anchor "Update it" opens Settings →
+ * Voice at (`?fact=`), so the link names that fact and no other.
+ */
+export function factAnchor(sentence: string): string {
+  let hash = 5381;
+  for (let i = 0; i < sentence.length; i += 1) hash = ((hash << 5) + hash + sentence.charCodeAt(i)) | 0;
+  return (hash >>> 0).toString(36);
+}
+
+/** The query parameter of Settings → Voice that names a fact by its `factAnchor`. */
+export const FACT_PARAM = "fact";
+
+/**
+ * Where the sentence with this anchor sits in About you, as offsets into the
+ * text; null when About you no longer has it (edited since, or removed).
+ */
+export function factRange(aboutYou: string, anchor: string): { start: number; end: number } | null {
+  let from = 0;
+  for (const sentence of factSentences(aboutYou)) {
+    const start = aboutYou.indexOf(sentence, from);
+    if (start < 0) continue;
+    from = start + sentence.length;
+    if (factAnchor(sentence) === anchor) return { start, end: from };
+  }
+  return null;
+}
+
+/**
+ * The confirmations with every dated sentence the person just wrote
+ * confirmed today: one About you did not have before, word for word. Writing
+ * or rewriting a fact in Settings is saying it is true now, so its card on
+ * Today goes, even when the edit kept the sentence's own date ("since late
+ * September") or changed words past the card's one-line quote. A sentence
+ * left as it was keeps the confirmation it had, or none.
+ */
+export function confirmWritten(previousAboutYou: string, aboutYou: string, confirmations: FactConfirmations, now: Date): Record<string, string> {
+  const words = (sentence: string) => sentence.replace(/\s+/g, " ").trim();
+  const before = new Set(factSentences(previousAboutYou).map(words));
+  const confirmedOn = now.toISOString().slice(0, 10);
+  const written = factSentences(aboutYou).filter((sentence) => !before.has(words(sentence)) && datesIn(sentence, now).length > 0);
+  return { ...confirmations, ...Object.fromEntries(written.map((sentence) => [factKey(sentence), confirmedOn])) };
 }
 
 function utcDay(year: number, month: number, day: number): number | null {

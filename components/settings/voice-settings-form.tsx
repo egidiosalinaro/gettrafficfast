@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { AlertCircle, CheckCircle2, FileText, Loader2, MessageSquareText, Target, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,7 +17,7 @@ import {
   VOICE_PRESETS,
   type VoiceSettings,
 } from "@/lib/voice/settings";
-import { aboutYouFacts, confirmationLabel, quoteShort, staleFacts, type FactConfirmations } from "@/lib/voice/staleness";
+import { FACT_PARAM, aboutYouFacts, confirmationLabel, factRange, quoteShort, staleFacts, type FactConfirmations } from "@/lib/voice/staleness";
 
 /** The goal as typed: a whole number from 1 to the maximum, or none. An empty or unreadable field is no goal. */
 export function goalFromInput(value: string): number | null {
@@ -76,6 +76,29 @@ function shortDay(iso: string, now: Date): string {
   return iso.startsWith(String(now.getUTCFullYear())) ? label.replace(/, \d{4}$/, "") : label;
 }
 
+/** What `focusFact` needs of the About you box. */
+export type FactField = Pick<HTMLTextAreaElement, "scrollIntoView" | "focus" | "setSelectionRange" | "scrollHeight" | "clientHeight" | "scrollTop">;
+
+/**
+ * "Update it" on Today opens this page at one fact (`?fact=`, its
+ * `factAnchor`): the box is scrolled into view and focused with that
+ * sentence selected, and scrolled inside to it. Runs once the settings have
+ * loaded, since the text arrives after the page. False when About you no
+ * longer has the sentence: the box is still brought into view and focused.
+ */
+export function focusFact(field: FactField, aboutYou: string, anchor: string): boolean {
+  field.scrollIntoView({ block: "center", behavior: "smooth" });
+  field.focus({ preventScroll: true });
+  const range = factRange(aboutYou, anchor);
+  if (!range) return false;
+  field.setSelectionRange(range.start, range.end);
+  // A selection set by script does not scroll a long box to it in every browser.
+  if (field.scrollHeight > field.clientHeight && aboutYou.length > 0) {
+    field.scrollTop = Math.max(0, (range.start / aboutYou.length) * field.scrollHeight - field.clientHeight / 2);
+  }
+  return true;
+}
+
 /** "2,000": the limit as the counter and the hint write it. */
 const aboutYouLimit = ABOUT_YOU_MAX.toLocaleString("en-US");
 
@@ -89,14 +112,19 @@ export function AboutYouField({
   onChange,
   now,
   confirmations = {},
+  highlighted = false,
+  fieldRef,
 }: {
   value: string;
   onChange: (value: string) => void;
   now: Date;
   confirmations?: FactConfirmations;
+  /** Opened from "Update it" on Today: the box is marked until it is edited. */
+  highlighted?: boolean;
+  fieldRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" data-highlighted={highlighted || undefined}>
       <Label htmlFor="voice-about-you">About you</Label>
       <p id="voice-about-you-hint" className="text-sm text-muted-foreground">
         Several kinds of facts give a reply something to say that fits the post: numbers you measured, what
@@ -105,9 +133,16 @@ export function AboutYouField({
         it fits, and not the same one every time. Put a date on a number (&ldquo;in October 2026&rdquo;): a
         draft then says when it was true, and after 30 days this page asks whether it still is.
       </p>
+      {highlighted && (
+        <p id="voice-about-you-from-today" className="text-sm font-medium text-primary">
+          The fact from Today is selected below: edit it, then save.
+        </p>
+      )}
       <Textarea
+        ref={fieldRef}
         id="voice-about-you"
-        aria-describedby="voice-about-you-hint"
+        aria-describedby={highlighted ? "voice-about-you-from-today voice-about-you-hint" : "voice-about-you-hint"}
+        className={cn(highlighted && "ring-2 ring-primary ring-offset-2 ring-offset-background")}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         maxLength={ABOUT_YOU_MAX}
@@ -181,6 +216,18 @@ export function VoiceSettingsForm() {
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   // The day the page was opened: what "more than 30 days old" is measured from.
   const [now] = useState(() => new Date());
+  const aboutYouRef = useRef<HTMLTextAreaElement>(null);
+  // The fact "Update it" on Today opened this page at (`?fact=`); null once the box is edited.
+  const [factFromToday, setFactFromToday] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(FACT_PARAM)
+  );
+  const factFocused = useRef(false);
+
+  useEffect(() => {
+    if (loading || factFocused.current || !factFromToday || !aboutYouRef.current) return;
+    factFocused.current = true;
+    focusFact(aboutYouRef.current, settings.aboutYou, factFromToday);
+  }, [loading, factFromToday, settings.aboutYou]);
 
   useEffect(() => {
     let cancelled = false;
@@ -356,9 +403,14 @@ export function VoiceSettingsForm() {
         </div>
         <AboutYouField
           value={settings.aboutYou}
-          onChange={(value) => set("aboutYou", value)}
+          onChange={(value) => {
+            set("aboutYou", value);
+            setFactFromToday(null);
+          }}
           now={now}
           confirmations={settings.confirmedFacts}
+          highlighted={factFromToday !== null}
+          fieldRef={aboutYouRef}
         />
       </Card>
 

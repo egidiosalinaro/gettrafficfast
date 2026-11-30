@@ -17,6 +17,7 @@ vi.mock("@/lib/subscription", () => ({ hasActiveSubscription: async () => true }
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => mocks.db }));
 
 import { runTool } from "@/lib/tools/runner";
+import { factKey } from "@/lib/voice/staleness";
 
 const ABOUT = "I run Acme's content and use it every day.";
 const T_A = uuid("a", 1);
@@ -177,21 +178,22 @@ describe("confirm_about_you_fact (Still true, 2026-11-14)", () => {
     expect(voice(db).aboutYou).toBe(`${ABOUT} ${STALE}`);
   });
 
-  it("an edit or a removal of the sentence drops its confirmation", async () => {
+  it("an edit of the sentence replaces its confirmation with today's for the new words; a removal drops it", async () => {
     const db = seed(`${ABOUT} ${STALE}`);
     expect(await call(db, "confirm_about_you_fact", { sentence: STALE })).toMatchObject({ ok: true });
-    expect(await call(db, "update_voice_settings", { aboutYou: `${ABOUT} Co-founded Postwren: 14 paying stores in October 2026.` })).toMatchObject({
+    const rewritten = "Co-founded Postwren: 14 paying stores in October 2026.";
+    expect(await call(db, "update_voice_settings", { aboutYou: `${ABOUT} ${rewritten}` })).toMatchObject({
       ok: true,
     });
-    expect(voice(db).confirmedFacts).toEqual({});
+    expect(Object.keys(voice(db).confirmedFacts ?? {})).toEqual([factKey(rewritten)]);
 
     const added = await call(db, "add_about_you_fact", { fact: FACT });
     if (!added.ok) throw new Error("not added");
     const { fact } = added.output as { fact: string };
     expect(await call(db, "confirm_about_you_fact", { sentence: fact })).toMatchObject({ ok: true });
-    expect(Object.keys(voice(db).confirmedFacts ?? {})).toHaveLength(1);
+    expect(Object.keys(voice(db).confirmedFacts ?? {}).sort()).toEqual([factKey(fact), factKey(rewritten)].sort());
     expect(await call(db, "remove_about_you_fact", { fact })).toMatchObject({ ok: true, output: { removed: true } });
-    expect(voice(db).confirmedFacts).toEqual({});
+    expect(Object.keys(voice(db).confirmedFacts ?? {})).toEqual([factKey(rewritten)]);
   });
 
   it("refuses a sentence that is not in About you, writes nothing, and needs the write scope", async () => {

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ABOUT_YOU_MAX, VoiceSettings, withLiveConfirmations } from "./settings";
+import { ABOUT_YOU_MAX, VoiceSettings, withWrittenConfirmations } from "./settings";
 import { confirmationOf, datesIn, factKey, factSentences, liveConfirmations, type FactConfirmations } from "./staleness";
 
 /**
@@ -276,8 +276,9 @@ async function storedVoice(
 
 /**
  * Writes the voice with these fields changed. The confirmations of facts
- * About you no longer has go with them (`withLiveConfirmations`): removing
- * a fact removes its confirmation.
+ * About you no longer has go with them, and a dated fact just added counts
+ * as confirmed today (`withWrittenConfirmations`): removing a fact removes
+ * its confirmation.
  */
 async function writeVoice(
   supabase: SupabaseClient,
@@ -291,7 +292,7 @@ async function writeVoice(
   if (!next.success) return { ok: false, status: 409, error: next.error.issues[0]?.message ?? "About you would not be valid." };
   const { error } = await supabase
     .from("businesses")
-    .update({ voice_settings: withLiveConfirmations(next.data), updated_at: now.toISOString() })
+    .update({ voice_settings: withWrittenConfirmations(settings.aboutYou, next.data, now), updated_at: now.toISOString() })
     .eq("id", businessId)
     .eq("user_id", userId);
   if (error) return { ok: false, status: 500, error: error.message };

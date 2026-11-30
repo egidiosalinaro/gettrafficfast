@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAutomationSettings, type AutomationSettings } from "@/lib/automation/settings";
 import { parseMediaSettings, type MediaSettings } from "@/lib/media/settings";
 import { parseAeoSettings, type AeoSettings } from "@/lib/visibility/settings";
-import { VoiceSettings as VoiceSettingsSchema, parseVoiceSettings, withLiveConfirmations, type VoiceSettings } from "@/lib/voice/settings";
+import { VoiceSettings as VoiceSettingsSchema, parseVoiceSettings, withWrittenConfirmations, type VoiceSettings } from "@/lib/voice/settings";
 
 /**
  * A site's settings columns, read and written for the settings routes
@@ -36,13 +36,14 @@ export async function saveAutomationSettings(input: {
 async function saveColumn<T>(
   input: { supabase: SupabaseClient; userId: string; businessId: string | null; now?: Date },
   column: "media_settings" | "voice_settings",
-  settings: T
+  prepare: (stored: unknown) => T
 ): Promise<{ ok: true; settings: T } | Failure> {
   const { supabase, userId, businessId } = input;
   const { data: business } = businessId
-    ? await supabase.from("businesses").select("id").eq("id", businessId).eq("user_id", userId).maybeSingle()
+    ? await supabase.from("businesses").select(`id, ${column}`).eq("id", businessId).eq("user_id", userId).maybeSingle()
     : { data: null };
   if (!business) return { ok: false, status: 400, error: SET_UP_BUSINESS_FIRST };
+  const settings = prepare((business as Record<string, unknown>)[column]);
 
   const { error } = await supabase
     .from("businesses")
@@ -60,13 +61,15 @@ export function saveMediaSettings(input: {
   settings: MediaSettings;
   now?: Date;
 }): Promise<{ ok: true; settings: MediaSettings } | Failure> {
-  return saveColumn(input, "media_settings", input.settings);
+  return saveColumn(input, "media_settings", () => input.settings);
 }
 
 /**
  * The voice, with the "Still true" confirmations of facts About you no
- * longer has dropped (`withLiveConfirmations`): a sentence edited or removed
- * in Settings takes its confirmation with it.
+ * longer has dropped, and each dated sentence About you did not have before
+ * confirmed today (`withWrittenConfirmations`): a sentence removed in
+ * Settings takes its confirmation with it, and one written or rewritten
+ * there counts as true today, so Today stops asking about it.
  */
 export function saveVoiceSettings(input: {
   supabase: SupabaseClient;
@@ -75,7 +78,10 @@ export function saveVoiceSettings(input: {
   settings: VoiceSettings;
   now?: Date;
 }): Promise<{ ok: true; settings: VoiceSettings } | Failure> {
-  return saveColumn(input, "voice_settings", withLiveConfirmations(input.settings));
+  const now = input.now ?? new Date();
+  return saveColumn(input, "voice_settings", (stored) =>
+    withWrittenConfirmations(parseVoiceSettings(stored).aboutYou, input.settings, now)
+  );
 }
 
 /**

@@ -149,7 +149,15 @@ Where it shows:
 - **Today, "Also today"** (since 2026-11-14): one card per stale sentence,
   "Still true?", with **Still true** and **Update it** (this page). See
   "Still true" below. A card for a fact confirmed before reads ", confirmed
-  32 days ago" instead of ", dated last month".
+  32 days ago" instead of ", dated last month". A sentence longer than the
+  card's one-line quote (`quoteShort`) opens to the whole of it on a click
+  (or Enter / Space) and closes again; both texts share one grid cell, so
+  the buttons never move. **Update it** links to
+  `/settings/voice?fact=<factAnchor>` (`factEditHref`): once the settings
+  have loaded, the About you box is scrolled into view, focused, ringed,
+  and that sentence is selected in it (`focusFact`, `factRange`). An anchor
+  that no longer matches (the sentence was edited since) still brings the
+  box into view.
 - **`GET /api/business/voice-settings` and `get_voice_settings`**: two
   additive fields, `staleFacts` (sentence, `date`, `dateLabel`,
   `precision`, `yearAssumed`, `confirmedOn`, `ageDays`, `age`, `line`) and
@@ -186,7 +194,16 @@ the text drafts are built from. Now:
   keys of sentences About you still has (`withLiveConfirmations`, in
   `saveVoiceSettings` and the About you writes of
   `lib/voice/about-you.ts`). Removing a fact (Settings, `update_voice_settings`
-  or `remove_about_you_fact`) removes its confirmation; editing it drops it.
+  or `remove_about_you_fact`) removes its confirmation.
+- **Writing a fact confirms it** (2026-12-01): a dated sentence that was
+  not in About you before, word for word, is confirmed on the day of the
+  write (`confirmWritten`, through `withWrittenConfirmations` in
+  `saveVoiceSettings` and `writeVoice`). Editing a fact in Settings (or
+  through `update_voice_settings` / `add_about_you_fact`) is the person
+  saying it is true now, so Today stops asking about it even when the edit
+  kept the sentence's own date ("since late September") or changed words
+  past the card's quote. The old words' confirmation goes; a save that left
+  the sentence as it was confirms nothing.
 - **The rule**: `aboutYouFacts` and `staleFacts` take `{ confirmations }`;
   a dated fact's age runs from the later of its own newest date and its
   confirmation. A sentence with no date is never stale, and cannot be

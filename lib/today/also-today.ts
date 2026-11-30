@@ -1,7 +1,7 @@
 import { articlePath } from "@/lib/content-paths";
 import { linkFinding, stoppedLine, type LinkSearchOutcome } from "@/lib/placements/reply-link";
 import type { TodayReply } from "@/lib/placements/today";
-import { quoteShort, type StaleFact } from "@/lib/voice/staleness";
+import { FACT_PARAM, factAnchor, quoteShort, type StaleFact } from "@/lib/voice/staleness";
 
 /**
  * "Also today" on the Today screen (2026-11-14): what needs a person's
@@ -119,28 +119,27 @@ export function pushItems(proposals: readonly PushProposal[]): AlsoTodayItem[] {
       tools: ["resolve_article_push"],
     }));
 }
+
 /** Where About you is edited. */
 export const VOICE_HREF = "/settings/voice";
+
+/** Where this sentence of About you is edited: Settings → Voice opens with it selected in the box (`factRange`). */
+export function factEditHref(sentence: string): string {
+  return `${VOICE_HREF}?${FACT_PARAM}=${factAnchor(sentence)}`;
+}
 /** Where a posted reply's link is pasted. */
 export const POSTED_HREF = "/today?view=posted";
-
-/** A short, stable id for a sentence (djb2), so a card keeps its key across reloads. */
-function sentenceKey(sentence: string): string {
-  let hash = 5381;
-  for (let i = 0; i < sentence.length; i += 1) hash = ((hash << 5) + hash + sentence.charCodeAt(i)) | 0;
-  return (hash >>> 0).toString(36);
-}
 
 export function factItems(stale: readonly StaleFact[]): AlsoTodayItem[] {
   return stale.map((fact) => ({
     kind: "fact_stale" as const,
-    id: `fact:${sentenceKey(fact.sentence)}`,
+    id: `fact:${factAnchor(fact.sentence)}`,
     sentence: fact.sentence,
     quote: quoteShort(fact.sentence),
     dateLabel: fact.dateLabel,
     confirmedOn: fact.confirmedOn,
     age: fact.age,
-    href: VOICE_HREF,
+    href: factEditHref(fact.sentence),
     tools: ["confirm_about_you_fact", "update_voice_settings"],
   }));
 }

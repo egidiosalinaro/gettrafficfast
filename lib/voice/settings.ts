@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { liveConfirmations } from "./staleness";
+import { confirmWritten, liveConfirmations } from "./staleness";
 
 /**
  * How a business sounds when the platform writes in its name.
@@ -174,9 +174,10 @@ export const VoiceSettings = z.object({
    * About you, and a date added to a sentence would reach the drafts. Only
    * the staleness rule reads this (lib/voice/staleness.ts); no draft, no
    * article and no prompt ever does (`voiceForWriter`). Keyed by the
-   * sentence's words, so an edit to the sentence drops its confirmation,
-   * and every write keeps only the facts About you still has
-   * (`withLiveConfirmations`).
+   * sentence's words, so an edit to the sentence drops its confirmation
+   * (the new words are confirmed on the day they are written), and every
+   * write keeps only the facts About you still has
+   * (`withWrittenConfirmations`).
    */
   confirmedFacts: ConfirmedFacts.default({}),
 });
@@ -186,6 +187,15 @@ export type VoiceSettings = z.infer<typeof VoiceSettings>;
 /** The settings with the confirmations of facts About you no longer has dropped: what every write stores. */
 export function withLiveConfirmations(settings: VoiceSettings): VoiceSettings {
   return { ...settings, confirmedFacts: liveConfirmations(settings.aboutYou, settings.confirmedFacts) };
+}
+
+/**
+ * What a write of About you stores: the live confirmations, plus today's
+ * for each dated sentence that was not in `previousAboutYou` (`confirmWritten`),
+ * so a fact edited in Settings is not asked about again as if untouched.
+ */
+export function withWrittenConfirmations(previousAboutYou: string, settings: VoiceSettings, now: Date): VoiceSettings {
+  return withLiveConfirmations({ ...settings, confirmedFacts: confirmWritten(previousAboutYou, settings.aboutYou, settings.confirmedFacts, now) });
 }
 
 /**

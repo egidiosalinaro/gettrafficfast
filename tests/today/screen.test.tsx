@@ -17,7 +17,7 @@ const redirect = vi.hoisted(() => vi.fn((to: string) => {
 vi.mock("next/navigation", () => ({ redirect }));
 
 import { ProgressCard } from "@/components/today/progress-card";
-import { AlsoToday } from "@/components/today/also-today";
+import { AlsoToday, FactQuote } from "@/components/today/also-today";
 import { todayLinks, todayLinksLine, todayProgress, todayProgressLine, type TodayReply } from "@/lib/placements/today";
 import { alsoTodayItems, factItems, replyLinkItems, type AlsoTodayItem } from "@/lib/today/also-today";
 import { factKey, staleFacts } from "@/lib/voice/staleness";
@@ -144,7 +144,7 @@ describe("Also today", () => {
     expect(html).toContain("GTF found more than one reply of yours there");
     expect(html).toContain("Still true?");
     expect(html).toContain(">Still true</");
-    expect(html).toContain('href="/settings/voice"');
+    expect(html).toContain('href="/settings/voice?fact=');
     expect(html).toContain("Update it");
     // Nothing on a card writes, publishes or regenerates.
     expect(html).not.toMatch(/Regenerate|Publish|Generate|Draft it/);
@@ -163,6 +163,43 @@ describe("Also today", () => {
     const html = renderToStaticMarkup(<AlsoToday items={[again]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />);
     expect(html.replace(/<!-- -->/g, "")).toContain(", confirmed 32 days ago");
     expect(html).not.toContain("still true on");
+  });
+
+  it("opens a long fact to its whole sentence and closes it again, the actions staying where they are", () => {
+    const sentence = "Since September 2026 a small team writes, edits and publishes every article on the Lumen Bakery blog.";
+    const [fact] = factItems(staleFacts(sentence, new Date("2026-11-14T10:00:00Z")));
+    if (fact?.kind !== "fact_stale") throw new Error("expected a stale fact");
+    expect(fact.quote.endsWith("…")).toBe(true);
+    const render = (expanded: boolean) =>
+      renderToStaticMarkup(<FactQuote item={fact} expanded={expanded} onToggle={noop} />).replace(/<!-- -->/g, "");
+
+    const closed = render(false);
+    // One button, keyboard reachable, saying it is closed; both texts in the same cell, the whole one invisible.
+    expect(closed.match(/<button/g)).toHaveLength(1);
+    expect(closed).toContain('type="button"');
+    expect(closed).toContain('aria-expanded="false"');
+    expect(closed).toMatch(/data-fact="quote" class="\[grid-area:1\/1\] "/);
+    expect(closed).toMatch(/data-fact="sentence" aria-hidden="true" class="\[grid-area:1\/1\] invisible"/);
+    expect(closed).toContain(`“${fact.quote}”`);
+    expect(closed).toContain(`“${sentence}”`);
+    expect(closed).toContain("Show all");
+
+    const open = render(true);
+    expect(open).toContain('aria-expanded="true"');
+    expect(open).toMatch(/data-fact="quote" aria-hidden="true" class="\[grid-area:1\/1\] invisible"/);
+    expect(open).toMatch(/data-fact="sentence" class="\[grid-area:1\/1\] "/);
+    expect(open).toContain("Show less");
+
+    // Inside the card: the fact opens on its own button, Still true and Update it unchanged after it.
+    const card = renderToStaticMarkup(<AlsoToday items={[fact]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />);
+    expect(card.indexOf('aria-expanded="false"')).toBeLessThan(card.indexOf(">Still true</"));
+    expect(card).toContain('href="/settings/voice?fact=');
+  });
+
+  it("shows a short fact as it is, with nothing to open", () => {
+    const html = renderToStaticMarkup(<AlsoToday items={items.slice(-1)} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />);
+    expect(html).not.toContain("aria-expanded");
+    expect(html).toContain("“Co-founded Postwren: 12 paying stores in October 2026.”");
   });
 
   it("never lists an article waiting for the owner: a failed check is resolved by its production job", () => {

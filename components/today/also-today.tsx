@@ -71,6 +71,58 @@ export function AlsoToday({ items, now, busyIds, onConfirmFact, onSaveLink }: Al
   );
 }
 
+/**
+ * The fact of a "Still true?" card. A sentence longer than its one-line quote
+ * opens to the whole of it on click (Enter or Space too) and closes again, so
+ * it can be read before it is answered. Both texts sit in one grid cell, the
+ * hidden one invisible, so the card keeps the full sentence's height and the
+ * actions under it never move.
+ */
+export function FactQuote({
+  item,
+  expanded,
+  onToggle,
+}: {
+  item: Extract<AlsoTodayItem, { kind: "fact_stale" }>;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  // The sentence says its own date; the age is what tells it is time to ask. Once confirmed, the age runs from the confirmation.
+  const age = (
+    <span className="text-muted-foreground">
+      , {item.confirmedOn ? "confirmed" : "dated"} {item.age}
+    </span>
+  );
+  if (item.quote === item.sentence) {
+    return (
+      <span className="text-[15px] leading-snug">
+        &ldquo;{item.quote}&rdquo;
+        {age}
+      </span>
+    );
+  }
+  const layer = (shown: boolean) => `[grid-area:1/1] ${shown ? "" : "invisible"}`;
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={expanded}
+      className="grid rounded-md text-left text-[15px] leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span data-fact="quote" aria-hidden={expanded || undefined} className={layer(!expanded)}>
+        &ldquo;{item.quote}&rdquo;
+        {age}
+        <span className="text-[13px] font-medium text-muted-foreground underline underline-offset-2"> Show all</span>
+      </span>
+      <span data-fact="sentence" aria-hidden={!expanded || undefined} className={layer(expanded)}>
+        &ldquo;{item.sentence}&rdquo;
+        {age}
+        <span className="text-[13px] font-medium text-muted-foreground underline underline-offset-2"> Show less</span>
+      </span>
+    </button>
+  );
+}
+
 function AlsoTodayCard({
   item,
   now,
@@ -80,6 +132,7 @@ function AlsoTodayCard({
 }: Omit<AlsoTodayProps, "items"> & { item: AlsoTodayItem }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   if (item.kind === "fact_stale") {
     const confirm = async () => {
@@ -94,13 +147,7 @@ function AlsoTodayCard({
     return (
       <article data-also={item.kind} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
         <span className="text-xs font-semibold text-muted-foreground">Still true?</span>
-        <span className="text-[15px] leading-snug">
-          {/* The sentence says its own date; the age is what tells it is time to ask. Once confirmed, the age runs from the confirmation. */}
-          &ldquo;{item.quote}&rdquo;
-          <span className="text-muted-foreground">
-            , {item.confirmedOn ? "confirmed" : "dated"} {item.age}
-          </span>
-        </span>
+        <FactQuote item={item} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />
         <div className="mt-0.5 flex gap-2">
           <button type="button" onClick={() => void confirm()} disabled={busy} aria-busy={busy || undefined} className={CARD_PRIMARY}>
             <BusyLabel busy={busy}>Still true</BusyLabel>
