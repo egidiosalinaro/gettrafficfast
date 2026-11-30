@@ -7,7 +7,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { CONTACT_EMAIL, OPERATOR_NAME } from "@/lib/site";
-import { engineSentence, type AnswerEngine } from "@/components/landing/engines";
+import { engineSentence, notAskedEngines, type AnswerEngine } from "@/components/landing/engines";
 
 export function FAQ({ engines }: { engines: readonly AnswerEngine[] }) {
   const asked = engineSentence(engines);
@@ -86,9 +86,9 @@ export function FAQ({ engines }: { engines: readonly AnswerEngine[] }) {
               {asked
                 ? `Today, ${asked}.`
                 : "None right now: no answer engine is switched on on this server, so no prompt is being asked."}{" "}
-              {engines.length > 1 ? "Each keeps its own rate. " : ""}ChatGPT,
-              Claude, Copilot and Google AI Overviews are not asked, so the
-              product does not report them. No engine exposes &ldquo;was I
+              {engines.length > 1 ? "Each keeps its own rate. " : ""}
+              {notAskedEngines(engines)} are not asked, so the product does
+              not report them. No engine exposes &ldquo;was I
               cited&rdquo; as an API: every figure is a sample of your prompts,
               and a prompt that has not been run is &ldquo;not measured&rdquo;,
               never 0%.

@@ -24,7 +24,7 @@ const TITLE = `${SITE_NAME}: See if AI recommends your product`;
 
 /** Search results cut near 160 characters, social cards near 125. */
 const SEARCH_DESCRIPTION =
-  "Track the prompts you choose on Gemini and Perplexity. See who gets cited, then publish the page or reply that should be the source.";
+  "Track the prompts you choose in AI answers, one rate per engine. See who gets cited, then publish the page or reply that should be the source.";
 const SOCIAL_DESCRIPTION =
   "See if AI cites your product on the prompts you chose, then publish what should be the source.";
 

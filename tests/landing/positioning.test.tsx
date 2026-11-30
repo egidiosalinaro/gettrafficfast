@@ -26,9 +26,15 @@ describe("landing positioned as AI search visibility", () => {
 
   it("does not claim engines the platform does not ask", () => {
     const html = renderToStaticMarkup(<AISearch engines={["gemini"]} />);
-    expect(html).toContain("ChatGPT, Claude, Copilot and AI Overviews are not asked");
+    expect(html).toContain("ChatGPT, Claude, Perplexity, Copilot and Google AI Overviews are not asked");
     expect(html).toContain("One rate per engine");
     expect(html).not.toContain("Your Business Mentioned");
+  });
+
+  it("names ChatGPT and Claude as asked once they are on, and never Copilot or AI Overviews", () => {
+    const html = renderToStaticMarkup(<AISearch engines={["chatgpt", "claude", "gemini"]} />);
+    expect(html).toContain("ChatGPT with web search, Claude with web search and Gemini with Google Search.");
+    expect(html).toContain("Perplexity, Copilot and Google AI Overviews are not asked");
   });
 });
 

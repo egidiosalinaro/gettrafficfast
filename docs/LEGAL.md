@@ -19,14 +19,17 @@ anchors stable.
 | `DISABLED_INTEGRATIONS` | In the code, off in production: OpenAI images, Perplexity, Reddit Data API, Resend. The page says so. |
 | `PROVIDER_MODULES` | Every file under `lib/providers`, classified `provider`, `source`, `disabled` or `internal`. |
 
-The provider list was checked on 2026-11-16 against the production
+The provider list was checked on 2026-11-30 against the production
 environment's variable names (Vercel): set are Gemini, Anthropic
 (`LLM_WRITER_PROVIDER`, `LLM_ARTICLE_ROTATION`), `CITATIONS_GEMINI`,
 `SERPER_API_KEY`, `YOUTUBE_API_KEY`, `X_API_ENABLED` + token,
 `PLACEMENTS_GITHUB`, Google OAuth (Search Console), Stripe, Sentry, Supabase;
-not set are `OPENAI_API_KEY`, `PERPLEXITY_API_KEY`, `REDDIT_CLIENT_ID`,
-`RESEND_API_KEY`. **Before setting one of the latter in production, move it to
-`SERVICE_PROVIDERS` and update the date.**
+not set are `OPENAI_API_KEY` (images and the ChatGPT answer checks),
+`PERPLEXITY_API_KEY`, `REDDIT_CLIENT_ID`, `RESEND_API_KEY`, and the
+`CITATIONS_CHATGPT` / `CITATIONS_CLAUDE` switches. Anthropic is already a
+processor, so `CITATIONS_CLAUDE=true` needs no change here (its purpose names
+the answer checks). **Before setting one of the unset keys in production, move
+its vendor to `SERVICE_PROVIDERS` and update the date.**
 
 ## What the texts rely on
 

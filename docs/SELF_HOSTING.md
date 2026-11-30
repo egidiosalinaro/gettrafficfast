@@ -87,7 +87,7 @@ where the feature is paid: the ones marked "opt-in" also need their switch.
 |---|---|---|
 | Claude as fallback or writer | `LLM_FALLBACK=anthropic` or `LLM_WRITER_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` (opt-in) | Gemini only |
 | SERP research | `SERPER_API_KEY` | Research step skipped, web-search discovery off |
-| Citation probes (AEO) | `CITATIONS_GEMINI=true` (opt-in, reuses the Gemini key), `PERPLEXITY_API_KEY` | The weekly sweep reports itself disabled and records nothing |
+| Citation probes (AEO) | `CITATIONS_CHATGPT=true` + `OPENAI_API_KEY`, `CITATIONS_CLAUDE=true` (reuses the Anthropic key), `CITATIONS_GEMINI=true` (reuses the Gemini key), `PERPLEXITY_API_KEY`; each opt-in, each its own engine | The weekly sweep reports itself disabled and records nothing |
 | Search Console | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, redirect URI `<your-origin>/api/integrations/search-console/callback` | Connect flow unavailable, no rank or click data |
 | Fresh posts on X | `X_API_ENABLED=1` (opt-in), `X_API_BEARER_TOKEN`, `X_API_MONTHLY_CAP_USD` | Users add posts by pasting links; web search still finds some |
 | Post on X from a site's connected account | `X_OAUTH_CLIENT_ID`, `X_OAUTH_CLIENT_SECRET` (both: the switch); see "Posting on X" below | No Connect in Settings, no onboarding step, every reply opens in X for the person to post |

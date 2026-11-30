@@ -10,8 +10,11 @@ the period cited the site (docs/CITATIONS.md, "One count of asks"), and
 with its sources. The prompt set and these settings are under it,
 `/growth/ai/settings`. What you do about a question you lost is in Today
 (places to reply) and Content (articles). The landing page uses the same
-words. Sentiment, an averaged visibility score, and engines this platform
-does not ask (ChatGPT, Claude, Copilot, AI Overviews) are not shown.
+words. Sentiment, an averaged visibility score, and engines this deployment
+does not ask are not shown: Copilot and Google AI Overviews never (no
+official API with sources; docs/CITATIONS.md), and ChatGPT, Claude, Gemini or
+Perplexity whenever its switch or key is missing. Each engine that is asked
+gets its own row.
 
 `docs/CITATIONS.md` measures one article against the keyword it was written
 for. This is the other subject and the customer-facing one:
@@ -155,9 +158,13 @@ everything): `RUN_COLUMNS` and `PROBE_COLUMNS` leave `cost_usd` out, so no
 `get_visibility_overview` or `get_prompt_history`. The screens and
 "Run now" say what a run asks (prompts × engines, "Asks Gemini 30 of your
 35 questions once"), never a price, and the copy uses "prompt" where the
-code says query. Today's engines: Gemini with Google
+code says query. The engines: ChatGPT with web search
+(`CITATIONS_CHATGPT=true` + `OPENAI_API_KEY`, ≈ $0.015 per prompt), Claude
+with web search (`CITATIONS_CLAUDE=true`, ≈ $0.012), Gemini with Google
 Search grounding (`CITATIONS_GEMINI=true`, ≈ $0.035 per grounded prompt) and
-Perplexity (`PERPLEXITY_API_KEY`, ≈ $0.005 per request plus tokens).
+Perplexity (`PERPLEXITY_API_KEY`, ≈ $0.005 per request plus tokens). Per
+week at the current sample size: docs/CITATIONS.md, "Cost per engine per
+week".
 
 ## From sources to Replies
 

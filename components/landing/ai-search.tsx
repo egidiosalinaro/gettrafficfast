@@ -1,4 +1,4 @@
-import { engineSentence, type AnswerEngine } from "@/components/landing/engines";
+import { engineSentence, notAskedEngines, type AnswerEngine } from "@/components/landing/engines";
 
 /**
  * What is actually measured, and what you do with it.
@@ -33,8 +33,8 @@ export function AISearch({ engines }: { engines: readonly AnswerEngine[] }) {
               {asked
                 ? "Those are the engines this server asks today. "
                 : "Until one is, every prompt reads “not measured”. "}
-              ChatGPT, Claude, Copilot and AI Overviews are not asked, so they
-              are not reported. No engine says &ldquo;you were cited&rdquo; as
+              {notAskedEngines(engines)} are not asked, so they are not
+              reported. No engine says &ldquo;you were cited&rdquo; as
               an API: every rate is a sample of your prompts.
             </li>
             <li>

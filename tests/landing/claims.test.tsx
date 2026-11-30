@@ -13,7 +13,7 @@ const source = (file: string) =>
 
 describe("answer engines named on the public pages", () => {
   it("keeps only known engines, in a stable order", () => {
-    expect(toAnswerEngines(["perplexity", "chatgpt", "gemini"])).toEqual(["gemini", "perplexity"]);
+    expect(toAnswerEngines(["perplexity", "copilot", "gemini", "chatgpt"])).toEqual(["chatgpt", "gemini", "perplexity"]);
     expect(toAnswerEngines([])).toEqual([]);
   });
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CONTACT_EMAIL, OPERATOR_NAME, SITE_SUMMARY, SITE_URL } from "@/lib/site";
 import { SCOPE_COPY } from "@/components/settings/scope-copy";
-import { engineSentence, type AnswerEngine } from "@/components/landing/engines";
+import { engineSentence, notAskedEngines, type AnswerEngine } from "@/components/landing/engines";
 import { CopyText } from "./copy-text";
 import type { DocToolGroup } from "./tool-groups";
 import { PROMPTS } from "@/lib/tools/prompts";
@@ -427,7 +427,7 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             <li>The pages the answers cited instead of you can become places to reply, in Today.</li>
           </Bullets>
           <P>
-            Not shown: engines GTF does not ask (ChatGPT, Claude, Copilot, AI Overviews), sentiment, and a single
+            Not shown: engines GTF does not ask ({notAskedEngines(engines)}), sentiment, and a single
             &ldquo;visibility score&rdquo;.
           </P>
         </Sub>

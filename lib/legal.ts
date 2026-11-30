@@ -18,7 +18,7 @@
  * line says when the text changed, not when the page was rendered. Change it
  * with the text, in the same commit.
  */
-export const LEGAL_LAST_UPDATED = "2026-11-24";
+export const LEGAL_LAST_UPDATED = "2026-11-30";
 
 /** "17 November 2026", the way the pages print LEGAL_LAST_UPDATED. */
 export function formatLegalDate(iso: string = LEGAL_LAST_UPDATED): string {
@@ -145,7 +145,7 @@ export const SERVICE_PROVIDERS: readonly ServiceProvider[] = [
   {
     id: "anthropic",
     name: "Anthropic (Claude API)",
-    purpose: "AI models that write and revise articles and drafts.",
+    purpose: "AI models that write and revise articles and drafts, and, where switched on, run the sampled Claude answer checks.",
     data: "The content the task needs, as for Google Gemini above.",
     privacyUrl: "https://www.anthropic.com/legal/privacy",
     evidence: { file: "lib/providers/llm/anthropic.ts", contains: "api.anthropic.com" },
@@ -227,7 +227,7 @@ export const DISABLED_INTEGRATIONS: readonly {
   name: string;
   evidence: { file: string; contains: string };
 }[] = [
-  { id: "openai", name: "OpenAI (image generation)", evidence: { file: "lib/providers/images/openai.ts", contains: "api.openai.com" } },
+  { id: "openai", name: "OpenAI (image generation, ChatGPT answer checks)", evidence: { file: "lib/providers/images/openai.ts", contains: "api.openai.com" } },
   { id: "perplexity", name: "Perplexity (AI answer checks)", evidence: { file: "lib/providers/citations/perplexity.ts", contains: "api.perplexity.ai" } },
   { id: "reddit-api", name: "Reddit Data API", evidence: { file: "lib/providers/discovery/reddit.ts", contains: "oauth.reddit.com" } },
   { id: "resend", name: "Resend (notification emails)", evidence: { file: "lib/notifications/email.ts", contains: "api.resend.com" } },
@@ -253,6 +253,8 @@ export const PROVIDER_MODULES: Record<string, ModuleDisclosure> = {
   "lib/providers/analytics/search-console.ts": { kind: "provider", ids: ["google-search-console"] },
   "lib/providers/analytics/types.ts": INTERNAL,
   "lib/providers/avatars/public.ts": { kind: "provider", ids: ["unavatar"] },
+  "lib/providers/citations/chatgpt.ts": { kind: "disabled", id: "openai" },
+  "lib/providers/citations/claude.ts": { kind: "provider", ids: ["anthropic"] },
   "lib/providers/citations/gemini.ts": { kind: "provider", ids: ["google-gemini"] },
   "lib/providers/citations/perplexity.ts": { kind: "disabled", id: "perplexity" },
   "lib/providers/citations/registry.ts": INTERNAL,

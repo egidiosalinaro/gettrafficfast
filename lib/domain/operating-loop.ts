@@ -37,6 +37,8 @@ export type LoopStageStatus = "todo" | "active" | "pending" | "blocked";
  * entry here.
  */
 const ENGINE_LABELS: Record<string, string> = {
+  chatgpt: "ChatGPT",
+  claude: "Claude",
   gemini: "Gemini",
   perplexity: "Perplexity",
 };

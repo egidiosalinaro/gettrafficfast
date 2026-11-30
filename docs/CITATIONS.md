@@ -46,7 +46,10 @@ exact measurement would be selling an invented number.
 
 ```
 lib/providers/citations/types.ts       the boundary: a question in, sources out
-lib/providers/citations/perplexity.ts  first engine (pure parser + client)
+lib/providers/citations/chatgpt.ts     ChatGPT: OpenAI Responses API + web search
+lib/providers/citations/claude.ts      Claude: Anthropic Messages API + web search
+lib/providers/citations/gemini.ts      Gemini with Google Search grounding
+lib/providers/citations/perplexity.ts  Perplexity sonar (pure parser + client)
 lib/providers/citations/registry.ts    every configured engine, or none
 lib/lifecycle/citations.ts             matching (pure) + persistence + rate
 app/api/cron/probe-citations/route.ts  weekly sweep
@@ -78,7 +81,29 @@ prompt rather than the content.
 ## Engines
 
 The registry returns a **list**, not a single provider, because `ai_citations`
-is keyed by engine and one engine's rate says little on its own. Two exist:
+is keyed by engine and one engine's rate says little on its own. Four exist,
+each a pure parser plus a client, each its own row on every screen. The
+registry order is the display order: ChatGPT, Claude, Gemini, Perplexity.
+
+**ChatGPT** (`CITATIONS_CHATGPT=true` and `OPENAI_API_KEY`) asks an OpenAI
+model through the Responses API with the hosted `web_search` tool (default
+`gpt-5-mini`, low reasoning effort, `CITATIONS_CHATGPT_MODEL` overrides). The
+sources are the `url_citation` annotations on the answer text: the pages the
+answer cites, not every page the search read. OpenAI appends
+`utm_source=openai` to the links it cites; the parser removes it so the exact
+URL match against the article still works. ChatGPT matters most: it is the
+engine the plan wants citing the site, so it is first in the registry.
+
+**Claude** (`CITATIONS_CLAUDE=true` on the existing `ANTHROPIC_API_KEY`) asks
+the fast-tier model (`ANTHROPIC_MODEL_FAST`, `CITATIONS_CLAUDE_MODEL`
+overrides) through the Messages API with the server-side `web_search` tool,
+one search per question (`max_uses: 1`). Sources are the
+`web_search_result_location` citations on the text blocks, again cited pages
+only.
+
+Both are behind a flag on top of the key because each key exists for other
+work (OpenAI images, Claude writing): a key existing is not consent to pay
+for searches.
 
 **Gemini with Google Search grounding** (`CITATIONS_GEMINI=true`) needs no new
 vendor: it reuses the key the platform already has. It is opt-in rather than
@@ -96,18 +121,54 @@ matches are domain-level: `exact` is never true for this engine.
 **Perplexity** (`PERPLEXITY_API_KEY`) returns sources with titles and real
 URLs, so it can produce exact matches.
 
-Adding the next engine (an OpenAI search model, Bing Copilot) is one file in
-`lib/providers/citations/` plus an env var. Nothing above the provider layer
-names an engine.
+Adding the next engine is one file in `lib/providers/citations/` plus an env
+var. Nothing above the provider layer names an engine, except the public
+pages' wording (`components/landing/engines.ts`), which names only the engines
+the registry returns and lists every other one as not asked.
+
+**Not asked, and why** (checked 2026-11-30):
+
+- **Copilot**: Microsoft offers no official API that answers a question with
+  the sources Copilot cited. Scraping the consumer app is not an API.
+- **Google AI Overviews**: the SERP vendor in use (Serper) returns organic
+  results, People also ask, the answer box and the knowledge graph, and no AI
+  Overview block, so there are no Overview sources to read. Measuring
+  Overviews would need a SERP vendor that returns them reliably, as a new
+  provider; until then the public pages say Overviews are not asked.
+
+An engine whose switch or key is missing is not in the registry, so no screen
+shows it: not as 0%, not as "not asked". A configured engine whose calls fail
+(bad key, quota, outage) records `error` probes, which are counted apart as
+unreadable, never as "not cited".
+
+## Cost per engine per week
+
+Measured sample size (production, week of 2026-11-23): **85 asks per engine
+per week**, 25 article checks (the sweep's cap, `MAX_ARTICLES`) plus 60
+prompt asks (two sites, 30 prompts each, the weekly default). Estimates from
+published list prices, recorded per probe in `cost_usd`:
+
+| Engine | Per ask (estimate) | Per week at 85 asks |
+| --- | --- | --- |
+| Gemini (grounded flash) | ≈ $0.036 (measured: $2.18 over 60 prompt asks) | ≈ $3.10 |
+| ChatGPT (`gpt-5-mini` + web search) | ≈ $0.015 ($0.01 per search + tokens) | ≈ $1.30 |
+| Claude (Haiku + web search, 1 search) | ≈ $0.012 ($0.01 per search + tokens) | ≈ $1.00 |
+| Perplexity (`sonar`) | ≈ $0.006 ($0.005 per request + tokens) | ≈ $0.50 |
+
+Each added site with the weekly default adds at most 30 asks per engine per
+week (`maxQueriesPerRun`); the article sweep stays capped at 25.
 
 ## Configuration
 
 | Where | What |
 | --- | --- |
 | `/api/cron/probe-citations` | weekly (Tue 09:00 UTC), `CRON_SECRET`; probes the articles of owners who pay only (`hasPaidAccess`; the others are left out of the pool before the rotation picks, and logged as `cron.unpaid_skipped`) |
+| `CITATIONS_CHATGPT` + `OPENAI_API_KEY` | `true` plus the key enables ChatGPT with web search |
+| `CITATIONS_CLAUDE` | `true` enables Claude with web search on the existing Anthropic key |
 | `CITATIONS_GEMINI` | `true` enables Google Search grounding on the existing Gemini key |
 | `PERPLEXITY_API_KEY` | enables the Perplexity engine |
-| (neither set) | the sweep reports "disabled" and records nothing |
+| (none set) | the sweep reports "disabled" and records nothing |
+| `CITATIONS_CHATGPT_MODEL`, `CITATIONS_CLAUDE_MODEL` | override the default models |
 | `PERPLEXITY_MODEL` | defaults to `sonar` — we want the sources, not the prose |
 
 Cost is the reason the sweep is bounded: every probe is a paid call, multiplied

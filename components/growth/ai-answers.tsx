@@ -7,6 +7,7 @@ import { PeriodSwitch } from "@/components/growth/period-switch";
 import { shortUrl } from "@/components/growth/growth-view";
 import { CITED_PLACES_HREF } from "@/components/visibility/places-line";
 import { engineLabel } from "@/lib/domain/operating-loop";
+import { engineList } from "@/lib/placements/ai-citation";
 import { formatCount, formatDay } from "@/lib/format";
 import type { GrowthDays } from "@/lib/growth/period";
 import type { AskSetup } from "@/lib/growth/read";
@@ -229,7 +230,7 @@ export interface AnswersViewProps {
 
 /** What Run now asks: "Asks Gemini 30 of your 35 questions once." (the per-run cap holds). */
 export function askLine(setup: AskSetup): string {
-  const engines = setup.activeEngines.map(engineLabel).join(" and ");
+  const engines = engineList(setup.activeEngines);
   const { enabled, perRun } = setup.prompts;
   const what = perRun < enabled ? `${formatCount(perRun)} of your ${formatCount(enabled)} questions` : `your ${pluralize(enabled, "question")}`;
   return `Asks ${engines} ${what} once.`;
