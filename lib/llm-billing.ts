@@ -1,11 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import * as Sentry from "@sentry/nextjs";
+import { claimDailyAlert, notifyOperator, utcDay } from "@/lib/alerts/operator";
 import { isLlmBillingRefusal } from "@/lib/providers/llm/types";
-import {
-  llmBillingAlertEmail,
-  operatorEmailAddress,
-  sendNotificationEmail,
-} from "@/lib/notifications/email";
+import { llmBillingAlertEmail } from "@/lib/notifications/email";
+
+export { claimDailyAlert };
 
 /**
  * What happens when the model accounts cannot pay.
@@ -21,13 +19,18 @@ import {
  *      next run simply tries; a refusal renews it.
  *   2. tells Sentry once per provider per UTC day: `captureMessage`, level
  *      fatal, fingerprint `["llm-billing", provider]`.
- *   3. emails the operator once per UTC day.
+ *   3. tells the operator once per UTC day: the email and the webhook
+ *      (lib/alerts/operator.ts, key `llm-billing:email`).
  *
- * The dedupe is an insert into `operator_alerts` keyed by (alert, day): the
- * row that wins sends, every other caller that day does not. If the table
- * cannot be written (the migration not applied yet) the Sentry event is
- * still sent, since Sentry groups it by fingerprint, but the email is not,
- * because without the dedupe every tick would send one.
+ * The dedupe and the channels are lib/alerts/operator.ts: an insert into
+ * `operator_alerts` keyed by (alert, day); if the table cannot be written the
+ * Sentry event is still sent, since Sentry groups it by fingerprint, but the
+ * email and the webhook are not, because without the dedupe every tick would
+ * send one.
+ *
+ * A primary that cannot pay behind a fallback that answers does not come
+ * here (nothing is paused): the LLM layer hands it to the provider alerts
+ * itself (lib/alerts/provider-failure.ts, key `provider:<id>:billing`).
  *
  * Reading the pause fails open: a pause that cannot be read is no pause, so
  * a missing table never stops production. See docs/AGENT_RUNTIME.md.
@@ -60,10 +63,6 @@ function log(level: "info" | "warn" | "error", fields: Record<string, unknown>) 
   else console.log(line);
 }
 
-function utcDay(now: Date): string {
-  return now.toISOString().slice(0, 10);
-}
-
 /** The end of the current LLM pause, or null when LLM work may run. */
 export async function llmPausedUntil(supabase: SupabaseClient, now = new Date()): Promise<Date | null> {
   try {
@@ -82,35 +81,6 @@ export async function llmPausedUntil(supabase: SupabaseClient, now = new Date())
     return Number.isFinite(until.getTime()) && until.getTime() > now.getTime() ? until : null;
   } catch (err) {
     log("warn", { outcome: "pause_read_failed", error: err instanceof Error ? err.message : String(err) });
-    return null;
-  }
-}
-
-/**
- * Claims today's alert for `key`. True when this caller is the first today,
- * false when it was already sent, null when the dedupe could not be written.
- */
-export async function claimDailyAlert(
-  supabase: SupabaseClient,
-  key: string,
-  day: string,
-  detail: string
-): Promise<boolean | null> {
-  try {
-    const { data, error } = await supabase
-      .from("operator_alerts")
-      .upsert(
-        { alert_key: key, day, detail: detail.slice(0, 1000) },
-        { onConflict: "alert_key,day", ignoreDuplicates: true }
-      )
-      .select("alert_key");
-    if (error) {
-      log("warn", { outcome: "alert_dedupe_failed", key, error: error.message });
-      return null;
-    }
-    return Array.isArray(data) && data.length > 0;
-  } catch (err) {
-    log("warn", { outcome: "alert_dedupe_failed", key, error: err instanceof Error ? err.message : String(err) });
     return null;
   }
 }
@@ -168,35 +138,49 @@ export async function recordLlmBillingRefusal(
 
   const reported: string[] = [];
   for (const provider of providers) {
-    const claimed = await claimDailyAlert(supabase, `llm-billing:${provider}`, day, detail);
-    if (claimed === false) continue;
-    Sentry.captureMessage(`LLM billing refused: ${provider} cannot pay`, {
-      level: "fatal",
-      fingerprint: ["llm-billing", provider],
-      tags: {
-        llm_billing: provider,
-        source: context.source,
-        ...(context.jobType ? { job_type: context.jobType } : {}),
-        ...(context.step ? { step: context.step } : {}),
+    const sent = await notifyOperator(
+      supabase,
+      {
+        key: `llm-billing:${provider}`,
+        period: day,
+        level: "fatal",
+        headline: `LLM billing refused: ${provider} cannot pay`,
+        detail,
+        fingerprint: ["llm-billing", provider],
+        tags: {
+          llm_billing: provider,
+          source: context.source,
+          ...(context.jobType ? { job_type: context.jobType } : {}),
+          ...(context.step ? { step: context.step } : {}),
+        },
+        extra: { providers, job_id: context.jobId, paused_until: pausedUntil.toISOString() },
+        provider,
+        kind: "billing",
+        channels: { sentry: true, deliver: false },
       },
-      extra: {
-        providers,
-        job_id: context.jobId,
-        paused_until: pausedUntil.toISOString(),
-        detail: detail.slice(0, 1000),
-      },
-    });
-    reported.push(provider);
+      now
+    );
+    if (sent.sentry) reported.push(provider);
   }
 
-  let emailed = false;
-  const to = operatorEmailAddress();
-  if (to && (await claimDailyAlert(supabase, "llm-billing:email", day, detail)) === true) {
-    emailed = await sendNotificationEmail({
-      to,
-      ...llmBillingAlertEmail({ providers, detail, pausedUntil, source: context.source }),
-    });
-  }
+  const email = llmBillingAlertEmail({ providers, detail, pausedUntil, source: context.source });
+  const delivered = await notifyOperator(
+    supabase,
+    {
+      key: "llm-billing:email",
+      period: day,
+      level: "fatal",
+      headline: `LLM billing refused (${providers.join(" and ")}): generation is paused until ${pausedUntil.toISOString()}`,
+      detail,
+      fingerprint: ["llm-billing", "email"],
+      provider: providers.join("+"),
+      kind: "billing",
+      email,
+      channels: { sentry: false, deliver: true },
+    },
+    now
+  );
+  const emailed = delivered.emailed;
 
   log("error", {
     outcome: "paused",

@@ -60,6 +60,7 @@ import {
 } from "@/lib/knowledge/repository";
 import { recordVideoAsset, storeImage } from "@/lib/media/storage";
 import { getImageProvider } from "@/lib/providers/images/registry";
+import { classifyError } from "@/lib/providers/failure";
 import { imageFailureKind } from "@/lib/providers/images/types";
 import { chooseArticleArm } from "@/lib/providers/llm/registry";
 import { isLlmBillingRefusal, llmFailureKind, LlmArm } from "@/lib/providers/llm/types";
@@ -1186,7 +1187,10 @@ export const produceArticleWorkflow: Workflow = {
                 }
               }
             } catch (err) {
-              skip("videos", "provider_error", messageOf(err));
+              // A refusal for billing is its own reason (and its own alert);
+              // a used-up quota or a refused key stays a provider error,
+              // with the vendor's words in the detail.
+              skip("videos", classifyError(err) === "billing" ? "billing" : "provider_error", messageOf(err));
             }
           }
         }

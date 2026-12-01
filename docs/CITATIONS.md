@@ -148,7 +148,10 @@ the registry returns and lists every other one as not asked.
 An engine whose switch or key is missing is not in the registry, so no screen
 shows it: not as 0%, not as "not asked". A configured engine whose calls fail
 (bad key, quota, outage) records `error` probes, which are counted apart as
-unreadable, never as "not cited".
+unreadable, never as "not cited". An engine whose account cannot pay or whose
+key is refused also tells the operator, once a day per engine and reason
+(`reportProviderError`, key `provider:<engine>:<kind>`; docs/AGENT_RUNTIME.md,
+"Operator alerts"). The customer only sees the unreadable probes.
 
 ## Cost per engine per week
 

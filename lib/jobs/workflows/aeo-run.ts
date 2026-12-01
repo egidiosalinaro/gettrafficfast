@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CitationAnswer, CitationProvider } from "@/lib/providers/citations/types";
 import { CitationProviderError } from "@/lib/providers/citations/types";
+import { reportProviderError } from "@/lib/alerts/provider-failure";
 import { getCitationProviders } from "@/lib/providers/citations/registry";
 import { StepIncomplete, type Workflow } from "@/lib/jobs/types";
 import { businessIdentity, parseAeoSettings } from "@/lib/visibility/settings";
@@ -272,6 +273,15 @@ export const aeoRunWorkflow: Workflow = {
             // Ask again later when it might succeed; record the failure when
             // it will not. Either way the row keeps what happened.
             const giveUp = !transient || attempts >= MAX_PROBE_ATTEMPTS;
+            // The probe stays an error for the customer; an engine whose
+            // account cannot pay, or whose key is refused, is the operator's.
+            if (!transient) {
+              await reportProviderError(supabase, err, {
+                provider: pending.engine,
+                surface: "citations",
+                source: "jobs.aeo-run",
+              });
+            }
             await supabase
               .from("aeo_probes")
               .update({

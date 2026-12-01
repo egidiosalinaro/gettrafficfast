@@ -31,8 +31,12 @@ export interface VideoProvider {
 }
 
 export class VideoProviderError extends Error {
-  constructor(message: string, readonly provider: string, readonly cause?: unknown) {
+  /** HTTP status of the refused call, when there was one. */
+  readonly status: number | null;
+
+  constructor(message: string, readonly provider: string, readonly cause?: unknown, options?: { status?: number }) {
     super(message);
     this.name = "VideoProviderError";
+    this.status = options?.status ?? null;
   }
 }

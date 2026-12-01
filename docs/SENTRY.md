@@ -54,10 +54,26 @@ accounts cannot pay").
 
 With `ANTHROPIC_API_KEY` set (Claude behind Gemini) a Gemini failure goes to Claude first, and a
 rescued call is not an error: it leaves an `llm.fallback` warning in the
-function logs and a Claude model on its `agent_runs` row. Only when both fail
+function logs and a Claude model on its `agent_runs` row. When the rescued
+failure was Gemini refusing for billing, the operator still hears it once a
+day: a `captureMessage`, level `fatal`, fingerprint
+`["provider-alert", "gemini", "billing"]` (below). Only when both fail
 does the step fail, with both reasons in one message. That error is captured
 when either side was a defect (a refused key, an outage, a bad request) and
 not when both accounts simply cannot pay.
+
+## Provider alerts
+
+Every other paid provider that refuses for a reason the operator has to fix
+(the SERP provider, the answer engines, Resend, a primary model behind its
+fallback) sends one `captureMessage` per (provider, kind) per UTC day through
+`lib/alerts/operator.ts`: fingerprint `["provider-alert", <provider>, <kind>]`,
+tags `provider_alert`, `provider_failure`, `surface`, `source`; level `fatal`
+for `billing`, `error` for `auth`, `warning` for `quota`. Media skips keep
+`["media-degraded", media, reason]` and X keeps `["x-api", key]`. A useful
+alert rule: level `fatal`, any of these fingerprints. The same alerts go to
+`OPERATOR_EMAIL` and `OPERATOR_ALERT_WEBHOOK_URL` (`docs/AGENT_RUNTIME.md`,
+"Operator alerts").
 
 ## Vercel setup (optional but recommended)
 

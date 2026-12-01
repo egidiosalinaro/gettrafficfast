@@ -1,8 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import * as Sentry from "@sentry/nextjs";
-import { claimDailyAlert } from "@/lib/llm-billing";
+import { notifyOperator } from "@/lib/alerts/operator";
 import { escapeText } from "@/lib/media/figures";
-import { operatorEmailAddress, sendNotificationEmail } from "@/lib/notifications/email";
 import {
   monthOf,
   nextMonthStart,
@@ -231,7 +229,7 @@ export async function pauseXApi(supabase: SupabaseClient, detail: string, now = 
 // ── The operator ────────────────────────────────────────────────────────────
 
 /**
- * One alert per key and period: a Sentry event and an email to the operator,
+ * One alert per key and period on every operator channel (lib/alerts/operator.ts),
  * deduped through `operator_alerts`. `period` is the dedupe day: the first of
  * the month for the cap (one alert a month), today for a billing refusal.
  */
@@ -239,34 +237,26 @@ async function alertOperator(
   supabase: SupabaseClient,
   params: { key: string; period: string; headline: string; detail: string; level: "fatal" | "error" | "warning" }
 ): Promise<boolean> {
-  try {
-    const claimed = await claimDailyAlert(supabase, params.key, params.period, params.detail);
-    if (claimed === false) return false;
-    Sentry.captureMessage(params.headline, {
-      level: params.level,
-      fingerprint: ["x-api", params.key],
-      tags: { x_api: params.key },
-      extra: { detail: params.detail.slice(0, 1000) },
-    });
-    const to = operatorEmailAddress();
-    // Without the dedupe row every run would email: Sentry only, then.
-    if (claimed === true && to) {
-      await sendNotificationEmail({
-        to,
-        subject: `[GetTrafficFast] ${params.headline}`,
-        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111">
+  const sent = await notifyOperator(supabase, {
+    key: params.key,
+    period: params.period,
+    level: params.level,
+    headline: params.headline,
+    detail: params.detail,
+    fingerprint: ["x-api", params.key],
+    tags: { x_api: params.key },
+    provider: X_SPEND_PROVIDER,
+    kind: params.key === "x-api:billing" ? "billing" : "cap",
+    email: {
+      subject: `[GetTrafficFast] ${params.headline}`,
+      html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111">
   <h2 style="margin:0 0 16px">${escapeText(params.headline)}</h2>
   <p>${escapeText(params.detail.slice(0, 1000))}</p>
   <p style="font-size:12px;color:#888">One email per period for this alert. GTF posts on X only when a person presses Post (or confirms it to their agent).</p>
 </div>`,
-      });
-    }
-    log("error", { outcome: "alerted", key: params.key });
-    return true;
-  } catch (err) {
-    log("error", { outcome: "alert_failed", key: params.key, error: err instanceof Error ? err.message : String(err) });
-    return false;
-  }
+    },
+  });
+  return sent.claimed !== false;
 }
 
 export async function alertXCapReached(

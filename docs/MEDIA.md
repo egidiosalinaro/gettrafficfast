@@ -176,10 +176,14 @@ rendered; `detail` is "no image style chosen yet").
   chosen yet", with the link to choose one); the other reasons are not
   rendered by a calendar component yet. `get_article` answers the list as
   `mediaSkipped`, in every format.
-- **Operator**: one Sentry event and one email per UTC day per (media,
-  reason), for `billing`, `not_configured` and `provider_error`, deduped by
-  the `operator_alerts` table the LLM billing alert uses
-  (`lib/media/degradation.ts`, keys `media:<media>:<reason>`). A refused scene
+- **Operator**: one alert per UTC day per (media, reason), for `billing`,
+  `not_configured` and `provider_error`, on every operator channel (Sentry,
+  email, the webhook; `lib/alerts/operator.ts`), deduped by the
+  `operator_alerts` table the LLM billing alert uses
+  (`lib/media/degradation.ts`, keys `media:<media>:<reason>`). A video search
+  refused for billing (the shared classifier, `lib/providers/failure.ts`) is
+  `billing`; a used-up YouTube quota stays `provider_error` with
+  `quotaExceeded` in its detail. A refused scene
   and a held render are outcomes, not faults, and alert nobody; nor does
   `no_style`, which is the person's to do.
 - **Billing refusal** (a 402, or a depleted balance under another status):

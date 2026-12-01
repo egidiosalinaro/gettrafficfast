@@ -5,7 +5,8 @@ import { runAgent, supabaseRecorder } from "@/lib/agents/runner";
 import { placementQualifyAgent } from "@/lib/agents/placement-qualify";
 import { getDiscoveryProviders } from "@/lib/providers/discovery/registry";
 import { DiscoveryProviderError, type DiscoveryProvider } from "@/lib/providers/discovery/types";
-import { domainOf } from "@/lib/providers/serp/types";
+import { SerpProviderError, domainOf } from "@/lib/providers/serp/types";
+import { reportProviderError } from "@/lib/alerts/provider-failure";
 import { topicsFor } from "@/lib/placements/expertise";
 import {
   buildQueries,
@@ -344,6 +345,11 @@ export async function discoverWith(params: {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         if (err instanceof DiscoveryProviderError && err.rateLimited) rateLimited = true;
+        // Web search rides on the SERP provider: its refusal is that account's.
+        const origin = err instanceof DiscoveryProviderError && err.cause instanceof SerpProviderError ? err.cause.provider : provider.name;
+        if (!params.signal?.aborted) {
+          await reportProviderError(params.supabase, err, { provider: origin, surface: "discovery", source: "jobs.placement-discovery" });
+        }
         return { scanned: 0, stored: 0, note: `${provider.name} / "${query}": ${message}` };
       } finally {
         timeout.clear();

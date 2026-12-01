@@ -87,8 +87,9 @@ provider has its own variable it is only a kill switch (`false`, `0` or
 `AGENT_BUDGET_USD` per article, `ACCOUNT_DAILY_SPEND_USD` per account,
 `X_API_MONTHLY_CAP_USD` for X, and each sweep's bounds. A provider that fails
 (no credit, a refused key, an outage) is skipped and reported to you, the
-operator, through Sentry and `OPERATOR_EMAIL`; articles are still written and
-published, and your customers never see the vendor's error.
+operator, through the operator alerts (§7: the logs, Sentry, `OPERATOR_EMAIL`,
+`OPERATOR_ALERT_WEBHOOK_URL`); articles are still written and published, and
+your customers never see the vendor's error.
 
 | Feature | Variables | Without it |
 |---|---|---|
@@ -102,6 +103,7 @@ published, and your customers never see the vendor's error.
 | GitHub discovery | `GITHUB_TOKEN`, or `PLACEMENTS_GITHUB=true` without a token; `PLACEMENTS_GITHUB=false` turns it off | Off |
 | Images and video | `GEMINI_API_KEY` (or `OPENAI_API_KEY`, or `IMAGE_PROVIDER` to pick), `YOUTUBE_API_KEY`; `IMAGES_ENABLED=false` turns images off | No video without `YOUTUBE_API_KEY`. Images are on with the image provider's key; the default provider, imagen, uses `GEMINI_API_KEY`, the text models' key, so the writing key also pays for a featured image per article (on by default per site, turned off in Settings → Autopilot, Images and video). Without a billed key or credit, articles are published without images |
 | Notification email | `RESEND_API_KEY`, `NOTIFICATIONS_FROM_EMAIL` (a verified domain), `OPERATOR_EMAIL` | Notifications skipped |
+| Operator alerts | `OPERATOR_EMAIL` (needs `RESEND_API_KEY`), `OPERATOR_ALERT_WEBHOOK_URL`, `OPERATOR_ALERT_WEBHOOK_SECRET`, `OPERATOR_ALERT_MAX_PER_DAY`; see §7 | Alerts are still written to the logs (`grep operator_alert`) and sent to Sentry when its DSN is set |
 | Billing | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET` | See "Running without billing" |
 | Error monitoring | Sentry, see below | No error reports |
 
@@ -279,7 +281,50 @@ them, so your errors do not go to the hosted service's Sentry. Set
 `SENTRY_AUTH_TOKEN` at build time only if you want readable source maps;
 without it the build succeeds. See [`SENTRY.md`](SENTRY.md).
 
-## 7. After the first deploy
+## 7. Operator alerts
+
+When a provider refuses for a reason you have to fix (its account cannot
+pay, its quota is used up, its key is refused), the step is skipped for your
+customers and you hear about it once a day per provider and reason
+([`AGENT_RUNTIME.md`](AGENT_RUNTIME.md), "Operator alerts"). Set only
+environment variables; everything is optional, and with nothing set the
+alerts are still log lines.
+
+```sh
+OPERATOR_EMAIL=you@example.com            # default: CONTACT_EMAIL; needs RESEND_API_KEY
+OPERATOR_ALERT_WEBHOOK_URL=https://hooks.example.com/gtf-alerts  # a Slack, Discord or ntfy URL
+OPERATOR_ALERT_WEBHOOK_SECRET=            # optional: signs the POST (HMAC over the raw body)
+OPERATOR_ALERT_MAX_PER_DAY=10             # email and webhook stop for the day after this many
+```
+
+- **Logs**, always: one JSON line per alert with `"event":"operator_alert"`.
+  Running with `npm start` and an external scheduler, they are in stdout.
+- **Sentry**, when `NEXT_PUBLIC_SENTRY_DSN` is set: add an alert rule on
+  level `fatal` (an account that cannot pay) to get a push notification.
+- **Email** to `OPERATOR_EMAIL`, else `CONTACT_EMAIL`, else none. Never the
+  first account: on a public instance that may be a stranger.
+- **Webhook**: a POST with `text` and `content` (Slack and Discord show it as
+  is) and the structured fields. Point it at something that does not go
+  through Resend, so an alert about email itself still reaches you. It is
+  your own URL, so a LAN address works.
+
+The code learns a balance is empty when the provider refuses. To be warned
+before, set each vendor's own alert once, in its dashboard:
+
+- **Google Cloud Billing** (Gemini text, images, answer engine): Budgets and
+  alerts on the project of `GEMINI_API_KEY`, for example at 50, 90 and 100%.
+- **OpenAI** (images, ChatGPT answer engine): a monthly budget with a
+  notification threshold, and auto-recharge if you use prepaid credits.
+- **Anthropic Console** (Claude): auto-reload and the workspace spend limit.
+- **Perplexity**, **Serper**, **X developer console**: auto top-up or a
+  usage email where the dashboard offers one; otherwise the refusal is the
+  first signal.
+- **Resend**: it emails you about its own quota; the webhook above covers
+  the case where the alert is about Resend.
+- **YouTube Data API**: the quota resets daily; Cloud Console quotas and
+  Cloud Monitoring can alert before it runs out.
+
+## 8. After the first deploy
 
 1. Sign up on your deployment, create a site in Settings, Business.
 2. Fill About you (Settings, Voice and facts): replies are drafted only

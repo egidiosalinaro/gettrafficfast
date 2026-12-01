@@ -101,7 +101,8 @@ self-hosters pay their own keys. A provider's variable may stay as a kill
 switch (`IMAGES_ENABLED=false`, `X_API_ENABLED=false`,
 `CITATIONS_<ENGINE>=false`), decided in one place, `lib/providers/switch.ts`.
 The caps and per-site settings bound the spend. A provider that fails (no
-key, no credit, an error) is skipped and logged for the operator; it never
+key, no credit, an error) is skipped and reaches the operator through one
+dispatcher (`lib/alerts/operator.ts`, via `reportProviderError`); it never
 breaks publishing and never shows the customer an error.
 
 **No invented data.** When something is uncertain, record the uncertainty and

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { reportProviderError } from "@/lib/alerts/provider-failure";
 import type { SerpData, SerpProvider, SerpResult } from "@/lib/providers/serp/types";
 import { domainOf } from "@/lib/providers/serp/types";
 
@@ -126,7 +127,17 @@ export async function ensureSerpSnapshot(
     return { snapshotId: recent.id as string, data: recent.results as SerpData, reused: true };
   }
 
-  const data = await provider.search({ keyword, language, signal: params.signal });
+  let data: SerpData;
+  try {
+    data = await provider.search({ keyword, language, signal: params.signal });
+  } catch (err) {
+    // The caller decides whether the article goes on without research; the
+    // operator hears when the account cannot pay or the key is refused.
+    if (!params.signal?.aborted) {
+      await reportProviderError(supabase, err, { provider: provider.name, surface: "serp", source: "serp.snapshot" });
+    }
+    throw err;
+  }
 
   const { data: inserted, error } = await supabase
     .from("serp_snapshots")

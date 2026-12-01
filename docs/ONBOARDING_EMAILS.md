@@ -31,4 +31,7 @@ the raw error (which can be a vendor's message). It is not sent at all when
 the cause is an AI provider that cannot pay or did not answer: that article
 is only delayed and goes back to `queued` (`docs/AGENT_RUNTIME.md`). The
 operator alert for a billing refusal (`llmBillingAlertEmail`) goes to
-`OPERATOR_EMAIL`, defaulting to `CONTACT_EMAIL`, at most once per UTC day.
+`OPERATOR_EMAIL`, defaulting to `CONTACT_EMAIL`, at most once per UTC day,
+like every operator alert (`lib/alerts/operator.ts`). When Resend itself
+refuses for its quota, billing or the key, that alert is never sent by
+email: it goes to the logs, Sentry and `OPERATOR_ALERT_WEBHOOK_URL`.

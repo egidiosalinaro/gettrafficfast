@@ -49,7 +49,9 @@ export class YouTubeProvider implements VideoProvider {
       const body = await response.text().catch(() => "");
       throw new VideoProviderError(
         `YouTube search failed (${response.status}): ${body.slice(0, 300)}`,
-        "youtube"
+        "youtube",
+        undefined,
+        { status: response.status }
       );
     }
 

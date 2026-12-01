@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { reportProviderError } from "@/lib/alerts/provider-failure";
 import * as Sentry from "@sentry/nextjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findCitation, recordCitationProbe } from "@/lib/lifecycle/citations";
@@ -164,6 +165,11 @@ async function run(request: NextRequest) {
         // nor the rest of the sweep.
         const message = err instanceof Error ? err.message : String(err);
         notes.push(`${article.id} via ${provider.name}: ${message}`);
+        await reportProviderError(supabase, err, {
+          provider: provider.name,
+          surface: "citations",
+          source: "cron.probe-citations",
+        });
         Sentry.captureException(err, {
           tags: { stage: "citation_sweep", engine: provider.name },
           extra: { article_id: article.id },

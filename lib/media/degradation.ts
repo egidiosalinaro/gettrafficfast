@@ -1,7 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import * as Sentry from "@sentry/nextjs";
-import { claimDailyAlert } from "@/lib/llm-billing";
-import { operatorEmailAddress, sendNotificationEmail } from "@/lib/notifications/email";
+import { notifyOperator, utcDay } from "@/lib/alerts/operator";
 import { escapeText } from "./figures";
 import { MediaSkip, needsOperator } from "./skips";
 
@@ -19,7 +17,8 @@ import { MediaSkip, needsOperator } from "./skips";
  *      refused on every article. Only images: the article is still written
  *      and published. When it expires the next article simply tries.
  *   2. the operator hears once per UTC day per (media, reason): one Sentry
- *      event and one email, deduped by `operator_alerts`.
+ *      event, one email and one webhook post, deduped by `operator_alerts`
+ *      (lib/alerts/operator.ts).
  *
  * Reading the pause fails open (a pause that cannot be read is no pause),
  * and nothing here throws: media is never a reason for an article to fail.
@@ -131,7 +130,7 @@ export async function alertMediaSkips(
   context: MediaAlertContext,
   now = new Date()
 ): Promise<string[]> {
-  const day = now.toISOString().slice(0, 10);
+  const day = utcDay(now);
   const alerted: string[] = [];
   const seen = new Set<string>();
 
@@ -141,33 +140,24 @@ export async function alertMediaSkips(
     if (seen.has(key)) continue;
     seen.add(key);
 
-    try {
-      const claimed = await claimDailyAlert(supabase, key, day, skip.detail);
-      if (claimed === false) continue;
-
-      const headline = HEADLINES[`${skip.media}:${skip.reason}`] ?? `Media skipped: ${skip.media} (${skip.reason})`;
-      Sentry.captureMessage(headline, {
+    const headline = HEADLINES[`${skip.media}:${skip.reason}`] ?? `Media skipped: ${skip.media} (${skip.reason})`;
+    const sent = await notifyOperator(
+      supabase,
+      {
+        key,
+        period: day,
         level: skip.reason === "billing" ? "fatal" : "error",
+        headline,
+        detail: skip.detail,
         fingerprint: ["media-degraded", skip.media, skip.reason],
         tags: { media: skip.media, media_skip_reason: skip.reason },
-        extra: {
-          article_id: context.articleId,
-          job_id: context.jobId,
-          business_id: context.businessId,
-          detail: skip.detail.slice(0, 1000),
-        },
-      });
-
-      let emailed = false;
-      const to = operatorEmailAddress();
-      if (claimed === true && to) {
-        emailed = await sendNotificationEmail({ to, ...alertEmail(skip, headline, context) });
-      }
-      alerted.push(key);
-      log("error", { outcome: "alerted", key, emailed, article_id: context.articleId });
-    } catch (err) {
-      log("error", { outcome: "alert_failed", key, error: err instanceof Error ? err.message : String(err) });
-    }
+        extra: { article_id: context.articleId, job_id: context.jobId, business_id: context.businessId },
+        kind: skip.reason,
+        email: alertEmail(skip, headline, context),
+      },
+      now
+    );
+    if (sent.claimed !== false) alerted.push(key);
   }
 
   return alerted;

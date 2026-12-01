@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { observeProviderFailure } from "@/lib/providers/failure";
 import { LLMProvider, LlmError, LlmOptions, LlmStructuredResult, LlmTextResult, LlmUsage } from "./types";
 
 /** A provider by name, built on first need. */
@@ -64,15 +65,38 @@ export class FallbackProvider implements LLMProvider {
           error: messageOf(primaryError).slice(0, 300),
         })
       );
+      // A primary that cannot pay behind a fallback that answers is a call
+      // nobody upstream sees fail, so the layer hands the refusal on itself:
+      // the operator still has a balance to top up.
+      const primaryRefused = asLlmError(primaryError, this.primary.name).billingRefused;
+      let answer: R;
       try {
         this.fallbackProvider ??= this.fallback.build();
-        const answer = await call(this.fallbackProvider);
-        // The second provider answered: whoever reads the usage must be able
-        // to tell, because the model on it is not the one configured.
-        return { ...answer, usage: { ...answer.usage, provider: answer.usage.provider ?? this.fallback.name, fallback: true } };
+        answer = await call(this.fallbackProvider);
       } catch (fallbackError) {
-        throw this.bothFailed(primaryError, fallbackError);
+        const failed = this.bothFailed(primaryError, fallbackError);
+        // Both refusing for billing is the whole layer refused: the caller
+        // records that (lib/llm-billing.ts). Anything else would lose the
+        // primary's refusal behind the fallback's own failure.
+        if (failed.billingRefused.length === 0) await this.observeRefusal(primaryRefused, primaryError);
+        throw failed;
       }
+      await this.observeRefusal(primaryRefused, primaryError, this.fallback.name);
+      // The second provider answered: whoever reads the usage must be able
+      // to tell, because the model on it is not the one configured.
+      return { ...answer, usage: { ...answer.usage, provider: answer.usage.provider ?? this.fallback.name, fallback: true } };
+    }
+  }
+
+  private async observeRefusal(refused: readonly string[], primaryError: unknown, recoveredBy?: string): Promise<void> {
+    for (const provider of new Set(refused)) {
+      await observeProviderFailure({
+        provider,
+        kind: "billing",
+        surface: "llm",
+        message: messageOf(primaryError).slice(0, 1000),
+        ...(recoveredBy ? { recoveredBy } : {}),
+      });
     }
   }
 

@@ -267,6 +267,7 @@ const INTERNAL: ModuleDisclosure = { kind: "internal" };
  * file missing here.
  */
 export const PROVIDER_MODULES: Record<string, ModuleDisclosure> = {
+  "lib/providers/failure.ts": INTERNAL,
   "lib/providers/http.ts": INTERNAL,
   "lib/providers/safe-fetch.ts": INTERNAL,
   "lib/providers/switch.ts": INTERNAL,

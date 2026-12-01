@@ -9,8 +9,9 @@
  *   RESEND_API_KEY            - Resend API key (sending access is enough)
  *   NOTIFICATIONS_FROM_EMAIL  - optional From override; must be on a domain
  *                               verified in the Resend account.
- *   OPERATOR_EMAIL            - optional; where operator alerts go (LLM
- *                               billing). Defaults to CONTACT_EMAIL.
+ *   OPERATOR_EMAIL            - optional; where operator alerts go
+ *                               (lib/alerts/operator.ts). Defaults to
+ *                               CONTACT_EMAIL.
  */
 
 import { CONTACT_EMAIL, SITE_HOST, SITE_URL } from "@/lib/site";
@@ -67,6 +68,7 @@ export async function sendNotificationEmail({
           subject,
         })
       );
+      await reportEmailRefusal(res.status, body);
       return false;
     }
     return true;
@@ -80,6 +82,47 @@ export async function sendNotificationEmail({
       })
     );
     return false;
+  }
+}
+
+/**
+ * Resend refusing for a used-up quota, billing or a refused key is the
+ * operator's to fix. Told on every channel but email (lib/alerts/operator.ts
+ * skips it for "resend"), so this never sends through the provider that
+ * just refused. Imported on demand: the alerts send email through this
+ * module. Never throws.
+ */
+async function reportEmailRefusal(status: number, body: string): Promise<void> {
+  try {
+    const { classifyProviderFailure, OPERATOR_FAILURE_KINDS } = await import("@/lib/providers/failure");
+    const kind = classifyProviderFailure({ status, message: body });
+    if (!OPERATOR_FAILURE_KINDS.includes(kind)) return;
+    const [{ reportProviderFailure }, { createAdminClient }] = await Promise.all([
+      import("@/lib/alerts/provider-failure"),
+      import("@/lib/supabase/admin"),
+    ]);
+    let admin: ReturnType<typeof createAdminClient> | null = null;
+    try {
+      admin = createAdminClient();
+    } catch {
+      admin = null;
+    }
+    await reportProviderFailure(admin, {
+      provider: "resend",
+      surface: "email",
+      kind,
+      detail: `Resend answered ${status}: ${body.slice(0, 500)}`,
+      source: "notifications.email",
+    });
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        level: "error",
+        job: "notifications",
+        outcome: "refusal_report_failed",
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
   }
 }
 

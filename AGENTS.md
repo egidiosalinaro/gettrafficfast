@@ -378,9 +378,17 @@ with its cap.
 
 A provider that fails degrades silently. A missing key, a refused payment (a
 402, a depleted balance) or a vendor error skips that step, is logged and
-reaches the operator (Sentry, the daily alert), and never stops an article
-from being written or published, and never shows the customer a vendor
-error (`lib/media/degradation.ts` is the model).
+reaches the operator, and never stops an article from being written or
+published, and never shows the customer a vendor error
+(`lib/media/degradation.ts` is the model). The operator hears through one
+dispatcher, `notifyOperator` (`lib/alerts/operator.ts`: log, Sentry,
+`OPERATOR_EMAIL`, `OPERATOR_ALERT_WEBHOOK_URL`, once a day per key), and a
+refusal is read by one classifier, `classifyProviderFailure`
+(`lib/providers/failure.ts`); a new provider's catch calls
+`reportProviderError`, it does not write another copy. A refusal the
+provider layer recovers from (a primary model that cannot pay behind a
+fallback that answers) is still the operator's (docs/AGENT_RUNTIME.md,
+"Operator alerts").
 
 Before a key is set in production, the vendor is listed in `lib/legal.ts`
 (`SERVICE_PROVIDERS`, docs/LEGAL.md): setting it is what turns it on.

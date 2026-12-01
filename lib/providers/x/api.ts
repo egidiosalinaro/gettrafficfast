@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BILLING_TEXT } from "@/lib/providers/failure";
 import { providerOn } from "@/lib/providers/switch";
 
 /**
@@ -166,8 +167,12 @@ export class XApiError extends Error {
   }
 }
 
-/** X saying the account's credits are used up, in any of the ways it words it: billing, whatever the status. */
-export const BILLING_TEXT_PATTERN = /credits?\s*(are\s*|have\s*been\s*)?depleted|creditsdepleted|insufficient\s*credits|payment\s*required|usage\s*cap|spend\s*cap/i;
+/**
+ * X saying the account's credits are used up, in any of the ways it words it:
+ * billing, whatever the status. The shared words of every provider
+ * (lib/providers/failure.ts), which include X's.
+ */
+export const BILLING_TEXT_PATTERN = BILLING_TEXT;
 
 /** `x-rate-limit-reset` (epoch seconds) as an ISO instant, or null. */
 export function rateLimitResetAt(header: string | null): string | null {

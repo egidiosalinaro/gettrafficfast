@@ -73,8 +73,12 @@ concurrency, retries and time budgets are configured once.
   failure Claude takes. With no second key, or `LLM_FALLBACK=none`, a
   missing Gemini key fails the call as it always did. A call Claude rescued
   is not a billing refusal of the layer: it leaves an `llm.fallback` warning
-  in the logs, and the operator alert (`lib/llm-billing.ts`) fires only when
-  both sides cannot pay.
+  in the logs and pauses nothing; the pause and its alert
+  (`lib/llm-billing.ts`) happen only when both sides cannot pay. A primary
+  that refused **for billing** is still the operator's to top up, so the
+  layer hands that refusal to the provider alerts itself (key
+  `provider:<primary>:billing`, "… is answering instead"; see "Operator
+  alerts" below), whether the fallback answered or failed some other way.
   Citation probes and image generation do not fall back: a probe answered
   by another engine would be recorded as the wrong engine's rate, and
   Claude does not render images.
@@ -206,9 +210,11 @@ billing refusal as an account state with an owner, the operator.
   refused: the pause is renewed for another hour, with no new alert that day.
 - **Alert.** Once per provider per UTC day a Sentry `captureMessage`, level
   `fatal`, fingerprint `["llm-billing", provider]`; once per UTC day an email
-  to `OPERATOR_EMAIL` (default: `CONTACT_EMAIL` in `lib/site.ts`). Dedupe is
-  an insert into `operator_alerts` keyed by (alert, day). If that table
-  cannot be written the Sentry event is still sent and the email is not.
+  to `OPERATOR_EMAIL` (default: `CONTACT_EMAIL` in `lib/site.ts`) and a post
+  to `OPERATOR_ALERT_WEBHOOK_URL` when set (key `llm-billing:email`). Dedupe
+  is an insert into `operator_alerts` keyed by (alert, day). If that table
+  cannot be written the Sentry event is still sent and the email and webhook
+  are not. The channels are the operator alerts' (below).
 - **Reading the pause fails open.** An unreadable `provider_pauses` (the
   migration not applied) means no pause: production is never stopped by the
   guard itself.
@@ -225,6 +231,74 @@ article is only delayed, so it goes back to `queued` without an attempt
 counted. Every other exhausted failure is emailed with the real attempt
 count and a sentence of ours (`customerReason`); the raw error, which can be
 a vendor's message, stays in `articles.last_error`.
+
+## Operator alerts
+
+Silence toward the customer, noise toward the operator. A paid provider that
+refuses is skipped for the customer (the article is written without
+research, images or video; a probe is recorded as an error; the email is not
+sent), and the operator hears about it once a day. One dispatcher,
+`notifyOperator` in `lib/alerts/operator.ts`, used by every alert: the LLM
+billing pause, media skips, the X API's billing refusal and monthly cap, and
+every other provider through `reportProviderFailure`
+(`lib/alerts/provider-failure.ts`).
+
+- **What alerts.** `classifyProviderFailure` (`lib/providers/failure.ts`, the
+  one classifier) reads the status and the vendor's words as `billing` (a
+  402, a depleted balance, `insufficient_quota`, "not enough credits", a
+  spend limit), `quota` (YouTube's `quotaExceeded`, Resend's daily or monthly
+  quota), `auth` (401/403 that is not a quota or a rate limit), `rate_limit`,
+  `transient` or `other`. Only `billing` (Sentry level `fatal`), `auth`
+  (`error`) and `quota` (`warning`) alert; a rate limit or an outage is
+  retried by the caller and alerts nobody.
+- **Where it is called.** The SERP snapshot (`ensureSerpSnapshot`: research,
+  refresh, the refresh sweep), web-search discovery (keyed by the SERP
+  provider it rides on), the answer engines (`aeo-run` on a probe that will
+  not be retried, the `probe-citations` sweep), Resend
+  (`sendNotificationEmail`), and the LLM layer when a primary refused for
+  billing behind a fallback (`FallbackProvider` hands it to the observer in
+  `lib/providers/failure.ts`, which `instrumentation.ts` connects to the
+  alerts at server start; one dedupe write per (provider, kind) per day per
+  server instance). Images, video, the LLM pause and X keep their own
+  callers and keys (`media:<media>:<reason>`, `llm-billing:*`, `x-api:*`).
+- **Dedupe.** One alert per key per period in `operator_alerts`: provider
+  failures use `provider:<id>:<kind>` per UTC day, so the Gemini text model,
+  the Gemini answer engine and two hundred articles refused by one empty
+  balance are one message. No migration: the table is the LLM pause's.
+- **Pausing is not alerting.** Only the LLM layer, images and X pause (a
+  reader holds their work). Every other provider alerts and is simply tried
+  again next time; a refused call costs nothing.
+- **Channels**, each independent and best effort, none throws:
+  - a log line, always: `{"event":"operator_alert","outcome":"alerted",…}`
+    with the key, provider, kind, level and a truncated detail (never a key
+    or token): `grep operator_alert` in the function logs or stdout;
+  - Sentry when `NEXT_PUBLIC_SENTRY_DSN` is set, fingerprint
+    `["provider-alert", provider, kind]` for provider failures (docs/SENTRY.md);
+  - email to `OPERATOR_EMAIL` (default `CONTACT_EMAIL`), when `RESEND_API_KEY`
+    is set. Never for an alert about Resend itself;
+  - a POST to `OPERATOR_ALERT_WEBHOOK_URL` when set: JSON with `text`
+    (Slack) and `content` (Discord) beside `key`, `level`, `headline`,
+    `detail`, `provider`, `kind`, `at`, `site`. With
+    `OPERATOR_ALERT_WEBHOOK_SECRET` it is signed like a publishing delivery
+    (`X-Signature`, `X-GTF-Timestamp`, `X-GTF-Signature: v2=…` over the raw
+    body; `lib/publishing/webhook-signature.ts`). 5-second timeout. The URL is
+    the operator's, from the environment, so it is not fetched through
+    `safeFetch`: a LAN address (ntfy at home) works. It is the channel that
+    still arrives when Resend is the provider in trouble.
+- **No dedupe, no delivery.** If `operator_alerts` cannot be written, Sentry
+  and the log still hear it, email and webhook do not (every tick would send
+  one).
+- **Daily cap.** Once `OPERATOR_ALERT_MAX_PER_DAY` alerts (default 10) were
+  recorded today, email and webhook stop until 00:00 UTC; Sentry and the log
+  go on.
+- **The recipient** is `OPERATOR_EMAIL`, else `CONTACT_EMAIL`, else nobody
+  (log, Sentry and the webhook go on). There is no "first account" fallback:
+  privilege never comes from a row a user can write (AGENTS.md §10), and on a
+  public instance the first sign-up may be a stranger.
+- **"Running low"** is not measured: no vendor here exposes a prepaid balance
+  to the key the app holds, and with auto-recharge "low" is mostly not a
+  state. The code sees the refusal; the warning before it comes from each
+  vendor's own budget alerts (docs/SELF_HOSTING.md, "Operator alerts").
 
 ## When the owner stops paying
 
@@ -567,7 +641,10 @@ development.
 | `ANTHROPIC_MODEL_QUALITY` | `claude-sonnet-5-5` | Claude model behind the `quality` tier ($2 / $10) |
 | `AGENT_BUDGET_USD` | `0.50` | Ceiling per article, across every agent and retry. Not a finite number above 0: the default, logged |
 | `ACCOUNT_DAILY_SPEND_USD` | `5` | Daily AI spend ceiling of every account without its own (Settings → Billing, $1 to $100). Not a finite number above 0: the default, logged (`spend.invalid_env`) |
-| `OPERATOR_EMAIL` | `CONTACT_EMAIL` | Where operator alerts go (LLM billing refusal, once a day) |
+| `OPERATOR_EMAIL` | `CONTACT_EMAIL` | Where operator alerts go by email (a provider that cannot pay, a used-up quota, a refused key, the X cap; once a day per alert). See "Operator alerts" |
+| `OPERATOR_ALERT_WEBHOOK_URL` | unset | Optional: every operator alert is also POSTed here as JSON (`text` for Slack, `content` for Discord, plus the fields). The channel that does not depend on Resend |
+| `OPERATOR_ALERT_WEBHOOK_SECRET` | unset | Optional: signs the webhook like a publishing delivery (HMAC-SHA256 over the raw body, `X-Signature` and `X-GTF-Signature: v2=…`) |
+| `OPERATOR_ALERT_MAX_PER_DAY` | `10` | Alerts recorded per UTC day after which email and webhook stop for the day (Sentry and the log go on). A whole number ≥ 0, else the default |
 | `CONTENT_TRACE` | unset | `1` forces verbose tracing in production |
 | `IMAGE_PROVIDER` | `imagen` (`openai` when only `OPENAI_API_KEY` is set) | Default image provider (per-business override in settings). Images are on when its key is set; `IMAGES_ENABLED=false` turns them off |
 | `OPENAI_API_KEY` | unset | Key of the `openai` image provider (the default when no `GEMINI_API_KEY`, or a site's pick). Its presence alone turns on ChatGPT as an answer engine of the citation checks (`CITATIONS_CHATGPT=false` turns it off; docs/CITATIONS.md) |
