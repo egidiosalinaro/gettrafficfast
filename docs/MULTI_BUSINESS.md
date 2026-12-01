@@ -263,7 +263,7 @@ one whose period runs latest first, and `getUserSubscription` prefers a live
 row over the most recently updated one. A user with two rows (a canceled
 subscription and its replacement) used to read as "not subscribed".
 
-Known gap, unchanged: on the pinned API version (`2025-11-17.clover`) the
+Known gap, unchanged: on the pinned API version (`2026-02-25.clover`) the
 billing period lives on the subscription items, not the subscription, so
 `current_period_start` / `current_period_end` are stored null and access
 follows `status` alone.
