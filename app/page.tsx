@@ -1,11 +1,10 @@
 import { LandingHeader } from "@/components/landing/header";
 import { Hero } from "@/components/landing/hero";
+import { Pillars } from "@/components/landing/pillars";
+import { RunsItself } from "@/components/landing/runs-itself";
 import { ProductPreview } from "@/components/landing/product-preview";
-import { DailyUse } from "@/components/landing/daily-use";
-import { AISearch } from "@/components/landing/ai-search";
-import { Features } from "@/components/landing/features";
-import { Languages } from "@/components/landing/languages";
 import { Examples } from "@/components/landing/examples";
+import { Agents } from "@/components/landing/agents";
 import { Pricing } from "@/components/landing/pricing";
 import { FAQ } from "@/components/landing/faq";
 import { LandingFooter } from "@/components/landing/footer";
@@ -25,12 +24,11 @@ export default function Home() {
       <LandingHeader />
       <main className="flex-1">
         <Hero engines={engines} />
+        <Pillars engines={engines} />
+        <RunsItself />
         <ProductPreview />
-        <DailyUse engines={engines} />
-        <AISearch engines={engines} />
-        <Features />
-        <Languages />
         <Examples />
+        <Agents />
         <Pricing engines={engines} />
         <FAQ engines={engines} />
       </main>

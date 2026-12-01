@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { engineName, engineSentence, type AnswerEngine } from "@/components/landing/engines";
+import { engineNames, type AnswerEngine } from "@/components/landing/engines";
 
 /**
  * The one plan, in one place.
@@ -18,34 +18,51 @@ export const PLAN_NAME = "Business";
 export const PLAN_PRICE_USD = 79;
 export const TRIAL_DAYS = 3;
 
-const BASE_FEATURES = [
-  "One website",
-  "A keyword plan built from your site, with model-estimated volume and difficulty",
-  "One article a day from your calendar, planned against the current Google results",
-  "Written to a 900 to 1,500 word brief, for your business and in your language",
-  "Internal links to your earlier articles, placed automatically",
-  "An AI featured image for every article, and a relevant YouTube video when one fits",
-  "Auto-publishing to WordPress, or to any platform via webhook",
-  "Autopilot: keeps the calendar filled so no day goes empty",
-  "Reply drafts for posts on X, Reddit and LinkedIn, in your voice. You post them yourself, or with one press on X when the post mentions you.",
-];
-
-const TAIL_FEATURES = [
-  "Google rank tracking, and citation checks on the articles that were published",
-  "Real clicks and impressions from Google Search Console",
-  "Email support, from the person who builds it",
-];
+export interface PlanGroup {
+  title: string;
+  features: string[];
+}
 
 /**
- * The feature list for the engines this deployment asks. With none switched
- * on, the line about answer engines is left out rather than promised.
+ * The feature list, grouped the way the landing presents the product. The
+ * AI answers line names only the engines this deployment asks; with none on,
+ * it is left out rather than promised.
  */
-export function planFeatures(engines: readonly AnswerEngine[]): string[] {
-  const visibility =
+export function planGroups(engines: readonly AnswerEngine[]): PlanGroup[] {
+  const aiAnswers =
     engines.length > 0
-      ? [`Prompt visibility on ${engineSentence(engines)}, sampled, one rate per engine`]
-      : [];
-  return [...BASE_FEATURES, ...visibility, ...TAIL_FEATURES];
+      ? [
+          `Your prompts asked of ${engineNames(engines)}, sampled, one rate per engine`,
+          "The sources and competitors each engine cited instead of you",
+          "Citation checks on every published article",
+        ]
+      : ["Citation checks on published articles, once an answer engine is on"];
+  return [
+    {
+      title: "Replies",
+      features: [
+        "Daily threads on Reddit, X, LinkedIn, Hacker News, Quora, GitHub, Indie Hackers and DEV",
+        "Reply drafts in your voice, with no product name and no link",
+        "Original Reddit posts, and articles for LinkedIn and DEV",
+        "You post them yourself, or with one press on X where X allows it",
+        "Views, likes and followers your replies on X brought",
+      ],
+    },
+    {
+      title: "SEO",
+      features: [
+        "A keyword plan built from your site, with model-estimated volume and difficulty",
+        "One article a day, planned against the current Google results, 900 to 1,500 words",
+        "Images in the style you pick, and a YouTube video when one fits",
+        "Internal links to your other articles, placed automatically",
+        "Auto-publishing to WordPress, or to any platform via webhook",
+        "Autopilot: keeps the calendar filled so no day goes empty",
+        "Articles that slip are rewritten; pages stuck on page 2 or 3 get a sharper title and links from your best pages",
+        "Google rank, Search Console clicks and impressions, and indexing status",
+      ],
+    },
+    { title: "AI answers", features: aiAnswers },
+  ];
 }
 
 export function PlanCard({
@@ -60,8 +77,6 @@ export function PlanCard({
   headingLevel?: "h2" | "h3";
 }) {
   const Heading = headingLevel;
-  const features = planFeatures(engines);
-  const measured = [...engines.map(engineName), "Google rank", "Search Console"];
 
   return (
     <div className="bg-card border-2 border-primary rounded-xl p-8 mb-8">
@@ -86,61 +101,26 @@ export function PlanCard({
         </div>
       </div>
 
-      <ul className="space-y-3 mb-8">
-        {features.map((feature) => (
-          <li key={feature} className="flex items-start gap-2">
-            <span className="text-green-600 dark:text-green-400">✓</span>
-            <span className="text-sm">{feature}</span>
-          </li>
+      <div className="grid gap-6 md:grid-cols-3">
+        {planGroups(engines).map((group) => (
+          <div key={group.title}>
+            <h4 className="font-semibold mb-3">{group.title}</h4>
+            <ul className="space-y-2">
+              {group.features.map((feature) => (
+                <li key={feature} className="flex items-start gap-2">
+                  <span className="text-green-600 dark:text-green-400">✓</span>
+                  <span className="text-sm">{feature}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
-
-      <div className="pt-8 border-t">
-        <div className="flex items-center gap-2 mb-4 justify-center flex-wrap">
-          {measured.map((name) => (
-            <span key={name} className="rounded-full border px-3 py-1 text-xs">
-              {name}
-            </span>
-          ))}
-        </div>
-        <p className="text-center text-sm text-muted-foreground mb-6">
-          Answer engines are asked the prompts you chose, and the answers are
-          a sample, not a feed. Google is measured apart from that, by rank and
-          by Search Console.
-        </p>
-        <div className="grid md:grid-cols-2 gap-6">
-          <div>
-            <h4 className="font-semibold mb-2">A plan before any writing</h4>
-            <p className="text-sm text-foreground/70">
-              The agent reads your site, names your niche and proposes keywords
-              with a model-estimated volume, competition and difficulty for
-              each.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold mb-2">One article a day</h4>
-            <p className="text-sm text-foreground/70">
-              Planned against the current Google results, written to your
-              business context, with internal links in place and a generated
-              featured image.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold mb-2">Published where you publish</h4>
-            <p className="text-sm text-foreground/70">
-              WordPress directly, or a webhook your site receives. Webflow and
-              Shopify are not connected yet.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold mb-2">Measured, not assumed</h4>
-            <p className="text-sm text-foreground/70">
-              Rank on Google, citations in answer engines, and clicks counted by
-              Search Console itself. A number nobody measured stays empty.
-            </p>
-          </div>
-        </div>
       </div>
+
+      <p className="mt-8 pt-6 border-t text-center text-sm text-muted-foreground">
+        Replies, articles and AI answer checks in one subscription, plus email
+        support from the person who builds it.
+      </p>
     </div>
   );
 }

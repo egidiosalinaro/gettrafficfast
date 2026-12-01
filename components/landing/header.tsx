@@ -3,6 +3,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
 import { UserMenu } from "@/components/user-menu";
+import { SOURCE_CODE_URL } from "@/lib/site";
 
 export async function LandingHeader() {
   const supabase = await createClient();
@@ -19,11 +20,8 @@ export async function LandingHeader() {
           <span className="text-xl font-bold">GetTrafficFast</span>
         </Link>
         <nav className="hidden md:flex items-center gap-6 text-sm">
-          <Link href="/#product" className="hover:opacity-70 transition">
-            Product
-          </Link>
-          <Link href="/#day" className="hover:opacity-70 transition">
-            How you use it
+          <Link href="/#how" className="hover:opacity-70 transition">
+            How it works
           </Link>
           <Link href="/#pricing" className="hover:opacity-70 transition">
             Pricing
@@ -34,6 +32,9 @@ export async function LandingHeader() {
           <Link href="/docs" className="hover:opacity-70 transition">
             Docs
           </Link>
+          <a href={SOURCE_CODE_URL} className="hover:opacity-70 transition">
+            GitHub
+          </a>
         </nav>
         {user ? (
           <UserMenu

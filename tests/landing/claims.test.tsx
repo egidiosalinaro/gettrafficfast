@@ -2,14 +2,16 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Hero } from "@/components/landing/hero";
-import { DailyUse } from "@/components/landing/daily-use";
-import { AISearch } from "@/components/landing/ai-search";
-import { PlanCard, planFeatures } from "@/components/landing/plan-card";
-import { engineSentence, toAnswerEngines } from "@/components/landing/engines";
+import { Hero, heroSubtitle } from "@/components/landing/hero";
+import { Pillars } from "@/components/landing/pillars";
+import { PlanCard, planGroups } from "@/components/landing/plan-card";
+import { engineNames, engineSentence, toAnswerEngines } from "@/components/landing/engines";
 
 const source = (file: string) =>
   readFileSync(path.resolve(__dirname, "../../components/landing", file), "utf8");
+
+const planText = (engines: Parameters<typeof planGroups>[0]) =>
+  planGroups(engines).flatMap((group) => group.features).join(" ");
 
 describe("answer engines named on the public pages", () => {
   it("keeps only known engines, in a stable order", () => {
@@ -19,17 +21,30 @@ describe("answer engines named on the public pages", () => {
 
   it("joins the engines into one sentence, or nothing", () => {
     expect(engineSentence(["gemini", "perplexity"])).toBe("Gemini with Google Search and Perplexity");
-    expect(engineSentence(["perplexity"])).toBe("Perplexity");
-    expect(engineSentence([])).toBe("");
+    expect(engineNames(["chatgpt", "claude", "gemini"])).toBe("ChatGPT, Claude and Gemini");
+    expect(engineNames([])).toBe("");
   });
 
-  it("shows a hero chip only for an engine the server asks", () => {
-    const html = renderToStaticMarkup(<Hero engines={["gemini"]} />);
-    expect(html).toContain("Gemini · sampled");
-    expect(html).not.toContain("Perplexity");
-    expect(html).not.toContain("when enabled");
+  it("names in the hero only the engines the server asks", () => {
+    expect(heroSubtitle(["gemini"])).toContain("checks whether Gemini cite you");
+    expect(heroSubtitle(["gemini"])).not.toContain("Perplexity");
+    expect(heroSubtitle([])).not.toMatch(/checks whether/);
   });
 
+  it("says plainly when no engine is switched on, instead of naming one", () => {
+    const html = renderToStaticMarkup(<Pillars engines={[]} />);
+    expect(html).not.toContain("Gemini");
+    expect(html).toContain("not measured");
+  });
+
+  it("says rates are per engine and sampled", () => {
+    const html = renderToStaticMarkup(<Pillars engines={["gemini", "perplexity"]} />);
+    expect(html).toContain("One rate per engine, never averaged.");
+    expect(html).toContain("A sample of the prompts you chose");
+  });
+});
+
+describe("the hero", () => {
   it("does not suggest you can only cancel during the trial", () => {
     const html = renderToStaticMarkup(<Hero engines={[]} />);
     expect(html).toContain("3 days free, card required. Then $79/month,");
@@ -37,43 +52,42 @@ describe("answer engines named on the public pages", () => {
     expect(html).not.toContain("during the trial");
   });
 
-  it("says plainly when no engine is switched on, instead of naming one", () => {
-    const daily = renderToStaticMarkup(<DailyUse engines={[]} />);
-    const ai = renderToStaticMarkup(<AISearch engines={[]} />);
-    expect(daily).not.toContain("Gemini");
-    expect(daily).toContain("not measured");
-    expect(ai).toContain("No answer engine switched on yet.");
+  it("leads with being found, not with a monitoring dashboard", () => {
+    const html = renderToStaticMarkup(<Hero engines={["gemini"]} />);
+    expect(html).toContain("Get found on Google, in AI answers, and in the threads where people ask");
+    expect(html).not.toContain("See if AI recommends your product");
+    expect(html).not.toContain("when enabled");
+  });
+});
+
+describe("posting", () => {
+  it("says the person posts replies, and GTF posts on X only on a press", () => {
+    const html = renderToStaticMarkup(<Pillars engines={["gemini"]} />);
+    expect(html).toContain("You post it yourself");
+    expect(html).toContain("one press posts it from your account, where X allows it");
+    const faq = source("faq.tsx");
+    expect(faq).toContain("GTF never posts on its own.");
   });
 });
 
 describe("the plan card sells what ships", () => {
-  it("lists reply drafting", () => {
-    expect(planFeatures(["gemini"])).toContain(
-      "Reply drafts for posts on X, Reddit and LinkedIn, in your voice. You post them yourself, or with one press on X when the post mentions you."
-    );
+  it("groups the plan by the three ways people find you", () => {
+    expect(planGroups(["gemini"]).map((group) => group.title)).toEqual(["Replies", "SEO", "AI answers"]);
   });
 
-  it("says GTF posts on X only on the person's press, never on its own (2026-11-24)", () => {
-    const daily = renderToStaticMarkup(<DailyUse engines={["gemini"]} />);
-    expect(daily).toContain("GTF posts on X only when you press Post, from the X account you connected");
-    expect(daily).toContain("nothing is posted on its own");
-    const ai = renderToStaticMarkup(<AISearch engines={["gemini"]} />);
-    expect(ai).toContain("The product never posts on its own.");
-    expect(ai).not.toContain("never posts for you");
-  });
-
-  it("names only the engines that are on, and drops the line when none is", () => {
-    expect(planFeatures(["gemini"]).join(" ")).not.toContain("Perplexity");
-    expect(planFeatures([]).some((f) => f.startsWith("Prompt visibility"))).toBe(false);
+  it("names only the engines that are on, and promises no rate when none is", () => {
+    expect(planText(["gemini"])).toContain("Your prompts asked of Gemini");
+    expect(planText(["gemini"])).not.toContain("Perplexity");
+    expect(planText([])).not.toContain("Your prompts asked of");
   });
 
   it("does not claim external links, fetched pages or a fixed word count", () => {
-    const text = planFeatures(["gemini", "perplexity"]).join(" ");
+    const text = planText(["gemini", "perplexity"]);
     expect(text).not.toContain("external");
-    expect(text).toContain("900 to 1,500 word brief");
+    expect(text).toContain("900 to 1,500 words");
     expect(text).toContain("Autopilot: keeps the calendar filled");
     // On by default since 2026-11-24: nothing to turn on.
-    expect(text).not.toMatch(/when you (turn it on|enable them)/);
+    expect(text).not.toMatch(/when you (turn it on|enable them)|if enabled/);
   });
 
   it("renders the trial terms without limiting cancellation to the trial", () => {
@@ -86,17 +100,16 @@ describe("the plan card sells what ships", () => {
 
 describe("FAQ", () => {
   // The accordion does not render closed answers, so the copy is checked at
-  // the source: these sentences described an editor that does not exist.
+  // the source.
   it("does not promise an article editor", () => {
     const faq = source("faq.tsx");
     expect(faq).not.toContain("read, edit or drop any article");
     expect(faq).toContain("can&rsquo;t be edited in the app yet");
-    expect(faq).not.toContain("collected at signup");
   });
 
-  it("does not say keywords come from competitors or ranking pages are fetched", () => {
-    const features = source("features.tsx");
-    expect(features).not.toContain("your site and your competitors");
-    expect(features).not.toContain("fetched and analysed");
+  it("says a failed article is repaired or skipped, not held for the owner (2026-11-30)", () => {
+    const faq = source("faq.tsx");
+    expect(faq).not.toContain("held back");
+    expect(faq).toContain("repaired or skipped, never published broken");
   });
 });

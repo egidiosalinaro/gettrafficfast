@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CONTACT_EMAIL, SITE_HOST } from "@/lib/site";
+import { CONTACT_EMAIL, SITE_HOST, SOURCE_CODE_URL } from "@/lib/site";
 import { LEGAL_OPERATOR, vatNumberLine } from "@/lib/legal";
 import { analyticsWebsiteId } from "@/lib/cookie-consent";
 import { CookieSettingsButton } from "@/components/cookie-consent";
@@ -14,9 +14,8 @@ export function LandingFooter() {
               GetTrafficFast
             </Link>
             <p className="text-sm text-muted-foreground">
-              See whether answer engines cite your product on the prompts you
-              chose, then publish the article that should be the source, or
-              post the reply drafted in your voice.
+              Get found on Google, in AI answers, and in the threads where
+              people ask. Open source, run for you.
             </p>
           </div>
           <div>
@@ -41,6 +40,11 @@ export function LandingFooter() {
                 <Link href="/docs" className="text-muted-foreground hover:text-foreground">
                   Docs
                 </Link>
+              </li>
+              <li>
+                <a href={SOURCE_CODE_URL} className="text-muted-foreground hover:text-foreground">
+                  Source code
+                </a>
               </li>
             </ul>
           </div>

@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/home-hero.png" alt="The GetTrafficFast home page: See if AI recommends your product" width="860">
+  <img src="docs/images/home-hero.png" alt="The GetTrafficFast home page: Get found on Google, in AI answers, and in the threads where people ask" width="860">
 </p>
 
 ## What it is

@@ -36,9 +36,9 @@ export default async function PricingPage() {
           <div className="text-center mb-12">
             <h1 className="text-4xl font-bold mb-4">One plan, one price</h1>
             <p className="text-xl text-foreground/70 max-w-3xl mx-auto">
-              An article a day for your site and reply drafts for the
-              conversations around it, then measured on Google and on answer
-              engines.
+              Replies in the threads where buyers ask, an article a day for
+              your site, and AI answer checks, measured on Google and on
+              answer engines.
             </p>
           </div>
 

@@ -51,6 +51,11 @@ export function engineSentence(engines: readonly AnswerEngine[]): string {
   return listOf(engines.map((engine) => LONG[engine]));
 }
 
+/** "ChatGPT, Gemini and Perplexity": the short names, or "" when none is on. */
+export function engineNames(engines: readonly AnswerEngine[]): string {
+  return listOf(engines.map(engineName));
+}
+
 /** "Claude, Perplexity, Copilot and Google AI Overviews": every engine this deployment does not ask. */
 export function notAskedEngines(engines: readonly AnswerEngine[]): string {
   const on = new Set(engines);

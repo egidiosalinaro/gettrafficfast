@@ -20,13 +20,13 @@ const ANALYTICS_WEBSITE_ID = analyticsWebsiteId();
  * A browser that reads neither the manifest nor appleWebApp offers the page
  * title as the home-screen name, so the title carries no em dash.
  */
-const TITLE = `${SITE_NAME}: See if AI recommends your product`;
+const TITLE = `${SITE_NAME}: Get found on Google, in AI answers and in threads`;
 
 /** Search results cut near 160 characters, social cards near 125. */
 const SEARCH_DESCRIPTION =
-  "Track the prompts you choose in AI answers, one rate per engine. See who gets cited, then publish the page or reply that should be the source.";
+  "An article a day for your site, replies in your voice for the threads where buyers ask, and checks on whether AI answers cite you. Measured, never invented.";
 const SOCIAL_DESCRIPTION =
-  "See if AI cites your product on the prompts you chose, then publish what should be the source.";
+  "Get found on Google, in AI answers, and in the threads where people ask.";
 
 export const viewport: Viewport = {
   width: "device-width",

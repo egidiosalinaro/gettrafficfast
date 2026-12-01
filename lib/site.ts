@@ -29,6 +29,15 @@ export const SITE_SUMMARY =
   "GetTrafficFast (GTF) helps people find your business: on Google, in AI answers, and in the threads where your buyers ask questions. You connect one site. GTF finds the conversations worth answering, drafts replies in your voice, writes the articles for your blog, and measures what happened. You post the replies yourself, or with one press on X from the account you connected; GTF never posts on its own.";
 
 /**
+ * Where this deployment's source code is published (AGPL-3.0), linked from
+ * the public pages. A self-hosted deployment that changed the code points it
+ * at its own repository (NEXT_PUBLIC_SOURCE_CODE_URL).
+ */
+export const DEFAULT_SOURCE_CODE_URL = "https://github.com/egidiosalinaro/gettrafficfast";
+
+export const SOURCE_CODE_URL = process.env.NEXT_PUBLIC_SOURCE_CODE_URL || DEFAULT_SOURCE_CODE_URL;
+
+/**
  * The light theme's page colour, `--background: 0 0% 98%` in
  * app/globals.css, as hex. The browser chrome uses it on a light device
  * (lib/theme.ts), and the home-screen app's splash always does: a manifest

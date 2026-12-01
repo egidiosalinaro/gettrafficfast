@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { listPosts } from "@/lib/blog/posts";
+import { SOURCE_CODE_URL } from "@/lib/site";
 
 /**
  * Examples, with a rule: every article shown here is a real published article
@@ -24,11 +25,15 @@ export async function Examples() {
   return (
     <section id="examples" className="w-full max-w-[1200px] mx-auto px-5 py-20">
       <div className="text-center mb-16">
-        <h2 className="text-4xl font-bold mb-4">Articles it wrote for itself</h2>
+        <h2 className="text-4xl font-bold mb-4">It writes for itself first</h2>
         <p className="text-xl text-foreground/70 max-w-3xl mx-auto">
-          GetTrafficFast is its own customer: this site&rsquo;s blog is written
-          by the same agent, on the same schedule, with no editing pass a
-          customer would not get.
+          This site&rsquo;s blog is written by the same pipeline, on the same
+          schedule, with no editing pass a customer would not get. And the
+          code is public:{" "}
+          <a href={SOURCE_CODE_URL} className="underline underline-offset-4 hover:opacity-70">
+            read it, self-host it
+          </a>
+          , or let us run it for you.
         </p>
       </div>
 
