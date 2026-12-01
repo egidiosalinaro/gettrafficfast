@@ -26,7 +26,8 @@ import { TOOL_CALLS_TABLE, dailyCapOf, recordToolCall } from "@/lib/tools/usage"
  *   route and the tool enqueue the same job, so each start is counted once
  *   whoever asked; a call that found one already running started nothing
  *   and counts nothing;
- * - an action that only answers (`analyze_website`, each `suggest_*`)
+ * - an action that only answers (`analyze_website`, each `suggest_*`,
+ *   `update_about_you_fact`)
  *   counts the account's successful calls of that tool in `tool_calls`: the
  *   runner records an API call, and the screen's route records its own
  *   (`recordScreenAction`, with no key), so neither surface escapes it.
@@ -58,6 +59,7 @@ const ACTION_NOUNS: Readonly<Record<string, { plural: string; label: string }>> 
   analyze_website: { plural: "site analyses", label: "Site analyses" },
   suggest_keywords: { plural: "keyword suggestions", label: "Keyword suggestions" },
   suggest_prompts: { plural: "prompt suggestions", label: "Prompt suggestions" },
+  update_about_you_fact: { plural: "About you updates", label: "About you facts updated" },
 };
 
 /** The capped actions, in the order Settings → Plan lists them. */
@@ -68,6 +70,7 @@ export const ACCOUNT_CAPPED_ACTIONS = [
   "analyze_website",
   "suggest_keywords",
   "suggest_prompts",
+  "update_about_you_fact",
 ] as const;
 
 export type ActionSource = { kind: "jobs"; jobType: string } | { kind: "tool_calls" };

@@ -147,12 +147,14 @@ Where it shows:
   old it is asked about again: 'Dated October 2026, confirmed Nov 14, 2026
   (31 days ago): still true?'.
 - **Today, "Also today"** (since 2026-11-14): one card per stale sentence,
-  "Still true?", with **Still true** and **Update it** (this page). See
-  "Still true" below. A card for a fact confirmed before reads ", confirmed
+  "Still true?", with **Still true**, a "Not any more? Say what changed"
+  field with **Update** (since 2026-12-01, "What changed" below), and a
+  small **Or edit it in Settings** link (this page). See "Still true"
+  below. A card for a fact confirmed before reads ", confirmed
   32 days ago" instead of ", dated last month". A sentence longer than the
   card's one-line quote (`quoteShort`) opens to the whole of it on a click
   (or Enter / Space) and closes again; both texts share one grid cell, so
-  the buttons never move. **Update it** links to
+  the buttons never move. **Or edit it in Settings** links to
   `/settings/voice?fact=<factAnchor>` (`factEditHref`): once the settings
   have loaded, the About you box is scrolled into view, focused, ringed,
   and that sentence is selected in it (`focusFact`, `factRange`). An anchor
@@ -229,8 +231,62 @@ Not done: the dot on the Voice line of a reply's ⋯ menu when a fact is
 stale. It needs the inbox payload, the page, the item and the menu to
 carry a new flag, which is more than the line is worth for now.
 
-No model call anywhere in this: the staleness is arithmetic on the text
-and the confirmation days.
+No model call in the staleness itself: it is arithmetic on the text and
+the confirmation days. The one model call near it is "What changed", below,
+and only when the person sends it.
+
+**"What changed" (Today, 2026-12-01): a stale fact updated in the
+person's words, on the card.** "Still true" covers a fact that is still
+true; when it is not, the card used to send the person to Settings to
+rewrite the sentence by hand. Now the card has one field and one button:
+the person types what is true now, as casually as they like ("now I'm in
+Lisbon since November"), and About you is rewritten so the new information
+replaces the stale sentence, or merges with it, coherently with the rest.
+
+- **The call**: `updateAboutYouFact` (`lib/voice/update-fact.ts`). About you
+  is read strictly through the person's client and the sentence must still
+  be in it (else 409, no call). ONE model call, the `fact-update` agent
+  (`lib/agents/fact-update.ts`, through the LLM provider registry, $0.02
+  budget, low temperature and little thinking, recorded in `agent_runs`),
+  is handed About you, the stale sentence, the person's words, today's date
+  and the writer's notes, and returns the whole text. The prompt: the
+  update replaces or merges with the sentence, in About you's own voice,
+  person, casing and language; invent nothing beyond the update; date the
+  new sentence (the update's own date with its year, else "As of <today>:")
+  so it can be asked about again; change or remove another sentence only
+  when the update duplicates or contradicts it; every other sentence word
+  for word.
+- **Judged by code, not by the model** (`checkFactRewrite`): the stale
+  sentence is no longer there word for word (by `factKey`), at most
+  `FACT_UPDATE_MAX_TOUCHED` (3) sentences of the old text were changed or
+  removed, and the result fits `ABOUT_YOU_MAX`. Anything else is refused
+  with a sentence and nothing is saved.
+- **Saved the way a Settings edit is**: About you is read again and the
+  rewrite is written only if nobody changed it during the call (else 409,
+  "About you changed while it was being rewritten"); the write is
+  `writeVoice`, so `confirmWritten` confirms each new dated sentence today
+  and the stale sentence's confirmation goes with it. The card then shows
+  "Updated in About you" with the new sentence(s) as written, **Done**
+  (the card leaves) and **See it in Settings**. A rewrite that only removed
+  the sentence says "The old sentence was removed." A new sentence with no
+  date is never asked about (`confirmedOn` null), as with any edit.
+- **Failure**: an empty field asks for words and calls nothing; a provider
+  that did not answer is a 503, any other failure a 500, a billing refusal
+  the usual "credits ran out" 503, each a sentence on the card. What was
+  typed stays in the field, and **Or edit it in Settings** is right under
+  it. About you is never half-written.
+- **Cost and limits**: a paid action. The route
+  (`POST /api/business/voice-settings/about-you/update`, `{ sentence,
+  update }`, up to 500 characters) starts with `requirePaidAccess` and the
+  account's spend ceiling and daily cap (`requireAccountCapacity`,
+  `update_about_you_fact`: 20 a day across the screen and every key,
+  counted in `tool_calls`, the screen's own calls recorded by
+  `recordScreenAction`). It answers `{ aboutYou, written, removed,
+  confirmedOn }`.
+- **API and MCP**: `update_about_you_fact` (`paid`, the `spend` scope), the
+  same function; `get_today`'s `fact_stale` items list it between
+  `confirm_about_you_fact` and `update_voice_settings`, and `daily_routine`
+  asks for the person's words and calls it.
 
 ## "It's true": a flagged sentence confirmed into About you (12 November 2026)
 

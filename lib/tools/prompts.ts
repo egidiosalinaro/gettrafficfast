@@ -167,6 +167,7 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
     "set_reply_link",
     "paste_reply_links",
     "confirm_about_you_fact",
+    "update_about_you_fact",
     "update_voice_settings",
   ],
   render({ timeZone, site }, caller) {
@@ -192,7 +193,7 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
       "",
       "3. Also today: for each item of get_today's alsoToday, say what it is in one line and offer the tools in its tools list, the free one first:",
       "   - reply_link: ask me for the link of my reply and save it with set_reply_link; several links at once go to paste_reply_links.",
-      "   - fact_stale: read me the sentence. If I say it is still true, call confirm_about_you_fact with the sentence exactly as quoted. If not, ask me for the new wording and save it with update_voice_settings. Never confirm a fact I did not confirm.",
+      "   - fact_stale: read me the sentence. If I say it is still true, call confirm_about_you_fact with the sentence exactly as quoted. If not, ask me what changed, in my words, and call update_about_you_fact with the sentence and those words (one rewrite of About you, capped daily); read me the new sentence it wrote. If it is refused, or I would rather write it myself, save my wording with update_voice_settings. Never confirm a fact I did not confirm.",
       "",
       "4. End with one line: posted today against the goal, and what is left.",
     ].join("\n");

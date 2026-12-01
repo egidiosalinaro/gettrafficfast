@@ -12,10 +12,12 @@ import { postedPhrase } from "@/components/placements/reply-logic";
  * "Also today" (2026-11-14): what needs a gesture today besides the
  * replies, one card each, with the action it already had (lib/today/
  * also-today.ts). An article opens where its actions live; a stale fact is
- * "Still true" here or "Update it" in Settings → Voice; a reply whose link
+ * "Still true" here, or updated here in the person's words ("What changed?",
+ * one model call, lib/voice/update-fact.ts) with Settings → Voice beside it
+ * as the fallback; a reply whose link
  * GTF stopped looking for has Paste link; a push opens its article. No
  * held or failed article is shown (2026-12-01): its production job resolves
- * it. No card starts anything paid.
+ * it. Only "What changed?" calls a model, when the person sends it.
  * With nothing to show, nothing is rendered: no heading, no empty box.
  */
 
@@ -35,6 +37,11 @@ export function pushSummary(item: Extract<AlsoTodayItem, { kind: "article_push" 
   return `Add ${parts.join(" and ")}, for “${item.mainQuery}”.`;
 }
 
+export type FactUpdateOutcome = { ok: true; written: string[] } | { ok: false; error: string };
+
+/** The longest "What changed?" the card sends (FACT_UPDATE_MAX, lib/agents/fact-update.ts). */
+const UPDATE_MAX = 500;
+
 export interface AlsoTodayProps {
   items: AlsoTodayItem[];
   now: number;
@@ -42,11 +49,15 @@ export interface AlsoTodayProps {
   busyIds: ReadonlySet<string>;
   /** "Still true": null once recorded, else the sentence to show. */
   onConfirmFact: (sentence: string) => Promise<string | null>;
+  /** "What changed?": the sentences written into About you, or the sentence that says why nothing was saved. */
+  onUpdateFact: (sentence: string, update: string) => Promise<FactUpdateOutcome>;
+  /** "Done" after an update: the card leaves. */
+  onDismissFact: (sentence: string) => void;
   /** Saves a posted reply's link: null once saved, else the server's sentence. */
   onSaveLink: (targetId: string, url: string) => Promise<string | null>;
 }
 
-export function AlsoToday({ items, now, busyIds, onConfirmFact, onSaveLink }: AlsoTodayProps) {
+export function AlsoToday({ items, now, busyIds, onConfirmFact, onUpdateFact, onDismissFact, onSaveLink }: AlsoTodayProps) {
   if (items.length === 0) return null;
   return (
     <section aria-labelledby="also-today" className="space-y-3">
@@ -63,6 +74,8 @@ export function AlsoToday({ items, now, busyIds, onConfirmFact, onSaveLink }: Al
             now={now}
             busyIds={busyIds}
             onConfirmFact={onConfirmFact}
+            onUpdateFact={onUpdateFact}
+            onDismissFact={onDismissFact}
             onSaveLink={onSaveLink}
           />
         ))}
@@ -123,42 +136,157 @@ export function FactQuote({
   );
 }
 
+/**
+ * One "Update" of a Still true card: an empty field asks for words and
+ * calls nothing; a refusal or a lost connection comes back as the sentence
+ * to show. The field is never cleared here, so what was typed survives a
+ * failure.
+ */
+export async function sendFactUpdate(
+  sentence: string,
+  update: string,
+  onUpdateFact: AlsoTodayProps["onUpdateFact"]
+): Promise<{ written: string[] } | { problem: string }> {
+  const text = update.trim();
+  if (!text) return { problem: "Say what changed first, in your own words." };
+  try {
+    const outcome = await onUpdateFact(sentence, text);
+    return outcome.ok ? { written: outcome.written } : { problem: outcome.error };
+  } catch {
+    return { problem: "It was not saved. Try again, or edit it in Settings → Voice." };
+  }
+}
+
+/** A Still true card once updated: the sentence as About you now has it, until Done. */
+export function FactUpdated({
+  item,
+  written,
+  onDone,
+}: {
+  item: Extract<AlsoTodayItem, { kind: "fact_stale" }>;
+  written: string[];
+  onDone: () => void;
+}) {
+  return (
+    <article data-also={item.kind} data-fact-state="updated" className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
+      <span className="text-xs font-semibold text-muted-foreground">Updated in About you</span>
+      <p role="status" className="text-[15px] leading-snug">
+        {written.length > 0 ? <>&ldquo;{written.join(" ")}&rdquo;</> : "The old sentence was removed."}
+      </p>
+      <div className="mt-0.5 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={onDone} className={CARD_PRIMARY}>
+          Done
+        </button>
+        <Link href={item.href} className={CARD_SECONDARY}>
+          See it in Settings
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+/**
+ * A stale fact of About you: "Still true", or "What changed?" in the
+ * person's words, rewritten into About you by one model call and saved the
+ * way a Settings edit is. The card then shows the sentence as written, until
+ * Done. When the update fails, what was typed stays in the field and the
+ * reason is shown beside the link to Settings → Voice.
+ */
+export function FactCard({
+  item,
+  onConfirmFact,
+  onUpdateFact,
+  onDismissFact,
+}: {
+  item: Extract<AlsoTodayItem, { kind: "fact_stale" }>;
+} & Pick<AlsoTodayProps, "onConfirmFact" | "onUpdateFact" | "onDismissFact">) {
+  const [busy, setBusy] = useState<"confirm" | "update" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [update, setUpdate] = useState("");
+  const [written, setWritten] = useState<string[] | null>(null);
+  const fieldId = `what-changed-${item.id}`;
+
+  const confirm = async () => {
+    setBusy("confirm");
+    setProblem(null);
+    try {
+      setProblem(await onConfirmFact(item.sentence));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const send = async () => {
+    setBusy("update");
+    setProblem(null);
+    try {
+      const step = await sendFactUpdate(item.sentence, update, onUpdateFact);
+      if ("written" in step) setWritten(step.written);
+      else setProblem(step.problem);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (written) return <FactUpdated item={item} written={written} onDone={() => onDismissFact(item.sentence)} />;
+
+  return (
+    <article data-also={item.kind} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
+      <span className="text-xs font-semibold text-muted-foreground">Still true?</span>
+      <FactQuote item={item} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />
+      <div className="mt-0.5 flex gap-2">
+        <button type="button" onClick={() => void confirm()} disabled={busy !== null} aria-busy={busy === "confirm" || undefined} className={CARD_PRIMARY}>
+          <BusyLabel busy={busy === "confirm"}>Still true</BusyLabel>
+        </button>
+      </div>
+      <form
+        className="mt-1 flex flex-col gap-1.5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <label htmlFor={fieldId} className="text-[13px] font-medium text-muted-foreground">
+          Not any more? Say what changed
+        </label>
+        <div className="flex gap-2">
+          <input
+            id={fieldId}
+            type="text"
+            value={update}
+            maxLength={UPDATE_MAX}
+            onChange={(event) => setUpdate(event.target.value)}
+            placeholder="e.g. I moved to Lisbon in November"
+            readOnly={busy === "update"}
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-[15px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <button type="submit" disabled={busy !== null} aria-busy={busy === "update" || undefined} className={`relative ${CARD_SECONDARY} disabled:opacity-50`}>
+            <BusyLabel busy={busy === "update"}>Update</BusyLabel>
+          </button>
+        </div>
+      </form>
+      {problem && <Problem>{problem}</Problem>}
+      <Link href={item.href} className="self-start text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground">
+        Or edit it in Settings
+      </Link>
+    </article>
+  );
+}
+
 function AlsoTodayCard({
   item,
   now,
   busyIds,
   onConfirmFact,
+  onUpdateFact,
+  onDismissFact,
   onSaveLink,
 }: Omit<AlsoTodayProps, "items"> & { item: AlsoTodayItem }) {
-  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(false);
 
   if (item.kind === "fact_stale") {
-    const confirm = async () => {
-      setBusy(true);
-      setProblem(null);
-      try {
-        setProblem(await onConfirmFact(item.sentence));
-      } finally {
-        setBusy(false);
-      }
-    };
-    return (
-      <article data-also={item.kind} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
-        <span className="text-xs font-semibold text-muted-foreground">Still true?</span>
-        <FactQuote item={item} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />
-        <div className="mt-0.5 flex gap-2">
-          <button type="button" onClick={() => void confirm()} disabled={busy} aria-busy={busy || undefined} className={CARD_PRIMARY}>
-            <BusyLabel busy={busy}>Still true</BusyLabel>
-          </button>
-          <Link href={item.href} className={CARD_SECONDARY}>
-            Update it
-          </Link>
-        </div>
-        {problem && <Problem>{problem}</Problem>}
-      </article>
-    );
+    return <FactCard item={item} onConfirmFact={onConfirmFact} onUpdateFact={onUpdateFact} onDismissFact={onDismissFact} />;
   }
 
   if (item.kind === "reply_link") {

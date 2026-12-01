@@ -48,7 +48,7 @@ import { AddPostForm, type AddReport } from "@/components/placements/add-post-fo
 import { RepliesLoading } from "@/components/placements/replies-loading";
 import { LinkBox, PasteLinkButton, PostedItem, type LinkBoxResult } from "@/components/placements/posted-item";
 import { GroupHeading, OpenInPlace, QueueRow, dayCountFallback } from "@/components/placements/queue";
-import { AlsoToday } from "@/components/today/also-today";
+import { AlsoToday, type FactUpdateOutcome } from "@/components/today/also-today";
 import { ProgressCard } from "@/components/today/progress-card";
 import { ViewTabs } from "@/components/today/view-tabs";
 import { TodaySheet } from "@/components/placements/today-sheet";
@@ -845,6 +845,32 @@ export default function TodayPage() {
     }
   };
 
+  /**
+   * "What changed?" on a Still true card: About you rewritten with the
+   * person's words (`update_about_you_fact`, one model call). The card shows
+   * what was written until Done; a refusal comes back as its sentence and the
+   * card keeps what was typed.
+   */
+  const updateFact = async (sentence: string, update: string): Promise<FactUpdateOutcome> => {
+    try {
+      const response = await fetch("/api/business/voice-settings/about-you/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sentence, update }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string; written?: unknown };
+      if (!response.ok || !Array.isArray(payload.written)) {
+        return { ok: false, error: payload.error ?? "It was not saved. Try again, or edit it in Settings → Voice." };
+      }
+      return { ok: true, written: payload.written.filter((line): line is string => typeof line === "string") };
+    } catch {
+      return { ok: false, error: "Could not reach the server. Check your connection and try again." };
+    }
+  };
+
+  const dismissFact = (sentence: string) =>
+    setAlsoToday((current) => current?.filter((item) => !(item.kind === "fact_stale" && item.sentence === sentence)) ?? current);
+
   const undoConfirmFact = async (sentence: string, previousConfirmedOn: string | null) => {
     try {
       const response = await fetch("/api/business/voice-settings/about-you", {
@@ -1202,7 +1228,7 @@ export default function TodayPage() {
             : "Nothing in the archive.";
 
   const also = tab === "todo" && !data.view.aiCited && alsoToday ? (
-    <AlsoToday items={alsoToday} now={now} busyIds={busyIds} onConfirmFact={confirmFact} onSaveLink={saveLink} />
+    <AlsoToday items={alsoToday} now={now} busyIds={busyIds} onConfirmFact={confirmFact} onUpdateFact={updateFact} onDismissFact={dismissFact} onSaveLink={saveLink} />
   ) : null;
 
   const listBox = (children: ReactNode) => (

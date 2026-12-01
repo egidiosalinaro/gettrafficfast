@@ -32,6 +32,7 @@ export const UNMEASURED_RUN_ESTIMATES: Readonly<Record<string, RunEstimate>> = {
   outline: { fast: 0.02, quality: 0.06 },
   "placement-draft": { fast: 0.02, quality: 0.06 },
   "draft-correct": { fast: 0.02, quality: 0.05 },
+  "fact-update": { fast: 0.01, quality: 0.02 },
   "propose-prompts": { fast: 0.02, quality: 0.05 },
   "aeo-audit": { fast: 0.02, quality: 0.04 },
   "placement-qualify": { fast: 0.01, quality: 0.03 },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aeoAgent } from "@/lib/agents/aeo";
 import { draftCorrectAgent } from "@/lib/agents/draft-correct";
+import { factUpdateAgent } from "@/lib/agents/fact-update";
 import { imageBriefAgent } from "@/lib/agents/image-brief";
 import { internalLinksAgent } from "@/lib/agents/internal-links";
 import { knowledgeExtractAgent } from "@/lib/agents/knowledge-extract";
@@ -25,6 +26,7 @@ import { UNMEASURED_RUN_ESTIMATES } from "@/lib/limits/estimates";
 const AGENTS = [
   aeoAgent,
   draftCorrectAgent,
+  factUpdateAgent,
   imageBriefAgent,
   internalLinksAgent,
   knowledgeExtractAgent,

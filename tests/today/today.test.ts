@@ -144,7 +144,7 @@ describe("loadTodayScreen", () => {
     const [link, fact] = screen.alsoToday;
     expect(link).toMatchObject({ targetId: uuid("e", 90), outcome: "ambiguous", tools: ["set_reply_link"] });
     expect(link.kind === "reply_link" && link.line).toMatch(/more than one reply of yours/);
-    expect(fact).toMatchObject({ sentence: STALE, dateLabel: "October 2026", tools: ["confirm_about_you_fact", "update_voice_settings"] });
+    expect(fact).toMatchObject({ sentence: STALE, dateLabel: "October 2026", tools: ["confirm_about_you_fact", "update_about_you_fact", "update_voice_settings"] });
     // A read: nothing was written.
     expect(db.calls.filter((call) => !call.startsWith("select:"))).toEqual([]);
   });

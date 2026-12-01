@@ -17,7 +17,7 @@ const redirect = vi.hoisted(() => vi.fn((to: string) => {
 vi.mock("next/navigation", () => ({ redirect }));
 
 import { ProgressCard } from "@/components/today/progress-card";
-import { AlsoToday, FactQuote } from "@/components/today/also-today";
+import { AlsoToday, FactQuote, FactUpdated, sendFactUpdate } from "@/components/today/also-today";
 import { todayLinks, todayLinksLine, todayProgress, todayProgressLine, type TodayReply } from "@/lib/placements/today";
 import { alsoTodayItems, factItems, replyLinkItems, type AlsoTodayItem } from "@/lib/today/also-today";
 import { factKey, staleFacts } from "@/lib/voice/staleness";
@@ -31,6 +31,7 @@ const source = (relativePath: string) => readFileSync(path.join(root, relativePa
 const NOW = Date.parse("2026-11-14T15:00:00Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const noop = async () => null;
+const noUpdate = async () => ({ ok: false as const, error: "" });
 
 function reply(over: Partial<TodayReply> = {}): TodayReply {
   return {
@@ -136,8 +137,8 @@ describe("Also today", () => {
     expect(items.every((i) => i.tools.length > 0 && i.href.startsWith("/"))).toBe(true);
   });
 
-  it("renders one card per item, with one primary action each, and no paid action", () => {
-    const html = renderToStaticMarkup(<AlsoToday items={items} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />);
+  it("renders one card per item, with one primary action each, and nothing paid that starts on its own", () => {
+    const html = renderToStaticMarkup(<AlsoToday items={items} now={NOW} busyIds={new Set()} onConfirmFact={noop} onUpdateFact={noUpdate} onDismissFact={noop} onSaveLink={noop} />);
     expect(html).toContain(">Also today</h2>");
     expect(html.match(/<article/g)).toHaveLength(2);
     expect(html).toContain("Paste link");
@@ -145,7 +146,9 @@ describe("Also today", () => {
     expect(html).toContain("Still true?");
     expect(html).toContain(">Still true</");
     expect(html).toContain('href="/settings/voice?fact=');
-    expect(html).toContain("Update it");
+    expect(html).toContain("Not any more? Say what changed");
+    expect(html).toContain(">Update</");
+    expect(html).toContain("Or edit it in Settings");
     // Nothing on a card writes, publishes or regenerates.
     expect(html).not.toMatch(/Regenerate|Publish|Generate|Draft it/);
     // 44px actions on a phone.
@@ -160,7 +163,7 @@ describe("Also today", () => {
     expect(staleFacts(sentence, new Date("2026-12-14T10:00:00Z"), { confirmations })).toEqual([]);
     const [again] = factItems(staleFacts(sentence, new Date("2026-12-16T10:00:00Z"), { confirmations }));
     expect(again).toMatchObject({ sentence, confirmedOn: "2026-11-14", dateLabel: "October 2026", age: "32 days ago" });
-    const html = renderToStaticMarkup(<AlsoToday items={[again]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />);
+    const html = renderToStaticMarkup(<AlsoToday items={[again]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onUpdateFact={noUpdate} onDismissFact={noop} onSaveLink={noop} />);
     expect(html.replace(/<!-- -->/g, "")).toContain(", confirmed 32 days ago");
     expect(html).not.toContain("still true on");
   });
@@ -190,14 +193,14 @@ describe("Also today", () => {
     expect(open).toMatch(/data-fact="sentence" class="\[grid-area:1\/1\] "/);
     expect(open).toContain("Show less");
 
-    // Inside the card: the fact opens on its own button, Still true and Update it unchanged after it.
-    const card = renderToStaticMarkup(<AlsoToday items={[fact]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />);
+    // Inside the card: the fact opens on its own button, Still true and What changed unchanged after it.
+    const card = renderToStaticMarkup(<AlsoToday items={[fact]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onUpdateFact={noUpdate} onDismissFact={noop} onSaveLink={noop} />);
     expect(card.indexOf('aria-expanded="false"')).toBeLessThan(card.indexOf(">Still true</"));
     expect(card).toContain('href="/settings/voice?fact=');
   });
 
   it("shows a short fact as it is, with nothing to open", () => {
-    const html = renderToStaticMarkup(<AlsoToday items={items.slice(-1)} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />);
+    const html = renderToStaticMarkup(<AlsoToday items={items.slice(-1)} now={NOW} busyIds={new Set()} onConfirmFact={noop} onUpdateFact={noUpdate} onDismissFact={noop} onSaveLink={noop} />);
     expect(html).not.toContain("aria-expanded");
     expect(html).toContain("“Co-founded Postwren: 12 paying stores in October 2026.”");
   });
@@ -208,8 +211,54 @@ describe("Also today", () => {
     expect(source("components/today/also-today.tsx")).not.toMatch(/is waiting for you|Ignore all|onDismissArticles/);
   });
 
+  it("updates a stale fact in the person's words: one field, one button, Settings as the fallback", async () => {
+    const sentence = "Co-founded Postwren: 12 paying stores in October 2026.";
+    const [fact] = factItems(staleFacts(sentence, new Date("2026-11-14T10:00:00Z")));
+    if (fact?.kind !== "fact_stale") throw new Error("expected a stale fact");
+    const card = renderToStaticMarkup(<AlsoToday items={[fact]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onUpdateFact={noUpdate} onDismissFact={noop} onSaveLink={noop} />);
+    expect(card.match(/<input/g)).toHaveLength(1);
+    expect(card).toContain('type="submit"');
+    expect(card).toMatch(/<label for="what-changed-fact:[^"]+"[^>]*>Not any more\? Say what changed<\/label>/);
+    expect(card).toContain('maxLength="500"');
+    expect(card.indexOf(">Still true</")).toBeLessThan(card.indexOf(">Update</"));
+    expect(card.indexOf(">Update</")).toBeLessThan(card.indexOf("Or edit it in Settings"));
+    expect(card).toContain(`href="${fact.href}"`);
+
+    // An empty field asks for words and calls nothing.
+    const calls: Array<[string, string]> = [];
+    const answering = (outcome: Awaited<ReturnType<typeof noUpdate>> | { ok: true; written: string[] }) => async (s: string, u: string) => {
+      calls.push([s, u]);
+      return outcome;
+    };
+    expect(await sendFactUpdate(sentence, "   ", answering({ ok: true, written: [] }))).toEqual({ problem: "Say what changed first, in your own words." });
+    expect(calls).toEqual([]);
+    // The person's words go as typed, trimmed; what was written comes back.
+    const written = ["Co-founded Postwren: 30 paying stores as of December 1, 2026."];
+    expect(await sendFactUpdate(sentence, "  30 stores now ", answering({ ok: true, written }))).toEqual({ written });
+    expect(calls).toEqual([[sentence, "30 stores now"]]);
+    // A refusal is its sentence; a lost request says where else to edit. The field is the card's: never cleared here.
+    expect(await sendFactUpdate(sentence, "30 now", answering({ ok: false, error: "The AI provider did not answer." }))).toEqual({ problem: "The AI provider did not answer." });
+    const throwing = async () => {
+      throw new Error("network");
+    };
+    expect(await sendFactUpdate(sentence, "30 now", throwing)).toEqual({ problem: "It was not saved. Try again, or edit it in Settings → Voice." });
+  });
+
+  it("shows the sentence as About you now has it once updated, with Done and the way to Settings", () => {
+    const [fact] = factItems(staleFacts("Co-founded Postwren: 12 paying stores in October 2026.", new Date("2026-11-14T10:00:00Z")));
+    if (fact?.kind !== "fact_stale") throw new Error("expected a stale fact");
+    const html = renderToStaticMarkup(<FactUpdated item={fact} written={["Co-founded Postwren: 30 paying stores as of December 1, 2026."]} onDone={() => {}} />);
+    expect(html).toContain("Updated in About you");
+    expect(html).toContain('role="status"');
+    expect(html).toContain("“Co-founded Postwren: 30 paying stores as of December 1, 2026.”");
+    expect(html).toContain(">Done</");
+    expect(html).toContain("See it in Settings");
+    expect(html).not.toContain("Still true?");
+    expect(renderToStaticMarkup(<FactUpdated item={fact} written={[]} onDone={() => {}} />)).toContain("The old sentence was removed.");
+  });
+
   it("renders nothing at all when there is nothing: no heading, no empty box", () => {
-    expect(renderToStaticMarkup(<AlsoToday items={[]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onSaveLink={noop} />)).toBe("");
+    expect(renderToStaticMarkup(<AlsoToday items={[]} now={NOW} busyIds={new Set()} onConfirmFact={noop} onUpdateFact={noUpdate} onDismissFact={noop} onSaveLink={noop} />)).toBe("");
   });
 });
 

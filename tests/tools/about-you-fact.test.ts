@@ -17,6 +17,7 @@ vi.mock("@/lib/subscription", () => ({ hasActiveSubscription: async () => true }
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => mocks.db }));
 
 import { runTool } from "@/lib/tools/runner";
+import { setLlmProvider } from "@/lib/providers/llm/registry";
 import { factKey } from "@/lib/voice/staleness";
 
 const ABOUT = "I run Acme's content and use it every day.";
@@ -202,6 +203,51 @@ describe("confirm_about_you_fact (Still true, 2026-11-14)", () => {
     expect(await call(db, "confirm_about_you_fact", { sentence: "Never written." })).toMatchObject({ ok: false, status: 409, error: { code: "invalid_state" } });
     expect(await call(db, "confirm_about_you_fact", { sentence: STALE }, ["read"])).toMatchObject({ ok: false, status: 403 });
     expect(customerData(db)).toBe(before);
+  });
+});
+
+describe("update_about_you_fact (What changed?, 2026-12-01)", () => {
+  const STALE = "Co-founded Postwren: 12 paying stores in October 2026.";
+  const NEW = "Co-founded Postwren: 30 paying stores as of December 1, 2026.";
+
+  function answer(aboutYou: string) {
+    setLlmProvider({
+      name: "stub",
+      async generateText() {
+        throw new Error("not used");
+      },
+      async generateStructured(_prompt, schema) {
+        return { value: schema.parse({ aboutYou }), usage: { model: "stub", inputTokens: 300, outputTokens: 60, costUsd: 0.001 }, raw: "" };
+      },
+    });
+  }
+  afterEach(() => setLlmProvider(null));
+
+  it("rewrites About you with the person's words, saves it, confirms the new sentence today, and touches no other site", async () => {
+    const db = seed(`${ABOUT} ${STALE}`);
+    db.tables.agent_runs = [];
+    db.tables.account_limits = [];
+    db.tables.tool_calls = [];
+    const siteB = JSON.stringify(voice(db, SITE_B));
+    answer(`${ABOUT} ${NEW}`);
+    const run = await call(db, "update_about_you_fact", { sentence: STALE, update: "30 stores now" });
+    expect(run).toMatchObject({ ok: true, output: { aboutYou: `${ABOUT} ${NEW}`, written: [NEW], removed: [STALE], confirmedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } });
+    expect(voice(db).aboutYou).toBe(`${ABOUT} ${NEW}`);
+    expect(Object.keys(voice(db).confirmedFacts ?? {})).toEqual([factKey(NEW)]);
+    expect(JSON.stringify(voice(db, SITE_B))).toBe(siteB);
+  });
+
+  it("is paid: refused without the spend scope; a rewrite that kept the old sentence is refused and nothing is written", async () => {
+    const db = seed(`${ABOUT} ${STALE}`);
+    db.tables.agent_runs = [];
+    db.tables.account_limits = [];
+    db.tables.tool_calls = [];
+    const before = JSON.stringify(voice(db));
+    answer(`${ABOUT} ${STALE}`);
+    expect(await call(db, "update_about_you_fact", { sentence: STALE, update: "30 now" }, ["read", "write"])).toMatchObject({ ok: false, status: 403 });
+    expect(await call(db, "update_about_you_fact", { sentence: STALE, update: "30 now" })).toMatchObject({ ok: false, status: 409, error: { code: "invalid_state" } });
+    expect(JSON.stringify(voice(db))).toBe(before);
+    expect(db.tables.agent_runs).toEqual([expect.objectContaining({ agent: "fact-update" })]);
   });
 });
 

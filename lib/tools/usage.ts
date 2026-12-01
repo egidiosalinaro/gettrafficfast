@@ -49,6 +49,8 @@ export const TOOL_LIMITS = {
     run_visibility_check: 4,
     // One model call each, and an article can be pushed once in 28 days.
     push_article: 10,
+    // One short model call each, from "What changed?" on Today's Still true card.
+    update_about_you_fact: 20,
   } as Readonly<Record<string, number>>,
   /** The same, for each tool whose name starts with the prefix (each tool has its own count). */
   dailyByPrefix: {

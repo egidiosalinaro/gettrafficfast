@@ -186,10 +186,10 @@ export type ConfirmFactResult =
     }
   | { ok: false; error: string };
 
-const NOT_THERE = "This fact is no longer in About you as it was. Edit it in Settings → Voice.";
+export const NOT_THERE = "This fact is no longer in About you as it was. Edit it in Settings → Voice.";
 
 /** The sentence of About you these words are, as written there; null when About you has none. */
-function sentenceOf(aboutYou: string, sentence: string): string | null {
+export function sentenceOf(aboutYou: string, sentence: string): string | null {
   const key = factKey(sentence);
   return key ? (factSentences(aboutYou).find((candidate) => factKey(candidate) === key) ?? null) : null;
 }
@@ -251,7 +251,7 @@ export type AboutYouChangeResult =
  * The stored voice settings, read strictly: an unreadable value is refused,
  * never replaced with the defaults (which would erase the owner's notes).
  */
-async function storedVoice(
+export async function storedVoice(
   supabase: SupabaseClient,
   userId: string,
   businessId: string
@@ -280,7 +280,7 @@ async function storedVoice(
  * as confirmed today (`withWrittenConfirmations`): removing a fact removes
  * its confirmation.
  */
-async function writeVoice(
+export async function writeVoice(
   supabase: SupabaseClient,
   userId: string,
   businessId: string,

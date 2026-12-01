@@ -232,9 +232,14 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
           </li>
           <li>
             <Strong>Also today.</Strong> Things that need you once: the link of a reply GTF could not find, a
-            sentence in About you that may be out of date (open it to read the whole sentence; Still true confirms
-            it, Update it opens that sentence in Settings, and editing it there clears the card), a change to apply to an article on page 3. They show
-            only when there is one. An article never waits for you here: when one fails a quality check, GTF fixes
+            sentence in About you that may be out of date (open it to read the whole sentence), a change to apply
+            to an article on page 3. They show only when there is one. For a sentence that is out of date, tap Still
+            true, or type what changed in your own words (&ldquo;I moved to Lisbon in November&rdquo;) and tap Update:
+            GTF rewrites About you so the new fact replaces the old one in the same voice, shows you the new sentence,
+            and adds nothing you did not say. If the rewrite does not go through, your words stay in the field and
+            &ldquo;Or edit it in Settings&rdquo; opens that sentence in <Place>Settings → Voice and facts</Place>, where
+            editing it also clears the card. Over MCP, update_about_you_fact does the same (one AI call, 20 a day). An
+            article never waits for you here: when one fails a quality check, GTF fixes
             it by itself.
           </li>
           <li>

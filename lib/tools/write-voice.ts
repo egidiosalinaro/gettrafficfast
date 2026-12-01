@@ -5,6 +5,8 @@ import { promoteToNotes } from "@/lib/placements/feedback";
 import { TARGET_STATUSES } from "@/lib/placements/workflow";
 import { ABOUT_YOU_FACT_MAX, addAboutYouFact, confirmAboutYouFact, removeAboutYouFact } from "@/lib/voice/about-you";
 import { ABOUT_YOU_MAX, ConfirmedOn, VoiceSettings } from "@/lib/voice/settings";
+import { FACT_UPDATE_MAX } from "@/lib/agents/fact-update";
+import { updateAboutYouFact } from "@/lib/voice/update-fact";
 import { ReplyDraft } from "./replies";
 import { defineTool, ToolError } from "./tool";
 import { changesOf, libRefusal, partialOf } from "./write-guards";
@@ -174,10 +176,44 @@ export const confirmAboutYouFactTool = defineTool({
   },
 });
 
+export const updateAboutYouFactTool = defineTool({
+  name: "update_about_you_fact",
+  title: "Update a fact in About you",
+  description:
+    "\"What changed?\" on Today's \"Still true?\" card: the person says in their own words what is true now about a sentence of About you (one of get_voice_settings' staleFacts, or get_today's fact_stale items), and About you is rewritten once by the model (one bounded call) so the update replaces that sentence, or merges with it, in the same voice, with no duplicate and no contradiction, and nothing invented beyond the update. Code then checks the rewrite (the old sentence gone, at most 3 sentences of About you changed, the 2,000-character limit) and saves it the way update_voice_settings does: a dated sentence it wrote counts as confirmed today, so the card goes. Send the person's words, never your own guess of what changed. Refused (409) with a sentence, About you unchanged, when the sentence is no longer there, the rewrite fails the check, or About you changed meanwhile; then edit About you with update_voice_settings. Capped daily per account.",
+  input: z.object({
+    sentence: z.string().trim().min(1).max(ABOUT_YOU_MAX).describe("The sentence as staleFacts quotes it."),
+    update: z.string().trim().min(1).max(FACT_UPDATE_MAX).describe("What changed, in the person's own words."),
+  }),
+  output: z.object({
+    aboutYou: z.string().max(ABOUT_YOU_MAX).describe("About you as it is now."),
+    written: z.array(z.string()).describe("The new sentences, as written in About you: show them to the person."),
+    removed: z.array(z.string()).describe("The sentences changed or removed, the stale one included."),
+    confirmedOn: ConfirmedOn.nullable().describe("The day the new sentences count as confirmed; null when none carries a date."),
+  }),
+  scope: "write",
+  paid: true,
+  async handler(ctx, input) {
+    const result = await updateAboutYouFact({
+      supabase: ctx.client,
+      admin: ctx.admin,
+      userId: ctx.userId,
+      businessId: ctx.businessId,
+      sentence: input.sentence,
+      update: input.update,
+      source: "tool.update_about_you_fact",
+      signal: AbortSignal.timeout(55_000),
+    });
+    if (!result.ok) throw libRefusal(result);
+    return { aboutYou: result.aboutYou, written: result.written, removed: result.removed, confirmedOn: result.confirmedOn };
+  },
+});
+
 export const WRITE_VOICE_TOOLS = [
   updateVoiceSettings,
   promoteFeedbackToNotes,
   addAboutYouFactTool,
   removeAboutYouFactTool,
   confirmAboutYouFactTool,
+  updateAboutYouFactTool,
 ] as const;

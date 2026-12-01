@@ -17,8 +17,9 @@ import { FACT_PARAM, factAnchor, quoteShort, type StaleFact } from "@/lib/voice/
  * The kinds, and nothing else:
  *
  * - **A fact of About you old enough to ask about** (`staleFacts`,
- *   lib/voice/staleness.ts): "Still true" (`confirm_about_you_fact`) or
- *   "Update it" in Settings → Voice.
+ *   lib/voice/staleness.ts): "Still true" (`confirm_about_you_fact`), "What
+ *   changed?" in the person's words (`update_about_you_fact`, one model
+ *   call), or Settings → Voice.
  * - **A posted reply whose link GTF stopped looking for** on X
  *   (`linkFinding` "stopped"): paste its link (`set_reply_link`). Only the
  *   last 7 days, X's own search window: older replies are under Posted,
@@ -140,7 +141,7 @@ export function factItems(stale: readonly StaleFact[]): AlsoTodayItem[] {
     confirmedOn: fact.confirmedOn,
     age: fact.age,
     href: factEditHref(fact.sentence),
-    tools: ["confirm_about_you_fact", "update_voice_settings"],
+    tools: ["confirm_about_you_fact", "update_about_you_fact", "update_voice_settings"],
   }));
 }
 

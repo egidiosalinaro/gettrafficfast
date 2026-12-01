@@ -103,6 +103,7 @@ export const ROUTE_PARITY: Readonly<Record<string, ParityEntry>> = {
   "POST /api/business/voice-settings/about-you": { tools: ["add_about_you_fact"] },
   "DELETE /api/business/voice-settings/about-you": { tools: ["remove_about_you_fact"] },
   "PATCH /api/business/voice-settings/about-you": { tools: ["confirm_about_you_fact"] },
+  "POST /api/business/voice-settings/about-you/update": { tools: ["update_about_you_fact"] },
   "POST /api/integrations/disconnect": { tools: ["disconnect_integration"] },
   "POST /api/integrations/search-console/disconnect": { tools: ["disconnect_search_console"] },
   "POST /api/integrations/search-console/select-site": { tools: ["select_search_console_property"] },
