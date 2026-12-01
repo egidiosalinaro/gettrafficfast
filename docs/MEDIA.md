@@ -317,7 +317,7 @@ shipping the full-size renders would be paid for on every settings page view.
 | Settings → Autopilot → Images and video | per business, no images switch: **style** first (saving the form chooses it, and until then the card says articles go out without images), brand colors, **images per article** (featured only, or up to 1–3 in the article, with no price: included in the plan); the four looks or a custom one written by the business; videos on/off when the platform can look for videos |
 | `IMAGES_ENABLED` | `1` to let the deployment generate images at all (since 2026-11-24). Unset: every render is skipped as not configured, whatever a site's settings say |
 | `IMAGE_PROVIDER` | platform default provider (`imagen` = Google, via `lib/providers/images/google.ts`) |
-| `OPENAI_API_KEY` | enables the `openai` provider |
+| `OPENAI_API_KEY` | enables the `openai` provider, used only with `IMAGE_PROVIDER=openai` (the same key also turns on ChatGPT in the citation checks, docs/CITATIONS.md) |
 | `YOUTUBE_API_KEY` | enables video enrichment (absent → the settings screen says videos are unavailable, articles record `not_configured`, the operator is alerted once a day while a business has videos on) |
 | `IMAGE_MODEL_GEMINI` / `IMAGE_MODEL_GEMINI_HIGH` / `IMAGE_MODEL_OPENAI` | model overrides |
 

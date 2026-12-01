@@ -493,9 +493,9 @@ is why the post exists: that subreddit is where engines already read.
 `original_post` is a text submission, not a comment. The title is the first
 line, a blank line, then the body. It names no product and carries no URL,
 the same rule as a reply. **Copy & open subreddit** puts the title in
-Reddit's form and the text on the clipboard. **Mark post published**
-(`mark_post_published`, `placements.published_at`) records that and leaves
-the thread open. **I posted it** on a reply is still what closes the thread.
+Reddit's form and the text on the clipboard. **I posted it** on the post
+(`mark_post_published`, `mark_original_post_published` over MCP,
+`placements.published_at`) records that and leaves the thread open. **I posted it** on a reply is still what closes the thread.
 Nothing in this path posts. The column and the variant check are already
 in `supabase/migrations/20261102181255_placement_original_post.sql`.
 
@@ -645,7 +645,7 @@ state says discovery is not searching yet.
 | `POST /api/placements/discover` | the same job for the selected site, from the inbox |
 | `POST /api/placements/:id/draft` | draft + audit for one target |
 | `POST /api/placements/match-links` | says which posted reply each pasted link belongs to; stores nothing |
-| `POST /api/placements/:id/action` | mark_published · unmark_published · set_published_url · mark_removed · unmark_removed · dismiss · snooze · reopen · approve |
+| `POST /api/placements/:id/action` | mark_published · mark_post_published · unmark_published · set_published_url · mark_removed · unmark_removed · dismiss · snooze · reopen · approve |
 | `PATCH /api/placements/drafts/:id` | edit a draft; the gate runs again |
 | `POST /api/placements/:id/drafts` | "Write your own" |
 | `POST /api/placements/:id/post-on-x` | Post on X: posts the draft from the site's connected X account, only on a post X allows; `{ draftId }` |
@@ -665,7 +665,7 @@ Vercel calls the same routes from any scheduler with
 
 Every inbox action is also a tool on the API and MCP (docs/API.md):
 `run_reply_discovery`, `draft_reply`, `mark_reply_posted`,
-`unmark_reply_posted`, `set_reply_link`, `find_reply_link`,
+`mark_original_post_published`, `unmark_reply_posted`, `set_reply_link`, `find_reply_link`,
 `paste_reply_links`, `mark_reply_removed`, `unmark_reply_removed`,
 `dismiss_reply_target`, `snooze_reply_target`, `reopen_reply_target`,
 `edit_reply_draft`, `write_own_reply`, `correct_reply_draft`, `add_x_post`,

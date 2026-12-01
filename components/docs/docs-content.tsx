@@ -206,6 +206,10 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             <Strong>Replies.</Strong> The posts and threads worth answering, best first, each with a draft in your
             voice. Read it. Fix it says what is wrong, and the draft is rewritten once. Reply on X opens X with the
             draft typed in; anywhere else, copy it and open the thread. You post it, then tap I posted it.
+            A Reddit thread also gets an original post for that subreddit, on the same topic and with no product
+            or link, because Reddit removes replies from profiles that have not posted: Copy &amp; open subreddit fills
+            the title and copies the text, you submit it, then tap I posted it under the post. The thread stays
+            open for the reply. Over MCP, mark_original_post_published records it.
           </li>
           <li>
             <Strong>Post on X.</Strong> Connect the X account a site posts from, once, in{" "}
@@ -228,7 +232,8 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
           </li>
           <li>
             <Strong>Also today.</Strong> Things that need you once: the link of a reply GTF could not find, a
-            sentence in About you that may be out of date, a change to apply to an article on page 3. They show
+            sentence in About you that may be out of date (open it to read the whole sentence; Still true confirms
+            it, Update it opens that sentence in Settings, and editing it there clears the card), a change to apply to an article on page 3. They show
             only when there is one. An article never waits for you here: when one fails a quality check, GTF fixes
             it by itself.
           </li>
@@ -527,8 +532,8 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
           </Steps>
           <P>
             For each reply, Claude shows the post and the draft and asks: approve, fix or skip. Approve gives you the
-            link that opens X with the reply typed in. You post it yourself, then tell Claude, and it marks it as
-            posted. For a post that mentions or quotes the X account you connected, Claude can offer to post it from
+            link that opens X with the reply typed in (on Reddit, the text to copy, and first an original post for the
+            subreddit). You post it yourself, then tell Claude, and it marks it as posted. For a post that mentions or quotes the X account you connected, Claude can offer to post it from
             that account instead, and does only after your yes to that reply. Neither GTF nor Claude ever posts on
             its own.
           </P>

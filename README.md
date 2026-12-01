@@ -25,18 +25,20 @@
 
 GetTrafficFast (GTF) is not an article generator. You connect one site, and
 the platform runs the loop that makes that business findable, on search
-engines (SEO) and in AI answer engines such as ChatGPT, Gemini and
+engines (SEO) and in AI answer engines such as ChatGPT, Claude, Gemini and
 Perplexity (AEO):
 
 - **Research.** Keywords and questions people ask, the pages that rank for
   them, and the sources answer engines lean on.
 - **Write.** Articles planned on a calendar, drafted by agents with
-  schema-validated output, held back by quality gates when a fact has no
-  source, and enriched with images and video.
+  schema-validated output, checked by quality gates (an article that fails
+  is rewritten or trimmed, or its day is skipped, never published as
+  written), and enriched with images and video.
 - **Publish.** To WordPress or any site through a signed webhook, or copied
   as HTML or Markdown. Autopilot can do this on a schedule.
 - **Reply.** GTF finds fresh conversations on X and Reddit where your buyers
-  ask questions and drafts replies in your voice, from facts you confirmed.
+  ask questions and drafts replies in your voice, from facts you confirmed;
+  on Reddit, also an original post for that subreddit.
   **It never posts on its own.** A person reads the draft and posts it; on X,
   a reply to a post that mentions the site's connected X account can be
   posted from it with one press of Post on X.
@@ -64,7 +66,9 @@ the crons and the measurements.
 **Self-hosted**: this repository is the whole product. You bring a Supabase
 project, a host for a Next.js app (Vercel is what it is built for), and API
 keys for the providers you want. Billing can be switched off
-(`BILLING_DISABLED=1`), and every paid provider is opt-in. The step-by-step
+(`BILLING_DISABLED=1`), and every paid provider is opt-in, except the AI
+answer engines of the citation checks, which turn on with their key
+(`CITATIONS_<ENGINE>=false` turns one off). The step-by-step
 guide is [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md).
 
 If you run a modified version as a service, the AGPL asks you to publish

@@ -397,7 +397,7 @@ configuration. Adding a vendor is one file; switching vendors is one setting.
 | Video | `search(query, intent)` | YouTube Data API | Vimeo, TikTok, Loom |
 | SERP | `search(keyword, language)` | Serper.dev (`SERPER_API_KEY`, optional) | multiple, with fallback |
 | Analytics | `metrics(site, range)` | Google Search Console (`lib/providers/analytics/`) | GA4, Bing |
-| Citations | `probe(query)` | Perplexity (`lib/providers/citations/`) | search-grounded Gemini/OpenAI, Bing Copilot |
+| Citations | `probe(query)` | ChatGPT, Claude, Gemini (search-grounded) and Perplexity (`lib/providers/citations/`), each on when its key is present, `CITATIONS_<ENGINE>=false` to turn one off | Bing Copilot |
 
 Per-agent model routing matters economically: a cheap fast model for
 classification and extraction, a stronger one for writing. That decision belongs
@@ -655,8 +655,8 @@ same gates as a new article AND keeps its substance (`assessRefresh`);
 existing post instead of duplicating it. Weekly sweep at
 `/api/cron/refresh-articles`. See `docs/LIFECYCLE.md`.
 Citation probing landed as the second slice: `ai_citations`, a citations
-provider layer (Perplexity first, the registry returns every configured
-engine) and a weekly sweep at `/api/cron/probe-citations` that records
+provider layer (Perplexity first; since 2026-12-01 ChatGPT, Claude, Gemini
+and Perplexity, and the registry returns every engine whose key is present) and a weekly sweep at `/api/cron/probe-citations` that records
 whether an answer engine cited the customer — negatives included, because a
 rate without them is meaningless. See `docs/CITATIONS.md`.
 Search Console ingestion landed as the third slice: per-user OAuth against a

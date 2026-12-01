@@ -16,7 +16,7 @@ anchors stable.
 | `LEGAL_VAT_NUMBER` | Partita IVA of the operator, printed on the privacy policy, the terms and the footer. Leave it empty in a fork: `vatNumberLine()` then returns null and no VAT line is printed. A constant, not an env var, because the footer renders it. |
 | `SERVICE_PROVIDERS` | Processors of personal data for the hosted service, each with purpose, data, privacy URL and `evidence` (a file that must still contain a marker). |
 | `PUBLIC_SOURCES` | Public platforms read for public data (Reddit, GitHub, Hacker News, Stack Exchange, DEV). |
-| `DISABLED_INTEGRATIONS` | In the code, off in production: OpenAI images, Perplexity, Reddit Data API, Resend. The page says so. |
+| `DISABLED_INTEGRATIONS` | In the code, off in production: OpenAI images, Reddit Data API, Resend. (Perplexity and OpenAI as answer engines are in `SERVICE_PROVIDERS`, below.) The page says so. |
 | `PROVIDER_MODULES` | Every file under `lib/providers`, classified `provider`, `source`, `disabled` or `internal`. |
 
 The provider list was checked on 2026-12-01 against the production
