@@ -126,6 +126,34 @@ the same monthly ledger as the reads and refused over
 `X_API_MONTHLY_CAP_USD`. `INTEGRATIONS_ENCRYPTION_KEY` must be set (the
 tokens are stored encrypted with it).
 
+#### Answer engine keys
+
+Each answer engine of the citation checks is on when its key is set;
+`CITATIONS_<ENGINE>=false` (`CITATIONS_CHATGPT`, `CITATIONS_CLAUDE`,
+`CITATIONS_GEMINI`, `CITATIONS_PERPLEXITY`) turns one off. Without a key the
+engine records nothing, so it never reads as 0%. What each one costs per week is in
+[`docs/CITATIONS.md`](CITATIONS.md), "Cost per engine per week".
+
+| Engine | Create the key | Add billing credit | Variable |
+|---|---|---|---|
+| ChatGPT (OpenAI) | [platform.openai.com/api-keys](https://platform.openai.com/api-keys), Create new secret key (`sk-…`, shown once) | [Billing](https://platform.openai.com/settings/organization/billing/overview) | `OPENAI_API_KEY` |
+| Claude (Anthropic) | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) | [Billing](https://console.anthropic.com/settings/billing) | `ANTHROPIC_API_KEY` |
+| Gemini (Google) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | [Google Cloud billing](https://console.cloud.google.com/billing) on the key's project | `GEMINI_API_KEY` |
+| Perplexity | [perplexity.ai/account/api/keys](https://www.perplexity.ai/account/api/keys), Create Key (`pplx-…`) | [API billing](https://www.perplexity.ai/account/api) | `PERPLEXITY_API_KEY` |
+
+For each one:
+
+1. Create the key and copy it.
+2. Add billing credit to the account: without it every question fails.
+3. Set the variable in your host's environment (on Vercel: Project
+   Settings → Environment Variables, environment **Production**, marked
+   Sensitive).
+4. Redeploy so the new value is read (on Vercel: Deployments, the latest
+   Production deployment, Redeploy). One redeploy covers several keys.
+
+`ANTHROPIC_API_KEY` and `GEMINI_API_KEY` are also the writing keys, so
+setting them for writing turns their answer engine on too.
+
 Variables used only by the hosted service's own blog and marketing
 (`BLOG_WEBHOOK_SECRET`, `OWN_BLOG_OWNER_USER_IDS`, `MCP_REGISTRY_AUTH`)
 can stay unset. The X close-trial variables (`X_CLOSE_TRIAL_*`) are gone:
