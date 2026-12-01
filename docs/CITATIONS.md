@@ -85,7 +85,7 @@ is keyed by engine and one engine's rate says little on its own. Four exist,
 each a pure parser plus a client, each its own row on every screen. The
 registry order is the display order: ChatGPT, Claude, Gemini, Perplexity.
 
-**On when the key is present** (owner's decision, 2026-12-01): the founder
+**On when the key is present** (owner's decision, 2026-12-01, the rule for every provider: AGENTS.md §12): the founder
 pastes a key in the production environment and redeploys, nothing else. Each
 engine can still be turned off by the operator with `CITATIONS_<ENGINE>=false`
 (`CITATIONS_CHATGPT`, `CITATIONS_CLAUDE`, `CITATIONS_GEMINI`,

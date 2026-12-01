@@ -698,8 +698,8 @@ creates what is missing and keeps what is there.
    and video and the weekly visibility run, on by default for customers
    since 2026-11-24, are written off for this site on every call
    (`REVIEWER_SITE_OPT_OUTS`): a demo account is not a customer (the X
-   features have no per-site switch: they follow the platform's
-   `X_API_ENABLED`). **No publishing
+   features have no per-site switch: they follow the platform's X
+   API, on when its token is set). **No publishing
    destination is connected**, so Publish has nowhere to write: a reviewer
    can grant the Publish scope, and `publish_article` answers
    `prerequisite_missing` (no destination connected). Never connect one on

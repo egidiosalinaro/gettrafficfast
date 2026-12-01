@@ -80,10 +80,11 @@ swapping a model, a SERP or an answer engine is a setting, not a rewrite.
 - No invented data: when something is unknown, record and show the
   uncertainty. Never fill a gap with a plausible value.
 
-**Cost is opt-in and bounded.** Every model, search or answer-engine call
-costs money. A feature that spends is off unless an env var turns it on,
-even when the API key is present. A loop that calls a provider has a cap
-per run; state the cost per run in the pull request.
+**Cost is bounded.** Every model, search or answer-engine call costs money.
+A provider is on when its key is set (AGENTS.md §12), so what limits the
+spend is the cap: a loop that calls a provider has a cap per run; state the
+cost per run in the pull request. A provider that fails is skipped and
+alerted to the operator, never shown to the customer.
 
 **Tenancy.** A site is always picked from the businesses the user owns,
 never from a cookie or an id alone. RLS stays on every table.

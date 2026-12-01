@@ -170,9 +170,9 @@ describe("the daily run's gate", () => {
       agent_runs: [],
     });
 
-  it("with the key present but the platform not opted in, calls nothing and enqueues nothing", async () => {
+  it("with the token present but X_API_ENABLED=false, calls nothing and enqueues nothing", async () => {
     process.env.X_API_BEARER_TOKEN = "a-real-looking-token";
-    delete process.env.X_API_ENABLED;
+    process.env.X_API_ENABLED = "false";
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const db = seed();
     const out = await runXDaily({ admin: db as never, now: NOW });

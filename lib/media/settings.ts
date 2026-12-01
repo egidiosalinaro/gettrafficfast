@@ -23,7 +23,7 @@ import { z } from "zod";
  * "Choose your image style", the Content header, the article itself). A
  * stored `imagesEnabled` (the switch until 2026-11-24) is ignored, and one
  * sent by an old page or caller is accepted and dropped. Images still need
- * the deployment's opt-in (`IMAGES_ENABLED`, lib/providers/images/registry.ts)
+ * the image provider's key on the deployment (lib/providers/images/registry.ts)
  * and stop under the billing pause, as before.
  *
  * Videos keep their switch, on by default: a stored `false` is the person's

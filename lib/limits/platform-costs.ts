@@ -50,7 +50,7 @@ export interface ProviderCost {
   capUsd: number | null;
   /** True when the next call would cross the cap. */
   capReached: boolean;
-  /** Whether the platform opted in to this provider; null when the ledger is all we know. */
+  /** Whether this provider is on for the platform; null when the ledger is all we know. */
   enabled: boolean | null;
   pausedUntil: string | null;
 }

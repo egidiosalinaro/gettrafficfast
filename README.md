@@ -66,9 +66,11 @@ the crons and the measurements.
 **Self-hosted**: this repository is the whole product. You bring a Supabase
 project, a host for a Next.js app (Vercel is what it is built for), and API
 keys for the providers you want. Billing can be switched off
-(`BILLING_DISABLED=1`), and every paid provider is opt-in, except the AI
-answer engines of the citation checks, which turn on with their key
-(`CITATIONS_<ENGINE>=false` turns one off). The step-by-step
+(`BILLING_DISABLED=1`), and every provider is on when its key is set: you
+pay your own keys, so there is no second switch to find. A provider's own
+variable is only a kill switch (`IMAGES_ENABLED=false`,
+`X_API_ENABLED=false`, `CITATIONS_<ENGINE>=false`), and the spend caps stay
+in place. The step-by-step
 guide is [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md).
 
 If you run a modified version as a service, the AGPL asks you to publish
@@ -182,7 +184,7 @@ npm run lint && npx tsc --noEmit && npx vitest run
 
 Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first:
 it covers the setup, the checks CI runs, the rules a change has to respect
-(honest measurements, cost opt-in, layers, Zod at boundaries) and how a pull
+(honest measurements, cost capped, layers, Zod at boundaries) and how a pull
 request gets reviewed. Every commit needs a DCO sign-off (`git commit -s`).
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md), and report security
 problems privately as [`SECURITY.md`](SECURITY.md) describes.

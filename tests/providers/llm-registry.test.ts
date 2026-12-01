@@ -58,9 +58,20 @@ describe("getLlmProvider", () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe("https://api.anthropic.com/v1/messages");
   });
 
-  it("does not switch the fallback on because a Claude key exists", () => {
+  it("stands Claude behind Gemini once its key is set, with no other switch", () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test");
-    expect(getLlmProvider()).toBeInstanceOf(GeminiProvider);
+    const llm = getLlmProvider();
+    expect(llm).toBeInstanceOf(FallbackProvider);
+    expect(llm.name).toBe("gemini+anthropic");
+  });
+
+  it("keeps the primary alone when LLM_FALLBACK turns the fallback off", () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test");
+    for (const off of ["none", "false", "off", "0"]) {
+      setLlmProvider(null);
+      vi.stubEnv("LLM_FALLBACK", off);
+      expect(getLlmProvider(), off).toBeInstanceOf(GeminiProvider);
+    }
   });
 
   it("puts Claude behind Gemini when LLM_FALLBACK names it", () => {
@@ -81,9 +92,12 @@ describe("getLlmProvider", () => {
     expect(getLlmProvider()).toBeInstanceOf(GeminiProvider);
   });
 
-  it("can run Claude as the primary", () => {
+  it("can run Claude as the primary, Gemini behind it on its key", () => {
     vi.stubEnv("LLM_PROVIDER", "anthropic");
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test");
+    expect(getLlmProvider().name).toBe("anthropic+gemini");
+    setLlmProvider(null);
+    vi.stubEnv("GEMINI_API_KEY", "");
     expect(getLlmProvider()).toBeInstanceOf(AnthropicProvider);
   });
 

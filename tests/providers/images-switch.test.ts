@@ -1,36 +1,64 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getImageProvider, imagesEnabled, setImageProvider } from "@/lib/providers/images/registry";
+import { defaultImageProvider, getImageProvider, imagesEnabled, setImageProvider } from "@/lib/providers/images/registry";
 import { imageFailureKind } from "@/lib/providers/images/types";
 
 /**
- * Images are on for every site by default, and the default provider runs on
- * the same key as the text models: the deployment's IMAGES_ENABLED is what
- * lets a render spend (CLAUDE.md, cost never switches itself on).
+ * Images are on when the provider's key is set, like every provider
+ * (lib/providers/switch.ts). IMAGES_ENABLED=false is the deployment's kill
+ * switch; a missing key is a skip as not configured, never a paid call.
  */
+function failureOf(run: () => unknown): string | null {
+  try {
+    run();
+    return null;
+  } catch (err) {
+    return imageFailureKind(err);
+  }
+}
+
 describe("the deployment's image switch", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     setImageProvider("imagen", null);
+    setImageProvider("openai", null);
   });
 
-  it("refuses as not configured, before any provider is built, when the deployment has not opted in", () => {
+  it("is on with the key alone: no IMAGES_ENABLED needed", () => {
     vi.stubEnv("IMAGES_ENABLED", "");
-    expect(imagesEnabled()).toBe(false);
-    let error: unknown = null;
-    try {
-      getImageProvider();
-    } catch (err) {
-      error = err;
-    }
-    expect(imageFailureKind(error)).toBe("not_configured");
-  });
-
-  it("hands over the provider once the deployment opted in", () => {
-    vi.stubEnv("IMAGES_ENABLED", "1");
+    vi.stubEnv("IMAGE_PROVIDER", "");
     vi.stubEnv("GEMINI_API_KEY", "test-key");
     expect(imagesEnabled()).toBe(true);
     expect(getImageProvider()).toBeDefined();
-    vi.stubEnv("IMAGES_ENABLED", "true");
-    expect(imagesEnabled()).toBe(true);
+  });
+
+  it("refuses as not configured, before any provider is built, when IMAGES_ENABLED turns it off", () => {
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+    for (const off of ["false", "0", "off"]) {
+      vi.stubEnv("IMAGES_ENABLED", off);
+      expect(imagesEnabled(), off).toBe(false);
+      expect(failureOf(() => getImageProvider()), off).toBe("not_configured");
+    }
+  });
+
+  it("defaults to the provider whose key is set, IMAGE_PROVIDER first", () => {
+    vi.stubEnv("IMAGE_PROVIDER", "");
+    vi.stubEnv("GEMINI_API_KEY", "g");
+    vi.stubEnv("OPENAI_API_KEY", "o");
+    expect(defaultImageProvider()).toBe("imagen");
+    vi.stubEnv("GEMINI_API_KEY", "");
+    expect(defaultImageProvider()).toBe("openai");
+    vi.stubEnv("OPENAI_API_KEY", "");
+    expect(defaultImageProvider()).toBe("imagen");
+    vi.stubEnv("IMAGE_PROVIDER", "OpenAI");
+    expect(defaultImageProvider()).toBe("openai");
+  });
+
+  it("a provider without its key is a skip as not configured, before anything is called", () => {
+    vi.stubEnv("IMAGES_ENABLED", "");
+    vi.stubEnv("GEMINI_API_KEY", "");
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("IMAGE_PROVIDER", "");
+    expect(failureOf(() => getImageProvider())).toBe("not_configured");
+    expect(failureOf(() => getImageProvider("openai"))).toBe("not_configured");
   });
 });

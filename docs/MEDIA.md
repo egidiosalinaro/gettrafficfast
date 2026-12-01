@@ -227,8 +227,8 @@ rendered; `detail` is "no image style chosen yet").
 - **The old switch is gone.** A stored `imagesEnabled` is ignored, and one
   sent by a page left open or an older caller is accepted and dropped (the
   schema strips unknown keys); a stored `imagesEnabled: false` with a chosen
-  style gets images. Images still need the deployment's opt-in
-  (`IMAGES_ENABLED`, below) and stop under the billing pause.
+  style gets images. Images still need the image provider's key
+  on the deployment (below) and stop under the billing pause.
 - **Videos keep their switch**, on by default since 2026-11-24 (a stored
   `false` is the person's opt-out and is kept), and do not wait for the image
   style: a video is selected, never generated, and is shown only where the
@@ -315,9 +315,9 @@ shipping the full-size renders would be paid for on every settings page view.
 | Where | What |
 | --- | --- |
 | Settings → Autopilot → Images and video | per business, no images switch: **style** first (saving the form chooses it, and until then the card says articles go out without images), brand colors, **images per article** (featured only, or up to 1–3 in the article, with no price: included in the plan); the four looks or a custom one written by the business; videos on/off when the platform can look for videos |
-| `IMAGES_ENABLED` | `1` to let the deployment generate images at all (since 2026-11-24). Unset: every render is skipped as not configured, whatever a site's settings say |
-| `IMAGE_PROVIDER` | platform default provider (`imagen` = Google, via `lib/providers/images/google.ts`) |
-| `OPENAI_API_KEY` | enables the `openai` provider, used only with `IMAGE_PROVIDER=openai` (the same key also turns on ChatGPT in the citation checks, docs/CITATIONS.md) |
+| `IMAGES_ENABLED` | optional kill switch: `false` (or `0`, `off`) stops the deployment generating images, whatever a site's settings say. Unset: images are on whenever the provider's key is set (since 2026-12-01; until then it had to be `1`) |
+| `IMAGE_PROVIDER` | platform default provider. Unset: `imagen` (Google, `lib/providers/images/google.ts`) on `GEMINI_API_KEY`, else `openai` when only `OPENAI_API_KEY` is set |
+| `OPENAI_API_KEY` | the `openai` provider's key: the default when no `GEMINI_API_KEY` is set, and used for a site whose media settings pick `openai` (the same key also turns on ChatGPT in the citation checks, docs/CITATIONS.md) |
 | `YOUTUBE_API_KEY` | enables video enrichment (absent → the settings screen says videos are unavailable, articles record `not_configured`, the operator is alerted once a day while a business has videos on) |
 | `IMAGE_MODEL_GEMINI` / `IMAGE_MODEL_GEMINI_HIGH` / `IMAGE_MODEL_OPENAI` | model overrides |
 

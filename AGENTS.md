@@ -361,16 +361,29 @@ Sweeps are bounded and rotate rather than covering everything each run.
 Before adding a loop that calls a provider, work out what it costs per run
 and cap it.
 
-**Cost must never switch itself on.** A feature that spends money is opt-in
-behind an env var, even when the API key is already present. Serper, image
-generation, Autopilot: the key existing is not consent to spend.
+**A provider is on when its key is set.** That is the owner's decision of
+2026-12-01, for every provider: the LLMs, image generation, Serper, YouTube,
+the answer engines of the citation checks, the X API, GitHub, Reddit, Resend.
+Customers pay for the product and self-hosters pay their own keys, so pasting
+a key is the consent to use it; there is no second enable switch to set. A
+provider's own variable may stay as an optional kill switch (`false`, `0`,
+`off` turns it off despite its key: `IMAGES_ENABLED`, `X_API_ENABLED`,
+`CITATIONS_<ENGINE>`, `LLM_FALLBACK=none`, `PLACEMENTS_GITHUB`). One helper
+decides it, `providerOn` in `lib/providers/switch.ts`; do not write another.
 
-One exception, the owner's decision of 2026-12-01: the answer engines of the
-citation checks (ChatGPT, Claude, Gemini, Perplexity) are on when their key
-is present, so the founder only pastes a key. Their spend is bounded by the
-sweeps' caps, not by a switch, and `CITATIONS_<ENGINE>=false` turns one off
-(`docs/CITATIONS.md`, "Cost per engine per week"). Do not extend this to
-another paid feature without the owner's decision.
+What bounds the spend is the caps, never a switch: each sweep's per-run
+bounds, `AGENT_BUDGET_USD`, `ACCOUNT_DAILY_SPEND_USD`, `X_API_MONTHLY_CAP_USD`,
+and the per-site settings a person can turn off (§30). A new provider ships
+with its cap.
+
+A provider that fails degrades silently. A missing key, a refused payment (a
+402, a depleted balance) or a vendor error skips that step, is logged and
+reaches the operator (Sentry, the daily alert), and never stops an article
+from being written or published, and never shows the customer a vendor
+error (`lib/media/degradation.ts` is the model).
+
+Before a key is set in production, the vendor is listed in `lib/legal.ts`
+(`SERVICE_PROVIDERS`, docs/LEGAL.md): setting it is what turns it on.
 
 Agents honour `AgentContext.budget`. A resumed job must not restart the
 budget from zero (`docs/AGENT_RUNTIME.md`).
@@ -467,9 +480,8 @@ Autopilot spends money and publishes on the customer's site through the
 destination the customer connected. Since 2026-11-24 it is **on by default
 per site** (the owner's decision: product features are on, the person does
 not have to enable them; `enabled: false` is the person's opt-out),
-threshold-driven, bounded per run, documented in `docs/AUTOPILOT.md`. The
-deployment-level rule below (§12) is unchanged: a provider that spends is
-switched on by the platform's env settings, never by a key existing.
+threshold-driven, bounded per run, documented in `docs/AUTOPILOT.md`. At
+the deployment level the rule is §12: a provider is on when its key is set.
 
 Placement work (`docs/PLACEMENTS.md`) finds and writes; a person publishes.
 Do not auto-post to Reddit or any surface whose terms or ban risk forbid it.
@@ -768,7 +780,7 @@ A change is complete when:
 - the correct abstraction is updated;
 - no unnecessary duplicate logic exists;
 - measurements remain honest (`null` vs `0`, negatives stored, per engine);
-- paid loops are bounded and opt-in;
+- paid loops are bounded, and a provider runs on its key alone, no extra switch;
 - no invented data was introduced;
 - database invariants and RLS are preserved;
 - authorization and tenancy are preserved;

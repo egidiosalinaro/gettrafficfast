@@ -2,14 +2,17 @@ import { AnthropicProvider } from "./anthropic";
 import { FallbackProvider } from "./fallback";
 import { GeminiProvider } from "./gemini";
 import { LLMProvider, LlmArm, LlmError, LlmRole } from "./types";
+import { switchedOff } from "@/lib/providers/switch";
 
 /**
  * Resolves the configured LLM provider. The only place a vendor is chosen.
  *
- * LLM_PROVIDER picks the primary (gemini by default). LLM_FALLBACK names a
- * second provider that takes any request the primary failed, including the
- * primary's key not being set. It is opt-in like every other cost: a key
- * being present is not consent to spend on it.
+ * LLM_PROVIDER picks the primary (gemini by default). A second provider
+ * takes any request the primary failed, including the primary's key not
+ * being set: the one LLM_FALLBACK names, or, when it is unset, the other
+ * provider whose key is set (a provider is on when its key is set,
+ * lib/providers/switch.ts). LLM_FALLBACK=none (or false, off) keeps the
+ * primary alone.
  *
  * A role can have its own primary: `LLM_WRITER_PROVIDER=anthropic` sends the
  * article writer and its revision to Claude first while every other agent
@@ -94,9 +97,19 @@ export function chooseArticleArm(now: Date = new Date()): LlmArm {
   };
 }
 
+const PROVIDER_KEY: Record<string, string> = { gemini: "GEMINI_API_KEY", anthropic: "ANTHROPIC_API_KEY" };
+
+function fallbackFor(primary: string): string {
+  const raw = process.env.LLM_FALLBACK;
+  if (switchedOff(raw) || providerName(raw) === "none") return "";
+  const named = providerName(raw);
+  if (named) return named;
+  return KNOWN_PROVIDERS.find((name) => name !== primary && Boolean(process.env[PROVIDER_KEY[name]]?.trim())) ?? "";
+}
+
 function baseChain(): string[] {
   const primary = providerName(process.env.LLM_PROVIDER) || "gemini";
-  const fallback = providerName(process.env.LLM_FALLBACK);
+  const fallback = fallbackFor(primary);
   return fallback && fallback !== primary ? [primary, fallback] : [primary];
 }
 

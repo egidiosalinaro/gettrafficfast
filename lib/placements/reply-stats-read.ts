@@ -75,7 +75,7 @@ export async function loadXAccountHistory(
 
 /**
  * The week on X for a site (or 28 days, `days: 28`, Growth's switch).
- * `xApiEnabled` is the platform's opt-in, passed by the caller so this
+ * `xApiEnabled` is whether the platform's X API is on, passed by the caller so this
  * module reads no environment. Throws only when the posted replies
  * themselves cannot be read.
  */

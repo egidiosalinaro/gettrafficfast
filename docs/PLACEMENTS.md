@@ -199,13 +199,14 @@ None of them posts: a reply is a person's tap on X's web intent, or their
 press of Post on X (next section), which uses the site's own connected
 account, not this app-only token.
 
-**Opt-in, once, by the deployment.** The deployment turns it on
-(`X_API_ENABLED=1` and `X_API_BEARER_TOKEN`; the token alone spends
-nothing). Since 2026-11-24 there is no per-site switch: with the deployment
-setting on, the X features run for every site (the "Find posts on X"
+**On by the deployment's token.** The X API is on when
+`X_API_BEARER_TOKEN` is set (since 2026-12-01, like every provider;
+`X_API_ENABLED=false` turns it off despite the token), and
+`X_API_MONTHLY_CAP_USD` bounds the spend. Since 2026-11-24 there is no
+per-site switch: with the X API on, the X features run for every site (the "Find posts on X"
 switch, `voice_settings.findPostsOnX`, is gone; a stored value is ignored,
 and a `findPostsOnX` sent by an old page or caller is accepted and
-dropped). Without the deployment setting Settings → Connections says it is
+dropped). Without the token (or switched off) Settings → Connections says it is
 not available and nothing is searched or read. The site's owner must have
 paid access; the search, which leads to model calls, also needs the owner
 under the daily AI spend limit.
@@ -650,10 +651,10 @@ state says discovery is not searching yet.
 | `POST /api/placements/:id/drafts` | "Write your own" |
 | `POST /api/placements/:id/post-on-x` | Post on X: posts the draft from the site's connected X account, only on a post X allows; `{ draftId }` |
 | `POST /api/placements/drafts/:id/correct` | Fix it |
-| `/api/cron/x-posts` | daily, `CRON_SECRET`; off unless `X_API_ENABLED`: reply numbers, followers, then one `x-post-discovery` job per paying site (at most 10, searched longest ago first): the topic search and the close accounts |
-| `/api/cron/x-reply-links` | every 5 minutes, `CRON_SECRET`; off unless `X_API_ENABLED` |
+| `/api/cron/x-posts` | daily, `CRON_SECRET`; off without the X API (`X_API_BEARER_TOKEN`): reply numbers, followers, then one `x-post-discovery` job per paying site (at most 10, searched longest ago first): the topic search and the close accounts |
+| `/api/cron/x-reply-links` | every 5 minutes, `CRON_SECRET`; off without the X API (`X_API_BEARER_TOKEN`) |
 | `GET /api/placements/reply-stats` | the period on X summed and the followers; stored rows only |
-| `X_API_ENABLED=1` + `X_API_BEARER_TOKEN` | the official X API; `X_API_MONTHLY_CAP_USD` (default 20) is the hard monthly cap |
+| `X_API_BEARER_TOKEN` | the official X API, on when set (`X_API_ENABLED=false` turns it off); `X_API_MONTHLY_CAP_USD` (default 20) is the hard monthly cap |
 | `X_OAUTH_CLIENT_ID` + `X_OAUTH_CLIENT_SECRET` | connecting the X account a site posts from (Post on X, `post_on_x`); without them it is not offered. Posts count under the same monthly cap |
 | `SERPER_API_KEY` | web search discovery (paid per query) |
 | `PLACEMENTS_GITHUB=true` / `GITHUB_TOKEN` | GitHub discovery (free API; a token raises the rate limit) |

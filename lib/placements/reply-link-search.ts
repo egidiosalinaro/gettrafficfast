@@ -35,7 +35,7 @@ import { meteredXCall, readXApiStatus, xPausedUntil, type MeteredRefusal, type X
  * Who is searched: a reply marked as posted on X ("I posted it") with no
  * link yet, not marked as removed, posted recently enough for X's 7-day
  * search, on any site whose owner pays, while the platform has the X API on
- * (`X_API_ENABLED=1` and a token), and whose X account is known (the one the
+ * (its token is set), and whose X account is known (the one the
  * person gave, else the one its own linked replies name: `ownXHandle`).
  * There is no per-site switch since 2026-11-24. Each reply is searched at
  * most four times on its own (2 min, 15 min, 2 h and 12 h after the tap), at

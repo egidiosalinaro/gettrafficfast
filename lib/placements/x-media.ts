@@ -10,7 +10,7 @@ import { meteredXCall, type MeteredRefusal } from "./x-budget";
  *
  * X's oEmbed shows that a post has media (a "pic.twitter.com/…" link) but
  * never the image, and shows a quoted post only as a link. When the platform
- * has the X API (`X_API_ENABLED=1` and the token), the post is looked up by
+ * has the X API (its token is set), the post is looked up by
  * id with its media and the posts it references expanded: one post
  * returned, about $0.005 (`X_LOOKUP_USD_PER_POST`), plus $0.005 for each
  * post it quotes or replies to (counted as posts read: at worst $0.015),
@@ -33,7 +33,7 @@ export async function readXPostContext(params: {
   /** The service role: the spend ledger is the platform's. */
   supabase: SupabaseClient;
   statusId: string;
-  /** The X client; by default the deployment's, null when it has not opted in. */
+  /** The X client; by default the deployment's, null when the X API is off. */
   client?: XApiClient | null;
   capUsd?: number;
   now?: Date;

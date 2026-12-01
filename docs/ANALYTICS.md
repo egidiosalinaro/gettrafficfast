@@ -254,8 +254,7 @@ English ("Crawled - currently not indexed").
   per call. Google's usage limits page (`developers.google.com/webmaster-tools/limits`)
   gives URL Inspection a quota of 2,000 queries a day and 600 a minute per
   property, and 10,000,000 a day and 15,000 a minute per Cloud project. Being
-  free, it is not behind an opt-in env var (CLAUDE.md "cost must never switch
-  itself on" is about spending money); being quota-bound, it is capped.
+  free, it needs no key of its own; being quota-bound, it is capped.
 - **Errors** (`InspectionError.kind`): 403 is `forbidden` (the Google account
   is not an owner or full user of the property, or the grant lacks the
   scope), 429 is `quota`, 400 is `invalid` (the URL is not inside the

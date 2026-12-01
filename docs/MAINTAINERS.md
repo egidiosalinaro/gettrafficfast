@@ -135,7 +135,7 @@ Production.
 
 1. CI green, including the DCO and secret-scan jobs.
 2. Read the diff against `AGENTS.md`: layers, Zod at boundaries, honest
-   measurements, cost opt-in and capped, tenancy, the parity test, docs and
+   measurements, cost capped (a provider runs on its key), tenancy, the parity test, docs and
    public docs in the same change.
 3. A migration: applies cleanly from zero, RLS on new tables, no
    destructive statement without a reason. Apply it to production right

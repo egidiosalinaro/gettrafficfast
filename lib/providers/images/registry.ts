@@ -1,34 +1,42 @@
 import { GoogleImageProvider } from "./google";
 import { OpenAiImageProvider } from "./openai";
 import { ImageProvider, ImageProviderError } from "./types";
+import { switchedOff } from "@/lib/providers/switch";
 
 /**
  * Resolves an image provider. A business may pin one in its media settings;
- * otherwise the platform default (IMAGE_PROVIDER, default imagen) applies.
- * The only place an image vendor is named.
+ * otherwise the platform default applies: IMAGE_PROVIDER when set, else the
+ * first provider whose key is set (imagen on GEMINI_API_KEY, then openai on
+ * OPENAI_API_KEY). The only place an image vendor is named.
  *
- * Images are on for every site by default (2026-11-24), and the default
- * provider runs on the same key as the text models, so the key alone must
- * not start spending: the deployment opts in with IMAGES_ENABLED=1
- * (CLAUDE.md, cost never switches itself on). Without it every render is
- * skipped as not configured, before anything is paid.
+ * Images are on when the provider's key is set, like every provider
+ * (lib/providers/switch.ts); IMAGES_ENABLED=false turns them off for the
+ * deployment. Without a key, or switched off, every render is skipped as not
+ * configured before anything is paid, and the article goes out without it.
  */
 
-/** True when the deployment has opted in to generating images. */
+/** False only when the deployment turned images off (IMAGES_ENABLED=false). */
 export function imagesEnabled(): boolean {
-  const value = (process.env.IMAGES_ENABLED ?? "").trim().toLowerCase();
-  return value === "1" || value === "true";
+  return !switchedOff(process.env.IMAGES_ENABLED);
+}
+
+/** The platform's default image provider name. */
+export function defaultImageProvider(): string {
+  const named = process.env.IMAGE_PROVIDER?.trim().toLowerCase();
+  if (named) return named;
+  if (!process.env.GEMINI_API_KEY?.trim() && process.env.OPENAI_API_KEY?.trim()) return "openai";
+  return "imagen";
 }
 
 const cache = new Map<string, ImageProvider>();
 
 export function getImageProvider(preferred?: string | null): ImageProvider {
   if (!imagesEnabled()) {
-    throw new ImageProviderError("Images are off for this deployment (IMAGES_ENABLED is not set).", "none", undefined, {
+    throw new ImageProviderError("Images are off for this deployment (IMAGES_ENABLED=false).", "none", undefined, {
       notConfigured: true,
     });
   }
-  const name = (preferred || process.env.IMAGE_PROVIDER || "imagen").toLowerCase();
+  const name = (preferred || defaultImageProvider()).toLowerCase();
   const cached = cache.get(name);
   if (cached) return cached;
 

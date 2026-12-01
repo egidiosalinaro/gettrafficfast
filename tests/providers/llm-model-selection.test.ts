@@ -97,7 +97,7 @@ describe("a role's own provider", () => {
   beforeEach(() => {
     setLlmProvider(null);
     vi.stubEnv("LLM_PROVIDER", "");
-    vi.stubEnv("LLM_FALLBACK", "");
+    vi.stubEnv("LLM_FALLBACK", "none");
     vi.stubEnv("LLM_WRITER_PROVIDER", "");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test");
@@ -113,6 +113,8 @@ describe("a role's own provider", () => {
   it("is the default chain when the role has no override", () => {
     expect(llmChain("writer")).toEqual(["gemini"]);
     vi.stubEnv("LLM_FALLBACK", "anthropic");
+    expect(llmChain("writer")).toEqual(["gemini", "anthropic"]);
+    vi.stubEnv("LLM_FALLBACK", "");
     expect(llmChain("writer")).toEqual(["gemini", "anthropic"]);
     expect(getLlmProvider("writer")).toBe(getLlmProvider());
   });

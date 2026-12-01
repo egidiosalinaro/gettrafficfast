@@ -93,10 +93,16 @@ lifecycle code and any feature built on it:
 
 **Every probe is a paid call.** Sweeps are bounded and rotate rather than
 covering everything each run. Before adding a loop that calls a provider, work
-out what it costs per run and cap it. Cost must never switch itself on: a
-feature that spends money is opt-in behind an env var, even when the API key
-is already present. The one exception is the citation answer engines, on when
-their key is present (owner's decision, 2026-12-01; `AGENTS.md` §12).
+out what it costs per run and cap it.
+
+**A provider is on when its key is set** (owner's decision, 2026-12-01;
+`AGENTS.md` §12). No second enable switch: customers pay for the product,
+self-hosters pay their own keys. A provider's variable may stay as a kill
+switch (`IMAGES_ENABLED=false`, `X_API_ENABLED=false`,
+`CITATIONS_<ENGINE>=false`), decided in one place, `lib/providers/switch.ts`.
+The caps and per-site settings bound the spend. A provider that fails (no
+key, no credit, an error) is skipped and logged for the operator; it never
+breaks publishing and never shows the customer an error.
 
 **No invented data.** When something is uncertain, record the uncertainty and
 say so in the UI. Never fill a gap with a plausible value.

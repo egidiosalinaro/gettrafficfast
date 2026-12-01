@@ -78,8 +78,8 @@ describe("search", () => {
     searchRecent.mockRestore();
   });
 
-  it("does nothing when the platform has only the key, not the opt-in", async () => {
-    delete process.env.X_API_ENABLED;
+  it("does nothing when X_API_ENABLED turns the X API off despite the token", async () => {
+    process.env.X_API_ENABLED = "false";
     process.env.X_API_BEARER_TOKEN = "t";
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const db = new LedgerFake({ businesses: [business({})] });

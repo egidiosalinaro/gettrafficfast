@@ -36,7 +36,7 @@ import {
  * `run_visibility_check` answers `confirmation_required` with the number of
  * probes until it is sent again with `confirm: true`. The cadence is weekly
  * by default since 2026-11-24 (product features are on; the engines are the
- * deployment's own opt-in), so setting one back on after turning it off is
+ * deployment's keys), so setting one back on after turning it off is
  * not asked again: it needs the spend scope, nothing more.
  */
 

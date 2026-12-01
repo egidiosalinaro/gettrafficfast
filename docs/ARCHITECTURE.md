@@ -392,7 +392,7 @@ configuration. Adding a vendor is one file; switching vendors is one setting.
 
 | Provider | Interface | First implementation | Later |
 | --- | --- | --- | --- |
-| LLM | `generate<T>(prompt, schema, opts)` | Gemini; Claude (`lib/providers/llm/anthropic.ts`) as the opt-in fallback, `LLM_FALLBACK=anthropic`; the article writer can have its own primary, `LLM_WRITER_PROVIDER`; the article agents can alternate between providers by day, `LLM_ARTICLE_ROTATION` | OpenAI, routing for more roles |
+| LLM | `generate<T>(prompt, schema, opts)` | Gemini; Claude (`lib/providers/llm/anthropic.ts`) as the fallback when its key is set (`LLM_FALLBACK` names another or `none`); the article writer can have its own primary, `LLM_WRITER_PROVIDER`; the article agents can alternate between providers by day, `LLM_ARTICLE_ROTATION` | OpenAI, routing for more roles |
 | Images | `generate(prompt, aspect, quality)` | Google `gemini-*-image` (`lib/providers/images/google.ts`) | OpenAI (done), Ideogram, Flux, Fal |
 | Video | `search(query, intent)` | YouTube Data API | Vimeo, TikTok, Loom |
 | SERP | `search(keyword, language)` | Serper.dev (`SERPER_API_KEY`, optional) | multiple, with fallback |
@@ -714,7 +714,7 @@ makes a customer's own site citable and measures whether answer engines cite
 it, but planted nothing where those engines actually read, which is where
 AEO is won. Discovery now runs over three providers that degrade
 independently — Reddit's read-only API, GitHub's public search (issues and
-awesome-lists, no key, opt-in), and web search over the existing SERP provider
+awesome-lists, on with `GITHUB_TOKEN` or `PLACEMENTS_GITHUB=true`), and web search over the existing SERP provider
 scoped to Reddit, GitHub, LinkedIn, X and a set of communities — with one
 canonical identity per page so no thread becomes three rows. Qualification is
 deterministic rules first (own site, closed surfaces, stale, promotional, no

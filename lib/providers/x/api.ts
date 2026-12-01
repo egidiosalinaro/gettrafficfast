@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { providerOn } from "@/lib/providers/switch";
 
 /**
  * The official X API v2, read-only, with an app-only Bearer token.
@@ -21,8 +22,9 @@ import { z } from "zod";
  * them as configuration and correct them when the first invoice says
  * otherwise.
  *
- * Opt-in twice over, as every paid source is: `X_API_ENABLED=1` AND
- * `X_API_BEARER_TOKEN`. The key alone spends nothing.
+ * On when `X_API_BEARER_TOKEN` is set, like every provider
+ * (lib/providers/switch.ts); `X_API_ENABLED=false` turns it off despite the
+ * token. `X_API_MONTHLY_CAP_USD` bounds the spend.
  *
  * This file only speaks HTTP and classifies what X answered. It reads no
  * table and holds no cap; it is handed a `fetch` so tests never reach X.
@@ -88,10 +90,9 @@ export const DEFAULT_X_MONTHLY_CAP_USD = 20;
 
 type Env = Record<string, string | undefined>;
 
-/** True only when the platform opted in AND a token is there. */
+/** True when a token is there and `X_API_ENABLED` does not turn it off. */
 export function isXApiEnabled(env: Env = process.env): boolean {
-  const flag = (env.X_API_ENABLED ?? "").trim().toLowerCase();
-  return (flag === "1" || flag === "true") && Boolean(env.X_API_BEARER_TOKEN?.trim());
+  return providerOn("X_API_ENABLED", env.X_API_BEARER_TOKEN, env);
 }
 
 /**
@@ -759,7 +760,7 @@ function xInstant(at: Date): string {
   return at.toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-/** The client for this deployment, or null when the platform has not opted in. */
+/** The client for this deployment, or null when the X API is off. */
 export function xApiClientFromEnv(env: Env = process.env, options: Omit<XApiClientOptions, "token"> = {}): XApiClient | null {
   if (!isXApiEnabled(env)) return null;
   return new XApiClient({ ...options, token: (env.X_API_BEARER_TOKEN as string).trim() });

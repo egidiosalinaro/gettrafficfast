@@ -32,7 +32,8 @@ function claudeAnswers(model: string) {
 beforeEach(() => {
   setLlmProvider(null);
   vi.stubEnv("LLM_PROVIDER", "");
-  vi.stubEnv("LLM_FALLBACK", "");
+  // Both keys are set; without this Claude would stand behind Gemini by its key.
+  vi.stubEnv("LLM_FALLBACK", "none");
   vi.stubEnv("LLM_WRITER_PROVIDER", "");
   vi.stubEnv("LLM_ARTICLE_ROTATION", "");
   vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");

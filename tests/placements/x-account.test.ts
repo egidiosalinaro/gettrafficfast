@@ -194,9 +194,9 @@ describe("inside the daily X run", () => {
     expect(out.account).toMatchObject({ considered: 2, asked: 2, stored: 2 });
   });
 
-  it("with the key present but the platform not opted in, reads no account", async () => {
+  it("with the token present but X_API_ENABLED=false, reads no account", async () => {
     process.env.X_API_BEARER_TOKEN = "a-real-looking-token";
-    delete process.env.X_API_ENABLED;
+    process.env.X_API_ENABLED = "false";
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const db = new LedgerFake({ businesses: [{ id: SITE, user_id: USER, voice_settings: { findPostsOnX: true } }], x_account_metrics: [] });
     const out = await runXDaily({ admin: db as never, now: NOW });

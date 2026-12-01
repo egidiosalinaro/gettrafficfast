@@ -138,7 +138,7 @@ describe("the cap", () => {
     expect(searchRecent).not.toHaveBeenCalled();
   });
 
-  it("makes no call at all without a client (the platform has not opted in)", async () => {
+  it("makes no call at all without a client (the X API is off)", async () => {
     const db = new LedgerFake();
     const out = await meteredXCall({ supabase: db as never, client: null, worstCaseUsd: 0.1, capUsd: 20, run: search, now: NOW });
     expect(out).toMatchObject({ ok: false, reason: "disabled" });
@@ -168,8 +168,8 @@ describe("the billing pause", () => {
 });
 
 describe("what the screens read", () => {
-  it("is nothing while the platform has not opted in, and the cap line once the next search would cross it", async () => {
-    delete process.env.X_API_ENABLED;
+  it("is nothing while X_API_ENABLED turns it off, and the cap line once the next search would cross it", async () => {
+    process.env.X_API_ENABLED = "false";
     process.env.X_API_BEARER_TOKEN = "t";
     const db = new LedgerFake({ provider_spend: [{ provider: "x-api", month: "2026-11-01", cost_usd: 19.97, calls: 1, posts: 1 }] });
     const off = await readXApiStatus(db as never, NOW);

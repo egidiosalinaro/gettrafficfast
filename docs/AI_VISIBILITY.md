@@ -333,8 +333,8 @@ runs) are not on a screen any more; their numbers stay on the API
 
 Cadence is weekly by default since 2026-11-24 (it was off): the owner's
 decision that product features are on. The probes are the platform's cost,
-and the deployment's own opt-in still decides whether anything is asked: an
-engine exists only when its env settings switch it on (docs/CITATIONS.md),
+and the deployment's keys still decide whether anything is asked: an
+engine exists only when its key is set (docs/CITATIONS.md),
 so with none nothing runs. A run asks at most `maxQueriesPerRun` prompts (30
 by default) of each engine; the scheduler starts at most 50 runs a day.
 `off` is the person's opt-out and is kept. A site that never had a prompt

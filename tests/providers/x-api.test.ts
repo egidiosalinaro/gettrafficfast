@@ -28,18 +28,21 @@ function client(fetchImpl: typeof fetch, log = vi.fn()) {
   return { api: new XApiClient({ token: "test-token", fetchImpl, log }), log };
 }
 
-describe("opt-in", () => {
-  it("is off with the token alone, off with the flag alone, on with both", () => {
-    expect(isXApiEnabled({ X_API_BEARER_TOKEN: "t" })).toBe(false);
+describe("on by its token", () => {
+  it("is on with the token alone, off without it, off when X_API_ENABLED turns it off", () => {
+    expect(isXApiEnabled({ X_API_BEARER_TOKEN: "t" })).toBe(true);
+    expect(isXApiEnabled({ X_API_BEARER_TOKEN: "  " })).toBe(false);
     expect(isXApiEnabled({ X_API_ENABLED: "1" })).toBe(false);
-    expect(isXApiEnabled({ X_API_ENABLED: "0", X_API_BEARER_TOKEN: "t" })).toBe(false);
     expect(isXApiEnabled({ X_API_ENABLED: "1", X_API_BEARER_TOKEN: "t" })).toBe(true);
-    expect(isXApiEnabled({ X_API_ENABLED: "true", X_API_BEARER_TOKEN: "t" })).toBe(true);
+    for (const off of ["0", "false", "off", "no", " FALSE "]) {
+      expect(isXApiEnabled({ X_API_ENABLED: off, X_API_BEARER_TOKEN: "t" }), off).toBe(false);
+    }
   });
 
-  it("builds no client when the platform has not opted in, whatever key is there", () => {
-    expect(xApiClientFromEnv({ X_API_BEARER_TOKEN: "t" })).toBeNull();
-    expect(xApiClientFromEnv({ X_API_ENABLED: "1", X_API_BEARER_TOKEN: "t" })).toBeInstanceOf(XApiClient);
+  it("builds a client from the token, none without it or when switched off", () => {
+    expect(xApiClientFromEnv({ X_API_BEARER_TOKEN: "t" })).toBeInstanceOf(XApiClient);
+    expect(xApiClientFromEnv({})).toBeNull();
+    expect(xApiClientFromEnv({ X_API_ENABLED: "false", X_API_BEARER_TOKEN: "t" })).toBeNull();
   });
 
   it("reads the monthly cap, $20 by default, and never lifts it on a typo", () => {

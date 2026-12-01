@@ -231,7 +231,7 @@ function configuredEngines(): string[] {
 
 export interface GrowthOptions {
   days: GrowthDays;
-  /** The platform's X API opt-in, passed in so this module reads no environment for it. */
+  /** Whether the platform's X API is on, passed in so this module reads no environment for it. */
   xApiEnabled: boolean;
   now?: Date;
   /** The configured engines; the providers' registry unless a test passes them. */

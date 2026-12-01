@@ -163,7 +163,7 @@ export const VoiceSettings = z.object({
    * sites can be marketed from two accounts.
    *
    * The X features themselves have no per-site switch since 2026-11-24: they
-   * run for every site when the platform has the X API on (`X_API_ENABLED`).
+   * run for every site when the platform has the X API on (its token is set).
    * A `findPostsOnX` key stored by an older version is ignored.
    */
   xHandle: XHandle.nullable().default(null),

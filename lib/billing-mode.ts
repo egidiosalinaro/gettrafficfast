@@ -12,7 +12,7 @@
  * leaves billing on, so production can never lose its paywall by accident.
  * Only the access question changes. The per-account spending ceilings
  * (lib/limits/), the daily draft and correction caps and every provider
- * opt-in stay exactly as they are: running without billing is not running
+ * cap stay exactly as they are: running without billing is not running
  * without cost controls.
  *
  * Server-only: the variable is not NEXT_PUBLIC_, so a client component never

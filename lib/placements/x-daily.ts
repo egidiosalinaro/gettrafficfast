@@ -18,8 +18,8 @@ import { backfillReferencedPosts, type ReferencedBackfillOutcome } from "./x-ref
  * accounts' search, rules, qualify, draft; the close accounts are part of
  * every site's run since 2026-11-24, docs/PLACEMENTS.md "Close accounts").
  *
- * Every site takes part when the platform has the X API on (`X_API_ENABLED`
- * and a token): there is no per-site switch since 2026-11-24. Its owner must
+ * Every site takes part when the platform has the X API on (its token is
+ * set): there is no per-site switch since 2026-11-24. Its owner must
  * pay; the search, which leads to model calls, also needs the owner under
  * their daily AI spend limit and the model accounts able to pay. At most
  * X_MAX_BUSINESSES_PER_RUN sites are searched a run, the ones searched

@@ -30,8 +30,8 @@ import {
  * posts and reply numbers from the X API").
  *
  * Every call to X goes through `meteredXCall`, which, in this order:
- *   1. refuses when the platform has not opted in (`X_API_ENABLED=1` and a
- *      token): the key alone spends nothing;
+ *   1. refuses when the X API is off (no `X_API_BEARER_TOKEN`, or
+ *      `X_API_ENABLED=false`);
  *   2. refuses while X's billing pause holds (one `provider_pauses` row of
  *      kind "x-api", an hour, renewed by every billing refusal);
  *   3. reserves the call's worst case (results asked for × the unit price)
@@ -340,7 +340,7 @@ export async function meteredXCall<T extends XBilled = XCallResult, C = XApiClie
     return {
       ok: false,
       reason: "disabled",
-      message: params.disabledMessage ?? "The X API is not turned on for this deployment (X_API_ENABLED=1 and X_API_BEARER_TOKEN).",
+      message: params.disabledMessage ?? "The X API is off for this deployment (no X_API_BEARER_TOKEN, or X_API_ENABLED=false).",
     };
   }
 
@@ -403,7 +403,7 @@ export async function meteredXCall<T extends XBilled = XCallResult, C = XApiClie
 // ── What the screens show ───────────────────────────────────────────────────
 
 export interface XApiStatus {
-  /** The platform opted in. False: nothing about X is shown or spent. */
+  /** The X API is on (its token is set). False: nothing about X is shown or spent. */
   enabled: boolean;
   capUsd: number;
   /** The month's estimated spend; null when the ledger could not be read. */

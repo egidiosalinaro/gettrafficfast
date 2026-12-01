@@ -54,8 +54,8 @@ concurrency, retries and time budgets are configured once.
   before its own time budget ends and releases the lock. A killed function
   is not what frees the job. The Placements card stays on "writing" and
   keeps asking until the draft is there or the job's own reason is.
-- **A failed call gets a second vendor, when one is switched on.** With
-  `LLM_FALLBACK=anthropic`, any request Gemini fails, for any reason (credits
+- **A failed call gets a second vendor, when its key is set.** With
+  `ANTHROPIC_API_KEY` set (or `LLM_FALLBACK=anthropic`), any request Gemini fails, for any reason (credits
   depleted, a refused key, a key that is not set, an outage, an answer that
   never matched the schema), goes once to Claude with the same prompt, tier
   and options. Every text use takes this path: outline, writing, AEO audit,
@@ -70,8 +70,11 @@ concurrency, retries and time budgets are configured once.
   not retried elsewhere. Both sides are built on first need, so a missing
   `ANTHROPIC_API_KEY` never stops Gemini (it shows up next to Gemini's
   reason when it was needed), and a missing `GEMINI_API_KEY` is one more
-  failure Claude takes. Without `LLM_FALLBACK` a missing Gemini key fails
-  the call as it always did.
+  failure Claude takes. With no second key, or `LLM_FALLBACK=none`, a
+  missing Gemini key fails the call as it always did. A call Claude rescued
+  is not a billing refusal of the layer: it leaves an `llm.fallback` warning
+  in the logs, and the operator alert (`lib/llm-billing.ts`) fires only when
+  both sides cannot pay.
   Citation probes and image generation do not fall back: a probe answered
   by another engine would be recorded as the wrong engine's rate, and
   Claude does not render images.
@@ -556,20 +559,20 @@ development.
 | `LLM_PROVIDER` | `gemini` | Which provider implementation to use (`gemini` or `anthropic`) |
 | `LLM_MODEL_FAST` | `gemini-2.5-flash` | Gemini model behind the `fast` tier |
 | `LLM_MODEL_QUALITY` | `gemini-2.5-pro` | Gemini model behind the `quality` tier |
-| `LLM_FALLBACK` | unset | `anthropic` (or `claude`) sends any request the primary failed to Claude. Off unless set: a key being present is not consent to spend |
+| `LLM_FALLBACK` | the other provider whose key is set | Who takes any request the primary failed: unset, the other provider with a key (Claude behind Gemini when `ANTHROPIC_API_KEY` is set, since 2026-12-01); `anthropic` (or `claude`) or `gemini` names it; `none` (or `false`, `off`) keeps the primary alone |
 | `LLM_WRITER_PROVIDER` | unset | `anthropic` (or `claude`) or `gemini`: the article writer and its revision ask this provider first; the default primary stands behind them. Every other agent is unaffected. Naming it is the consent to spend on it. Ignored for the article agents while `LLM_ARTICLE_ROTATION` is set |
 | `LLM_ARTICLE_ROTATION` | unset | A comma list of providers, e.g. `gemini,anthropic`: every article agent asks the provider of the UTC day first (day number mod list length), the next one in the list stands behind it, and a job keeps the arm it started with. Takes precedence over `LLM_WRITER_PROVIDER` for the article agents. Naming a provider is the consent to spend on it. See "The article rotation" |
-| `ANTHROPIC_API_KEY` | unset | Claude key, read for writing only when `LLM_PROVIDER`, `LLM_FALLBACK`, `LLM_WRITER_PROVIDER` or `LLM_ARTICLE_ROTATION` names `anthropic`. Its presence alone turns on Claude as an answer engine of the citation checks (`CITATIONS_CLAUDE=false` turns it off; docs/CITATIONS.md) |
+| `ANTHROPIC_API_KEY` | unset | Claude key. Its presence makes Claude the fallback behind Gemini (unless `LLM_FALLBACK` says otherwise); `LLM_PROVIDER`, `LLM_WRITER_PROVIDER` or `LLM_ARTICLE_ROTATION` give it more. Its presence alone also turns on Claude as an answer engine of the citation checks (`CITATIONS_CLAUDE=false` turns it off; docs/CITATIONS.md) |
 | `ANTHROPIC_MODEL_FAST` | `claude-haiku-5-5` | Claude model behind the `fast` tier ($0.10 / $0.50 per 1M tokens in / out, prompts up to 100K tokens). `claude-haiku-4-5` ($1 / $5) stays in the chain behind it |
 | `ANTHROPIC_MODEL_QUALITY` | `claude-sonnet-5-5` | Claude model behind the `quality` tier ($2 / $10) |
 | `AGENT_BUDGET_USD` | `0.50` | Ceiling per article, across every agent and retry. Not a finite number above 0: the default, logged |
 | `ACCOUNT_DAILY_SPEND_USD` | `5` | Daily AI spend ceiling of every account without its own (Settings → Billing, $1 to $100). Not a finite number above 0: the default, logged (`spend.invalid_env`) |
 | `OPERATOR_EMAIL` | `CONTACT_EMAIL` | Where operator alerts go (LLM billing refusal, once a day) |
 | `CONTENT_TRACE` | unset | `1` forces verbose tracing in production |
-| `IMAGE_PROVIDER` | `imagen` | Default image provider (per-business override in settings) |
-| `OPENAI_API_KEY` | unset | Enables the `openai` image provider (used only with `IMAGE_PROVIDER=openai`). Its presence alone turns on ChatGPT as an answer engine of the citation checks (`CITATIONS_CHATGPT=false` turns it off; docs/CITATIONS.md) |
+| `IMAGE_PROVIDER` | `imagen` (`openai` when only `OPENAI_API_KEY` is set) | Default image provider (per-business override in settings). Images are on when its key is set; `IMAGES_ENABLED=false` turns them off |
+| `OPENAI_API_KEY` | unset | Key of the `openai` image provider (the default when no `GEMINI_API_KEY`, or a site's pick). Its presence alone turns on ChatGPT as an answer engine of the citation checks (`CITATIONS_CHATGPT=false` turns it off; docs/CITATIONS.md) |
 | `YOUTUBE_API_KEY` | unset | Enables video enrichment |
-| `X_API_ENABLED` | unset | `1` (or `true`) turns the official X API on for the platform: the daily X search (job `x-post-discovery`, LLM-bound like discovery), the daily read of posted replies' numbers, and the 5-minute search for the link of a reply marked as posted (`/api/cron/x-reply-links`, at most 10 searches a run; docs/PLACEMENTS.md, "The link of your reply, found on X"). Needs `X_API_BEARER_TOKEN` too; the token alone spends nothing. No per-site switch since 2026-11-24: every site whose owner pays takes part, under per-site and per-run bounds and the monthly cap (docs/PLACEMENTS.md, "What bounds the cost now"). docs/PLACEMENTS.md, "Fresh posts and reply numbers from the X API" |
+| `X_API_ENABLED` | unset | Optional kill switch: `false` (or `0`, `off`) turns the official X API off despite the token. Unset, the X API is on when `X_API_BEARER_TOKEN` is set (since 2026-12-01), for the daily X search (job `x-post-discovery`, LLM-bound like discovery), the daily read of posted replies' numbers, and the 5-minute search for the link of a reply marked as posted (`/api/cron/x-reply-links`, at most 10 searches a run; docs/PLACEMENTS.md, "The link of your reply, found on X"). The monthly cap bounds the spend. No per-site switch since 2026-11-24: every site whose owner pays takes part, under per-site and per-run bounds and the monthly cap (docs/PLACEMENTS.md, "What bounds the cost now"). docs/PLACEMENTS.md, "Fresh posts and reply numbers from the X API" |
 | `X_API_BEARER_TOKEN` | unset | X's app-only Bearer token. Read-only use: recent search and lookup by ids; no write endpoint is ever called |
 | `X_API_MONTHLY_CAP_USD` | `20` | Hard cap on the platform's estimated X spend per calendar month (UTC), checked before every call against `provider_spend`. Not a number ≥ 0: the default. At the cap X calls stop until the 1st, with one operator alert a month |
 

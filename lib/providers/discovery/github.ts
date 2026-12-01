@@ -2,6 +2,7 @@ import { canonicalTarget } from "./canonical";
 import { retryAfterSecondsFrom } from "@/lib/providers/http";
 import { Discussion, DiscoveryProvider, DiscoveryProviderError, DiscoveryQuery } from "./types";
 import { SITE_URL } from "@/lib/site";
+import { switchedOff } from "@/lib/providers/switch";
 
 /**
  * GitHub, over the public REST search API.
@@ -13,10 +14,10 @@ import { SITE_URL } from "@/lib/site";
  * request: proposing the text is the product's job, submitting it is a
  * person's (docs/PLACEMENTS.md).
  *
- * Free, no key required, but opt-in like every other discovery surface:
- * what it finds is then judged by a paid model call, and a cost must never
- * switch itself on. PLACEMENTS_GITHUB=true enables it; GITHUB_TOKEN enables it
- * too and raises the ceiling. Unauthenticated search is limited to 10 requests
+ * Free, no key required. Like every provider it is on when its key is set
+ * (GITHUB_TOKEN, which also raises the ceiling; lib/providers/switch.ts);
+ * without a token PLACEMENTS_GITHUB=true turns it on, and
+ * PLACEMENTS_GITHUB=false turns it off either way. Unauthenticated search is limited to 10 requests
  * a minute per address, so the provider keeps its own sliding window and
  * refuses — with a Retry-After — before GitHub has to.
  */
@@ -26,8 +27,8 @@ const USER_AGENT = `gettrafficfast-discovery (+${SITE_URL})`;
 const EXCERPT_LIMIT = 600;
 
 export function isGitHubDiscoveryEnabled(): boolean {
-  if (process.env.PLACEMENTS_GITHUB === "false") return false;
-  return process.env.PLACEMENTS_GITHUB === "true" || Boolean(process.env.GITHUB_TOKEN);
+  if (switchedOff(process.env.PLACEMENTS_GITHUB)) return false;
+  return process.env.PLACEMENTS_GITHUB === "true" || Boolean(process.env.GITHUB_TOKEN?.trim());
 }
 
 export interface GitHubIssueItem {

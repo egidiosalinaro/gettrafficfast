@@ -15,7 +15,8 @@ import {
  * its answer cites (`url_citation` annotations on the output text).
  *
  * On when `OPENAI_API_KEY` is set (`CITATIONS_CHATGPT=false` turns it off).
- * Images do not ride on that key: they stay on IMAGE_PROVIDER.
+ * The same key renders images for a site whose image provider is OpenAI
+ * (lib/providers/images/registry.ts).
  *
  * Only the pages the answer cites are sources. The search step may read more
  * pages than it cites; a page that was read but not cited was not cited, and

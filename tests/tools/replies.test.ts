@@ -468,7 +468,7 @@ describe("the manual workflow", () => {
       expect(await call(linked, "mark_reply_posted", { targetId: T_OPEN, link: MY_REPLY })).toMatchObject({ ok: true, output: { xHandleNeeded: false } });
 
       // Without the platform's X API, nothing is asked either.
-      delete process.env.X_API_ENABLED;
+      process.env.X_API_ENABLED = "false";
       expect(await call(seed(), "mark_reply_posted", { targetId: T_OPEN })).toMatchObject({ ok: true, output: { xHandleNeeded: false } });
     } finally {
       process.env = env;

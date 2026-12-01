@@ -14,6 +14,8 @@
 
 // One implementation per concern: the platform already has a single notion of
 // "the identity of a site", and citations use exactly that one.
+import { providerOn } from "@/lib/providers/switch";
+
 export { domainOf } from "@/lib/providers/serp/types";
 
 export interface CitationQuery {
@@ -82,13 +84,11 @@ export class CitationProviderError extends Error {
 export { retryAfterSecondsFrom } from "@/lib/providers/http";
 
 /**
- * An answer engine is on when its key is present (the owner's decision,
- * 2026-12-01: the founder pastes a key and nothing else). The operator can
- * still turn one off with `CITATIONS_<ENGINE>=false`. What bounds the spend
- * is the sweeps' caps, not a switch (docs/CITATIONS.md, "Cost per engine per
- * week").
+ * An answer engine is on when its key is present, like every provider
+ * (lib/providers/switch.ts). The operator can still turn one off with
+ * `CITATIONS_<ENGINE>=false`. What bounds the spend is the sweeps' caps
+ * (docs/CITATIONS.md, "Cost per engine per week").
  */
 export function engineEnabled(switchName: string, key: string | undefined): boolean {
-  if (!key?.trim()) return false;
-  return (process.env[switchName] ?? "").trim().toLowerCase() !== "false";
+  return providerOn(switchName, key);
 }

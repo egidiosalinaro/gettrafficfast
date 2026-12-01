@@ -41,8 +41,7 @@ export const AeoSettings = z.object({
   /**
    * Weekly by default since 2026-11-24 (the owner: product features are on).
    * The probes are the platform's: which engines exist is the deployment's
-   * own opt-in (an engine is configured only by its env settings,
-   * docs/CITATIONS.md), so with none nothing is asked. "off" is the person's
+   * keys (an engine is on when its key is set, docs/CITATIONS.md), so with none nothing is asked. "off" is the person's
    * opt-out and is kept; "monthly" asks less.
    */
   cadence: z.enum(AEO_CADENCES).default("weekly"),

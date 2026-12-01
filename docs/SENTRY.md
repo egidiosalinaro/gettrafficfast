@@ -52,7 +52,7 @@ dedupe lives in `operator_alerts`; LLM-bound jobs are held, not failed,
 while `provider_pauses` says so (`docs/AGENT_RUNTIME.md`, "When the model
 accounts cannot pay").
 
-With `LLM_FALLBACK=anthropic` a Gemini failure goes to Claude first, and a
+With `ANTHROPIC_API_KEY` set (Claude behind Gemini) a Gemini failure goes to Claude first, and a
 rescued call is not an error: it leaves an `llm.fallback` warning in the
 function logs and a Claude model on its `agent_runs` row. Only when both fail
 does the step fail, with both reasons in one message. That error is captured

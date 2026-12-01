@@ -94,8 +94,8 @@ export interface ServiceProvider {
  * The providers that process personal data for the hosted service at
  * gettrafficfa.st, as enabled in production on LEGAL_LAST_UPDATED (checked
  * against the production environment's variable names, not their values).
- * OpenAI and Perplexity are listed ahead of their keys: an answer engine turns
- * on when its key is pasted, with no code change (docs/LEGAL.md).
+ * Perplexity is listed ahead of its key: a provider turns on when its key is
+ * pasted, with no code change (docs/LEGAL.md).
  */
 export const SERVICE_PROVIDERS: readonly ServiceProvider[] = [
   {
@@ -157,8 +157,9 @@ export const SERVICE_PROVIDERS: readonly ServiceProvider[] = [
   {
     id: "openai",
     name: "OpenAI (API)",
-    purpose: "The sampled ChatGPT answer checks: asking ChatGPT, with web search, the questions your site should be cited for.",
-    data: "The question asked: one of your site's keywords or a question you chose for it. No account data.",
+    purpose:
+      "The sampled ChatGPT answer checks: asking ChatGPT, with web search, the questions your site should be cited for. Article images, for a site whose image provider is set to OpenAI.",
+    data: "The question asked: one of your site's keywords or a question you chose for it. For images, the scene to draw, written from the article, and your image style. No account data.",
     privacyUrl: "https://openai.com/policies/privacy-policy/",
     evidence: { file: "lib/providers/citations/chatgpt.ts", contains: "api.openai.com" },
   },
@@ -234,20 +235,19 @@ export const PUBLIC_SOURCES: readonly { id: PublicSourceId; name: string }[] = [
   { id: "devto", name: "DEV" },
 ];
 
-export type DisabledId = "openai-images" | "reddit-api" | "resend";
+export type DisabledId = "reddit-api" | "resend";
 
 /**
  * Integrations present in the code that the hosted service does not use
- * today (their opt-in variables are not set in production). Self-hosters may
- * switch them on; the hosted service lists one in SERVICE_PROVIDERS before
- * it does.
+ * today (their keys are not set in production). Self-hosters turn one on by
+ * setting its key; the hosted service lists one in SERVICE_PROVIDERS before
+ * its key is set.
  */
 export const DISABLED_INTEGRATIONS: readonly {
   id: DisabledId;
   name: string;
   evidence: { file: string; contains: string };
 }[] = [
-  { id: "openai-images", name: "OpenAI (image generation)", evidence: { file: "lib/providers/images/openai.ts", contains: "api.openai.com" } },
   { id: "reddit-api", name: "Reddit Data API", evidence: { file: "lib/providers/discovery/reddit.ts", contains: "oauth.reddit.com" } },
   { id: "resend", name: "Resend (notification emails)", evidence: { file: "lib/notifications/email.ts", contains: "api.resend.com" } },
 ];
@@ -269,6 +269,7 @@ const INTERNAL: ModuleDisclosure = { kind: "internal" };
 export const PROVIDER_MODULES: Record<string, ModuleDisclosure> = {
   "lib/providers/http.ts": INTERNAL,
   "lib/providers/safe-fetch.ts": INTERNAL,
+  "lib/providers/switch.ts": INTERNAL,
   "lib/providers/analytics/search-console.ts": { kind: "provider", ids: ["google-search-console"] },
   "lib/providers/analytics/types.ts": INTERNAL,
   "lib/providers/avatars/public.ts": { kind: "provider", ids: ["unavatar"] },
@@ -287,7 +288,7 @@ export const PROVIDER_MODULES: Record<string, ModuleDisclosure> = {
   "lib/providers/discovery/types.ts": INTERNAL,
   "lib/providers/discovery/web-search.ts": { kind: "provider", ids: ["serper"] },
   "lib/providers/images/google.ts": { kind: "provider", ids: ["google-gemini"] },
-  "lib/providers/images/openai.ts": { kind: "disabled", id: "openai-images" },
+  "lib/providers/images/openai.ts": { kind: "provider", ids: ["openai"] },
   "lib/providers/images/registry.ts": INTERNAL,
   "lib/providers/images/types.ts": INTERNAL,
   "lib/providers/llm/anthropic.ts": { kind: "provider", ids: ["anthropic"] },

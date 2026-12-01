@@ -121,7 +121,7 @@ describe("the handle the person gave (xHandle, 2026-11-24)", () => {
     expect(await xHandleNeededFor(client, "new-site", { ...reply, publishedUrl: "https://x.com/me/status/1" })).toBe(false);
     expect(await xHandleNeededFor(client, "new-site", { ...reply, surface: "reddit" })).toBe(false);
     expect(await xHandleNeededFor(client, "new-site", { ...reply, status: "drafted" })).toBe(false);
-    delete process.env.X_API_ENABLED;
+    process.env.X_API_ENABLED = "false";
     expect(await xHandleNeededFor(client, "new-site", reply)).toBe(false);
     process.env = env;
   });

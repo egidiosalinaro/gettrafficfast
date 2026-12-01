@@ -34,13 +34,13 @@ export function getDiscoveryProviders(): DiscoveryProvider[] {
     );
   }
 
-  // Free public API, opt-in like the others (PLACEMENTS_GITHUB=true or a
-  // GITHUB_TOKEN): what it finds is judged by a paid model call.
+  // Free public API: on with a GITHUB_TOKEN, or PLACEMENTS_GITHUB=true
+  // without one; what it finds is judged by a paid model call.
   if (isGitHubDiscoveryEnabled()) {
     providers.push(new GitHubDiscoveryProvider(process.env.GITHUB_TOKEN || null));
   }
 
-  // The SERP vendor is already an opt-in paid key (SERPER_API_KEY); reusing it
+  // The SERP vendor is already on by its key (SERPER_API_KEY); reusing it
   // for discovery adds scopes, not a vendor.
   const serp = getSerpProvider();
   if (serp) providers.push(new WebSearchDiscoveryProvider(serp));

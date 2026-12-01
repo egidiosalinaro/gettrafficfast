@@ -32,7 +32,7 @@ const OUT_DIR = path.join(process.cwd(), "public", "style-previews");
 const PREVIEW_WIDTH = 640;
 
 async function main() {
-  const provider = getImageProvider(process.env.IMAGE_PROVIDER || "imagen");
+  const provider = getImageProvider();
   await mkdir(OUT_DIR, { recursive: true });
 
   let failures = 0;

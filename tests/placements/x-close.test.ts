@@ -228,7 +228,7 @@ describe("the close step of the daily X job", () => {
     const searchRecent = vi.spyOn(XApiClient.prototype, "searchRecent");
     const empty = seed({ placement_targets: [] });
     expect(await step("close").run(ctx(empty))).toMatchObject({ handles: [], calls: 0 });
-    delete process.env.X_API_ENABLED;
+    process.env.X_API_ENABLED = "false";
     expect(await step("close").run(ctx(seed()))).toEqual({ skipped: "the X API is not turned on for this deployment" });
     expect(searchRecent).not.toHaveBeenCalled();
     searchRecent.mockRestore();
