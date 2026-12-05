@@ -115,7 +115,6 @@ const RULES = [
   "- GTF never posts on its own, and you never post without my yes: you give me the link, I post it myself. The one exception is Post on X, only where the step below offers it, and only after I say yes to that exact reply.",
   "- A reply names no product and carries no link. Never add either.",
   "- Say only what the tools return. A null is \"not measured\", never 0. No guessed numbers, no dollar amounts.",
-  "- No new draft or rewrite unless I ask for it or say yes to your offer: each one uses one of the day's capped drafts.",
 ];
 
 function grantLines(caller: PromptCaller): string[] {
@@ -186,7 +185,7 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
       "   - When a draft is an original Reddit post (variant original post, not a reply), the first line is the title and the rest is the text. I submit it on the subreddit myself. Reddit removes replies from a profile that has not published, so this post goes first, and it names no product. When I say I posted it, call mark_original_post_published with the targetId and draftId. The thread stays open for the reply.",
       "   - Fix: ask me what is wrong, in my words, then call correct_reply_draft with the draftId and that reason (one rewrite, judged again, capped daily). Show the new draft and ask again. If I would rather change the words myself, use edit_reply_draft.",
       "   - Skip: call dismiss_reply_target, with my reason if I give one. \"Not now\" is snooze_reply_target (7 days unless I say otherwise).",
-      "   - No draft yet: say so, and offer draft_reply (it uses one of the day's capped drafts) or write_own_reply with my own words.",
+      "   - No draft yet: call draft_reply right away, without asking (it is included in the plan; when the day's cap is reached it says so, and you tell me), then show the draft. If I give you my own words instead, use write_own_reply.",
       "   Stop when To do is empty or when I say stop.",
       "",
       "3. Post of the day: if get_today's postOfTheDay has drafts, show each one: its kindLabel, its body exactly as it would go out, and what it was made from (sources). Ask me: post it, edit it or skip it. Only on my yes to that exact text, and only when this connection has the Write permission, call post_on_x with postDraftId and confirm true, and give me the link it returns; without Write, point me to Today (/today) to press Post on X. Edit: ask me for my words and call edit_x_post_draft, then show it and ask again. Skip: skip_x_post_draft. If drafts is empty and note is set, say the note in one line. If I ask what was posted before, list_x_post_drafts with status posted. Never post it without my yes.",

@@ -911,8 +911,9 @@ Both say, in the text Claude reads: GTF and Claude never post on their own
 (Claude hands over the link, the person posts; the one exception is Post on
 X where the daily routine offers it, after the person's yes to that reply); a reply names
 no product and carries no link; only what the tools return, a null is "not
-measured", no dollar amounts; no new draft or rewrite unless the person
-asks for it (each uses one of the day's capped drafts). The text follows
+measured", no dollar amounts; a missing draft is written right away,
+without asking (included in the plan; the day's cap, when reached, is said
+in words). The text follows
 the grant: a read-only connection is told that approving, skipping and
 marking need Write, so Claude says so rather than calling and failing. The text follows the site too: with `site` (a name,
 domain or id), Claude is told to pass it on every tool call; without it, a
