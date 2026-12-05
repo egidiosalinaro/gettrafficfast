@@ -8,7 +8,7 @@ import { customerData } from "./support";
 
 /**
  * "Find places from the last run", as a tool and as the screen's route.
- * Pinned: it is a free write (no spend scope, no paywall, no confirm); it
+ * Pinned: it is a free write (write only, no paywall, no confirm); it
  * reads the caller's site and nobody else's; it writes reply targets and
  * nothing more (no job, no draft, no probe); a read key cannot call it; with
  * no finished run it says what to do first; and the route answers the same
@@ -75,7 +75,7 @@ function seed(over: { run?: boolean } = {}) {
   return db;
 }
 
-type Scope = "read" | "write" | "spend";
+type Scope = "read" | "write";
 const call = (db: FakeSupabase, scopes?: Scope[]) => runTool(apiCaller(db, scopes ? { scopes } : {}), "find_places_from_last_run", {});
 
 let quiet: Array<ReturnType<typeof vi.spyOn>>;
@@ -90,7 +90,7 @@ afterEach(() => quiet.forEach((spy) => spy.mockRestore()));
 describe("find_places_from_last_run, as the catalogue describes it", () => {
   const tool = TOOLS.get("find_places_from_last_run");
 
-  it("is a free write: no spend scope, no paywall, no confirm, not destructive", () => {
+  it("is a free write: write only, no paywall, no confirm, not destructive", () => {
     expect(tool).toBeDefined();
     if (!tool) return;
     expect(describeTool(tool)).toMatchObject({ scopes: ["write"], paid: false, subscription: true });

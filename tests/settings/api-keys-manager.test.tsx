@@ -9,7 +9,7 @@ import { ApiKeysManager, type ApiKeyRow } from "@/components/settings/api-keys-m
  * Settings → API keys, rendered. What is pinned: the MCP endpoint and the
  * Claude Code line are on the page; a live key shows its name, prefix,
  * site, scopes and when it was last used, never a secret; revoked keys are
- * listed apart; and spending is not ticked by default.
+ * listed apart; and a new key offers Read and Write only, both ticked.
  */
 
 const MCP = "https://gettrafficfa.st/api/mcp";
@@ -52,7 +52,7 @@ describe("ApiKeysManager", () => {
     const html = renderToStaticMarkup(
       <ApiKeysManager
         keys={[
-          key({ businessId: "site-1", scopes: ["read", "write", "spend"], lastUsedAt: "2026-11-09T12:30:00.000Z" }),
+          key({ businessId: "site-1", scopes: ["read", "write"], lastUsedAt: "2026-11-09T12:30:00.000Z" }),
           key({ id: "k-2", name: "Old script", prefix: "gtf_Zz00", revokedAt: "2026-11-01T08:00:00.000Z" }),
         ]}
         sites={[SITE]}
@@ -64,21 +64,21 @@ describe("ApiKeysManager", () => {
     expect(html).toContain(`claude mcp add --transport http gettrafficfast ${MCP} --header &quot;Authorization: Bearer gtf_…&quot;`);
     expect(html).toContain("gtf_AbCd…");
     expect(html).toContain("Only Acme");
-    expect(html).toContain("spend");
+    expect(html).toContain(">write<");
     expect(html).toContain("Last used 2026-11-09 12:30 UTC");
     expect(html).toContain("Revoked keys (1)");
     expect(html).toContain("revoked 2026-11-01 08:00 UTC");
   });
 
-  it("starts a new key with read and write, and spending and publishing unticked", () => {
+  it("starts a new key with two choices, Read and Write, both ticked, and no Spend or Publish", () => {
     const html = renderToStaticMarkup(<ApiKeysManager keys={[]} sites={[SITE]} mcpUrl={MCP} toolsUrl={TOOLS} />);
     expect(html).toContain("No live keys yet.");
     const checked = [...html.matchAll(/role="checkbox" aria-checked="(true|false)"/g)].map((m) => m[1]);
-    expect(checked).toEqual(["true", "true", "false", "false"]);
-    // Publish can be ticked now that publish_article exists; nothing is disabled.
+    expect(checked).toEqual(["true", "true"]);
     expect(html).not.toMatch(/role="checkbox"[^>]*\sdisabled=""/);
     expect(html).not.toContain("data-disabled");
-    expect(html).toContain("Publish an article to your site");
+    expect(html).toContain("Change your data and do the work: drafts, articles, publishing, posting on X when you confirm.");
+    expect(html).not.toMatch(/\bSpend\b|\bPublish\b/);
   });
 
   it("shows each key's calls over the last 7 days, never the model cost in dollars", () => {

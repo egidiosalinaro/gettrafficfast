@@ -8,7 +8,7 @@ import { customerData } from "./support";
  * owner-scoped service role. Pinned: each calls the keywords page's own
  * function (lib/keywords/manage.ts) and answers in its declared shape; an id
  * of site B or of another account is refused before anything is written,
- * including one foreign id among several; suggest_keywords is paid (spend
+ * including one foreign id among several; suggest_keywords is paid (write
  * scope, subscription) and saves nothing.
  */
 
@@ -53,7 +53,7 @@ function seed() {
   return db;
 }
 
-const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write" | "spend">) =>
+const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write">) =>
   runTool(apiCaller(db, scopes ? { scopes } : {}), name, input);
 
 const kw = (db: FakeSupabase, id: string) => db.tables.keywords.find((k) => k.id === id);
@@ -223,12 +223,12 @@ describe("suggest_keywords", () => {
     expect(await call(db, "suggest_keywords", {})).toMatchObject({ ok: false, status: 400, error: { code: "invalid_input" } });
   });
 
-  it("is paid: the spend scope, then the subscription, before any model call", async () => {
+  it("is paid: the write scope, then the subscription, before any model call", async () => {
     const db = seed();
-    expect(await call(db, "suggest_keywords", { seeds: ["x"] }, ["read", "write"])).toMatchObject({
+    expect(await call(db, "suggest_keywords", { seeds: ["x"] }, ["read"])).toMatchObject({
       ok: false,
       status: 403,
-      error: { code: "forbidden_scope", message: "suggest_keywords needs a key with the spend scope." },
+      error: { code: "forbidden_scope", message: "suggest_keywords needs a key with the write scope." },
     });
     mocks.subscribed = false;
     expect(await call(db, "suggest_keywords", { seeds: ["x"] })).toMatchObject({

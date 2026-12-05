@@ -1,6 +1,7 @@
 /**
  * The tools as the public docs list them (`/docs#tools`), grouped by what a
- * call can do to the account: read, change, start paid work, publish. The
+ * call can do to the account: read, change, start AI work, publish. Two
+ * permissions only: Read for the first group, Write for the other three. The
  * list is the registry itself (`lib/tools/registry.ts`), passed in by the
  * page, so a tool added there is in the docs on the next deploy and a tool
  * removed is gone: there is no second list to forget.
@@ -14,7 +15,7 @@ export interface DocTool {
 }
 
 export interface DocToolGroup {
-  id: "read" | "write" | "spend" | "publish";
+  id: "read" | "write" | "ai" | "publish";
   title: string;
   /** One line under the title: what the group needs. */
   note: string;
@@ -24,28 +25,29 @@ export interface DocToolGroup {
 interface ToolLike {
   name: string;
   title: string;
-  scope: "read" | "write" | "publish";
+  scope: "read" | "write";
   paid: boolean;
+  publishes?: boolean;
 }
 
 const GROUPS: ReadonlyArray<Omit<DocToolGroup, "tools">> = [
   { id: "read", title: "Read", note: "Reads what is stored. The Read permission.", },
   { id: "write", title: "Change", note: "Changes your own data, no AI work. The Write permission.", },
   {
-    id: "spend",
+    id: "ai",
     title: "Start AI work",
-    note: "A model call or a job that makes one, included in your plan within its daily limits. Write and Spend, and an active plan.",
+    note: "A model call or a job that makes one, included in your plan within its daily limits. The Write permission.",
   },
   {
     id: "publish",
     title: "Publish",
-    note: "Puts an article live on your own connected site. The Publish permission.",
+    note: "Puts an article live on your own connected site, or a post on X from the account you connected. The Write permission, and confirm: true on every call.",
   },
 ];
 
 function groupOf(tool: ToolLike): DocToolGroup["id"] {
-  if (tool.scope === "publish") return "publish";
-  if (tool.paid) return "spend";
+  if (tool.publishes) return "publish";
+  if (tool.paid) return "ai";
   return tool.scope;
 }
 

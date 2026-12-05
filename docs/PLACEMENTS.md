@@ -680,7 +680,7 @@ function: `applyManualAction` (`actions.ts`), `editDraft` (`edit.ts`),
 `requestDraft` (`generate.ts`), `addXPost` (`add.ts`), `requestDiscovery`
 (`runs.ts`), `saveOwnReply`, `correctDraft`, `findReplyLinkNow`,
 `postReplyOnX`. None posts on its own: `get_reply_intent_url` hands back X's
-composer link for a person to open, and `post_on_x` (publish scope,
+composer link for a person to open, and `post_on_x` (write scope,
 `confirm: true`) posts only where X allows it, from the connected account.
 
 ## Tests

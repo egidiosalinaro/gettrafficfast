@@ -5,7 +5,7 @@ import { defineTool, ToolError } from "./tool";
 /**
  * The site's own X post drafts as tools (docs/X_POSTS.md, docs/API.md
  * "Posts of your own on X"): list them, edit one, skip one. Posting one is
- * `post_on_x` with `postDraftId` (lib/tools/x-posting.ts), publish scope and
+ * `post_on_x` with `postDraftId` (lib/tools/x-posting.ts), write scope and
  * confirm: true. Each calls the function the Today card's route calls
  * (lib/x-posts/store.ts).
  */

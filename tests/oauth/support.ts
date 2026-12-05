@@ -71,6 +71,8 @@ export function authorizeParams(clientId: string, over: Record<string, string | 
     response_type: "code",
     client_id: clientId,
     redirect_uri: CLAUDE_CALLBACK,
+    // As claude.ai asked before 2026-12-05, from the metadata of the time:
+    // the legacy spend and publish are dropped, never refused.
     scope: "read write spend publish",
     state: "state-from-claude",
     code_challenge: CHALLENGE,

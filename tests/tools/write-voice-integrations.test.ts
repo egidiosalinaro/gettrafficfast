@@ -37,7 +37,7 @@ function seed() {
   return db;
 }
 
-const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write" | "spend">) =>
+const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write">) =>
   runTool(apiCaller(db, scopes ? { scopes } : {}), name, input);
 
 const site = (db: FakeSupabase, id = SITE_A) => db.tables.businesses.find((b) => b.id === id)!;

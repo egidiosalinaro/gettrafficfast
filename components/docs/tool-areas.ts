@@ -30,8 +30,9 @@ export interface ToolArea {
 interface ToolLike {
   name: string;
   title: string;
-  scope: "read" | "write" | "publish";
+  scope: "read" | "write";
   paid: boolean;
+  publishes?: boolean;
   destructive?: boolean;
 }
 
@@ -105,7 +106,7 @@ export function toolAreas(tools: readonly ToolLike[]): ToolArea[] {
         readOnly: tool.scope === "read",
         destructive: tool.destructive === true,
         paid: tool.paid,
-        publishes: tool.scope === "publish",
+        publishes: tool.publishes === true,
       })),
   })).filter((area) => area.tools.length > 0);
 }

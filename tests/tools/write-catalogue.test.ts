@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -10,9 +10,10 @@ import { describeTool } from "@/lib/tools/schema";
 
 /**
  * The write tools as the catalogue and MCP describe them. Pinned: the names
- * of the 2026-11-09 parity audit; which ones cost money (spend and the
- * paywall), which only need a subscription (scheduling), which delete data
- * (MCP's destructiveHint, so a client asks first), which take `confirm`;
+ * of the 2026-11-09 parity audit; which ones cost money (write and the
+ * paywall: there is no spend scope since 2026-12-05), which only need a
+ * subscription (scheduling), which delete data (MCP's destructiveHint, so a
+ * client asks first), which still take `confirm` (accepted, never needed);
  * that no tool takes a destination's credentials (connecting WordPress or a
  * webhook stays a screen); and the migration the API-key reschedule needs.
  */
@@ -61,10 +62,10 @@ describe("the write tools", () => {
     for (const name of WRITE_TOOLS) expect(names, name).toContain(name);
   });
 
-  it("cost money only where a model or an engine is called: spend and the paywall", () => {
+  it("cost money only where a model or an engine is called: write and the paywall, no spend scope", () => {
     const paid = WRITE_TOOLS.filter((name) => tool(name).paid);
     expect(paid).toEqual(["suggest_keywords", "suggest_prompts", "run_visibility_check", "analyze_website"]);
-    for (const name of paid) expect(describeTool(tool(name))).toMatchObject({ scopes: ["write", "spend"], subscription: true });
+    for (const name of paid) expect(describeTool(tool(name))).toMatchObject({ scopes: ["write"], subscription: true });
     expect(describeTool(tool("schedule_keywords"))).toMatchObject({ scopes: ["write"], paid: false, subscription: true });
     expect(describeTool(tool("get_search_console_connect_url"))).toMatchObject({ scopes: ["read"], subscription: true });
   });
@@ -81,7 +82,7 @@ describe("the write tools", () => {
     expect(toMcpTool(tool("add_keywords")).annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
   });
 
-  it("take confirm where a call can switch spending on, false by default", () => {
+  it("still take confirm where they did, false by default and never needed: no customer tool answers confirmation_required", () => {
     const withConfirm = WRITE_TOOLS.filter((name) => "confirm" in (tool(name).input as unknown as z.ZodObject).shape);
     expect(withConfirm).toEqual([
       "update_visibility_settings",
@@ -93,6 +94,15 @@ describe("the write tools", () => {
       expect(describeTool(tool(name)).inputSchema).toMatchObject({ properties: { confirm: { type: "boolean", default: false } } });
     }
     expect(API_ERROR_CODES).toContain("confirmation_required");
+    // Costs are the platform's since 2026-12-05: no tool asks for a second yes
+    // to spend. The yes before a publication is publish_article's and
+    // post_on_x's own confirm: true, a literal in their schema.
+    const toolsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../lib/tools");
+    for (const file of readdirSync(toolsDir).filter((f) => f.endsWith(".ts"))) {
+      const source = readFileSync(path.join(toolsDir, file), "utf8");
+      expect(source, file).not.toMatch(/ToolError\(\s*"confirmation_required"/);
+      expect(source, file).not.toMatch(/requireConfirmation|requireScopes/);
+    }
   });
 
   it("never take a destination's credentials: connecting stays a screen", () => {

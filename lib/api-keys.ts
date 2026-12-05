@@ -27,21 +27,33 @@ const KEY_PATTERN = /^gtf_[A-Za-z0-9_-]{43}$/;
 
 /**
  * What a key may do. `read` lists and reads; `write` changes the account's
- * own data; `spend` starts work that costs money (a model call, or a job
- * that makes one); `publish` puts something on a site in the owner's name.
- * Two tools need `publish`: `publish_article`, which delivers an article to
- * the site's own connected destination, and `post_on_x`, which posts on X
- * from the X account the person connected for the site. Both need
- * `confirm: true`; nothing posts anywhere else.
+ * data and does the work: drafting, generating, research, visibility runs,
+ * and the two tools that act in public, `publish_article` (delivers an
+ * article to the site's own connected destination) and `post_on_x` (posts
+ * from the X account the person connected for the site). Those two also
+ * need `confirm: true` on every call; nothing posts anywhere else.
+ *
+ * Two scopes only since 2026-12-05 (owner's decision): every cost is the
+ * platform's, priced into the plan, so there is no separate permission to
+ * spend, and publishing folds into `write`. The daily caps and the
+ * platform's spend ceiling still bound what a credential can start.
  */
-export const API_KEY_SCOPES = ["read", "write", "spend", "publish"] as const;
+export const API_KEY_SCOPES = ["read", "write"] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
 /**
- * A new key's scopes when none are named, as in the table's default.
- * Spending is something the person ticks, never a default: the key existing
- * is not consent to spend (AGENTS.md §12).
+ * The scopes that existed before 2026-12-05. A key or a grant stored with
+ * them, or a client that still asks for them, is not refused: they are
+ * dropped, and `write` covers what they did. No data migration: the table
+ * checks still allow them, and nothing writes them any more.
  */
+export const LEGACY_API_KEY_SCOPES = ["spend", "publish"] as const;
+
+export function isLegacyApiKeyScope(value: unknown): boolean {
+  return typeof value === "string" && (LEGACY_API_KEY_SCOPES as readonly string[]).includes(value);
+}
+
+/** A new key's scopes when none are named, as in the table's default. */
 export const DEFAULT_API_KEY_SCOPES: readonly ApiKeyScope[] = ["read", "write"];
 
 /** Live keys one account may hold. Generous for people; a wall for a script minting keys. */
@@ -122,7 +134,7 @@ function sameDigest(storedHex: unknown, presented: Buffer): boolean {
   return stored.length === presented.length && timingSafeEqual(stored, presented);
 }
 
-/** Scopes as asked: known ones only, each once, in a fixed order. None named: the default. */
+/** Scopes as asked: known ones only (legacy `spend` and `publish` dropped), each once, in a fixed order. None named: the default. */
 export function normaliseScopes(scopes: readonly string[] | null | undefined): ApiKeyScope[] {
   const asked = new Set<string>(scopes ?? DEFAULT_API_KEY_SCOPES);
   return API_KEY_SCOPES.filter((scope) => asked.has(scope));
@@ -145,7 +157,7 @@ export async function createApiKey(
   if (!name || name.length > API_KEY_NAME_MAX) {
     return { ok: false, status: 400, code: "invalid_input", error: `Give the key a name of 1 to ${API_KEY_NAME_MAX} characters.` };
   }
-  const unknownScope = (input.scopes ?? []).find((scope) => !isApiKeyScope(scope));
+  const unknownScope = (input.scopes ?? []).find((scope) => !isApiKeyScope(scope) && !isLegacyApiKeyScope(scope));
   if (unknownScope !== undefined) {
     return {
       ok: false,

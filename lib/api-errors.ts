@@ -28,7 +28,7 @@ export const API_ERROR_CODES = [
   "business_not_found",
   /** The site exists but this key is limited to another one. 403. */
   "forbidden_business",
-  /** The key lacks the scope the tool needs (read, write, spend, publish). 403. */
+  /** The key lacks the scope the tool needs (read or write). 403. */
   "forbidden_scope",
   /** The account has no site yet. 409. */
   "no_business",
@@ -43,9 +43,10 @@ export const API_ERROR_CODES = [
   /** Something must be filled in first (Settings → Voice → About you). 409. */
   "prerequisite_missing",
   /**
-   * The call would start spending (a visibility run, a cadence, autopilot,
-   * images) and did not say `confirm: true`. Nothing was changed; the hint
-   * says what will happen. 409.
+   * The call needs a second, explicit yes and did not carry it. Only the
+   * platform owner's spend ceiling answers it (app/api/owner/spend-limit);
+   * no customer tool does since 2026-12-05, when the costs became the
+   * platform's. Nothing was changed; the hint says what will happen. 409.
    */
   "confirmation_required",
   /**

@@ -78,7 +78,7 @@ export function apiCaller(
     businessId,
     businessIds,
     client: ownerScopedClient(db as unknown as SupabaseClient, { userId, businessIds }),
-    scopes: options.scopes ?? ["read", "write", "spend"],
+    scopes: options.scopes ?? ["read", "write"],
     keyId: "key-1",
   };
 }

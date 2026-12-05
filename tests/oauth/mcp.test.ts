@@ -61,7 +61,7 @@ const atMcp = { allowSession: false, oauthResource: MCP_RESOURCE };
 
 describe("resolveCaller with an OAuth access token", () => {
   it("acts for the grant's owner, on the granted site, with the granted scopes", async () => {
-    const token = await accessToken({ grant: ["read", "write", "spend"], site: SITE_B });
+    const token = await accessToken({ grant: ["read", "write"], site: SITE_B });
     const resolved = await resolveCaller(mcpRequest({ authorization: `Bearer ${token}` }), atMcp);
     expect(resolved.ok).toBe(true);
     if (!resolved.ok) return;
@@ -70,7 +70,7 @@ describe("resolveCaller with an OAuth access token", () => {
       userId: USER,
       businessId: SITE_B,
       businessIds: [SITE_B],
-      scopes: ["read", "write", "spend"],
+      scopes: ["read", "write"],
       keyId: null,
       oauth: { clientId, siteLimited: true },
     });
@@ -152,13 +152,23 @@ describe("POST /api/mcp", () => {
   });
 
   it("serves the tools the grant allows, and audits the call with the app", async () => {
+    const readOnly = await accessToken({ grant: ["read"], site: SITE_A });
+    const listedReadOnly = await mcpPost(mcpRequest({ authorization: `Bearer ${readOnly}` }));
+    const readNames = ((await listedReadOnly.json()) as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name);
+    expect(readNames).toContain("whoami");
+    expect(readNames).not.toContain("draft_reply");
+    expect(readNames).not.toContain("publish_article");
+    expect(readNames).not.toContain("post_on_x");
+
+    // Read and Write: every tool, the paid and the publishing ones included.
     const token = await accessToken({ grant: ["read", "write"], site: SITE_A });
     const listed = await mcpPost(mcpRequest({ authorization: `Bearer ${token}` }));
     expect(listed.status).toBe(200);
     const names = ((await listed.json()) as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name);
     expect(names).toContain("whoami");
-    expect(names).not.toContain("draft_reply");
-    expect(names).not.toContain("publish_article");
+    expect(names).toContain("draft_reply");
+    expect(names).toContain("publish_article");
+    expect(names).toContain("post_on_x");
 
     const called = await mcpPost(
       mcpRequest({ authorization: `Bearer ${token}` }, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "whoami", arguments: {} } })
@@ -180,7 +190,7 @@ describe("the runner for an OAuth caller", () => {
   }
 
   it("refuses a scope the person did not grant, with a hint to reconnect", async () => {
-    const run = await runTool(await caller(), "draft_reply", { targetId: "t-a" }, { admin: () => asClient(state.db) });
+    const run = await runTool(await caller(["read"]), "draft_reply", { targetId: "t-a" }, { admin: () => asClient(state.db) });
     expect(run).toMatchObject({ ok: false, status: 403, error: { code: "forbidden_scope" } });
     if (run.ok) return;
     expect(run.error.message).toContain("this connection was not granted");
@@ -233,7 +243,7 @@ describe("the account's limits for an OAuth caller", () => {
   ]);
 
   async function spender() {
-    const token = await accessToken({ grant: ["read", "write", "spend"], site: SITE_A });
+    const token = await accessToken({ grant: ["read", "write"], site: SITE_A });
     const resolved = await resolveCaller(mcpRequest({ authorization: `Bearer ${token}` }), atMcp);
     if (!resolved.ok) throw new Error("not resolved");
     return resolved.caller;

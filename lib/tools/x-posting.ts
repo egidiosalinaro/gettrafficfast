@@ -13,9 +13,9 @@ import { libRefusal } from "./write-guards";
  * "Posting on X"): the account (`get_x_posting_account`), the post itself
  * (`post_on_x`), and disconnecting it (`disconnect_x_account`).
  *
- * `post_on_x` acts in the owner's name somewhere public, so it takes the
- * `publish` scope, the one `publish_article` already takes for the owner's
- * own site, and `confirm: true`: the person's yes, for that post. It is not
+ * `post_on_x` acts in the owner's name somewhere public. It takes the
+ * `write` scope like every change, and `confirm: true` on every call: the
+ * person's yes, for that post. It is not
  * `paid` (no AI work): what it costs is the platform's X money, counted in
  * the platform's X ledger and stopped by the monthly X cap.
  *
@@ -82,7 +82,7 @@ export const postOnX = defineTool({
   name: "post_on_x",
   title: "Post on X",
   description:
-    "Posts on X from the X account the person connected for this site, now: one call, one post, never on a schedule. Three forms. A reply: targetId and draftId, only for a target whose post mentions or quotes the site's account (xPostAllowed true; X refuses other replies); the draft's stored text goes out and the target is recorded as posted with the reply's real link. When X refuses the reply anyway, posted is false, reason is reply_not_allowed and intentUrl opens X with the reply typed in for the person to post (then mark_reply_posted). A post of the account's own: postDraftId, a draft GTF prepared for the site (list_x_post_drafts; its stored text goes out and it is recorded as posted with its link), or text. Needs the publish scope and confirm: true, the person's yes to this exact post: ask before every call. Posts nowhere but X, and only from the connected account.",
+    "Posts on X from the X account the person connected for this site, now: one call, one post, never on a schedule. Three forms. A reply: targetId and draftId, only for a target whose post mentions or quotes the site's account (xPostAllowed true; X refuses other replies); the draft's stored text goes out and the target is recorded as posted with the reply's real link. When X refuses the reply anyway, posted is false, reason is reply_not_allowed and intentUrl opens X with the reply typed in for the person to post (then mark_reply_posted). A post of the account's own: postDraftId, a draft GTF prepared for the site (list_x_post_drafts; its stored text goes out and it is recorded as posted with its link), or text. Needs the write scope and confirm: true, the person's yes to this exact post: ask before every call. Posts nowhere but X, and only from the connected account.",
   input: z.object({
     targetId: TargetId.optional(),
     draftId: DraftId.optional(),
@@ -102,7 +102,8 @@ export const postOnX = defineTool({
     target: ReplyTarget.nullable().describe("The reply target after posting (recorded as posted, with its link); null for a post of the account's own."),
     postDraft: XPostDraftView.nullable().default(null).describe("With postDraftId: the draft after posting, recorded as posted with its link; null otherwise."),
   }),
-  scope: "publish",
+  scope: "write",
+  publishes: true,
   paid: false,
   requiresSubscription: true,
   owns: { targetId: "placement_targets", draftId: "placements", postDraftId: "x_post_drafts" },

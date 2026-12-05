@@ -22,7 +22,7 @@ const props: ConsentScreenProps = {
   ],
   clientName: "Claude",
   redirectUri: "https://claude.ai/api/mcp/auth_callback",
-  requestedScopes: ["read", "write", "spend", "publish"],
+  requestedScopes: ["read", "write"],
   defaultScopes: ["read", "write"],
   sites: [
     { id: SITE_A, name: "Acme", website_url: "https://acme.test" },
@@ -46,7 +46,7 @@ function inputs(html: string, type: string) {
 }
 
 describe("ConsentScreen", () => {
-  it("shows who asks and where the answer goes, with Read and Write ticked and Spend and Publish not", () => {
+  it("shows who asks and where the answer goes, with only two choices, Read and Write, both ticked", () => {
     const html = renderToStaticMarkup(<ConsentScreen {...props} />);
     expect(html).toContain("Connect Claude?");
     expect(html).toContain('<strong class="break-all">claude.ai</strong>');
@@ -54,10 +54,10 @@ describe("ConsentScreen", () => {
     expect(inputs(html, "checkbox")).toEqual([
       { name: "grant", value: "read", checked: true },
       { name: "grant", value: "write", checked: true },
-      { name: "grant", value: "spend", checked: false },
-      { name: "grant", value: "publish", checked: false },
     ]);
-    expect(html).toContain("Spend and Publish stay off unless you tick them.");
+    expect(html).toContain("Untick Write to connect read-only.");
+    expect(html).toContain("drafts, articles, publishing, posting on X when you confirm");
+    expect(html).not.toMatch(/spend|publish permission/i);
     expect(inputs(html, "radio")).toEqual([
       { name: "site", value: SITE_A, checked: false },
       { name: "site", value: SITE_B, checked: true },

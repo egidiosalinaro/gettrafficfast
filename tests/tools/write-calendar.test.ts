@@ -29,7 +29,7 @@ function seed() {
   return db;
 }
 
-const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write" | "spend">) =>
+const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write">) =>
   runTool(apiCaller(db, scopes ? { scopes } : {}), name, input);
 
 const article = (db: FakeSupabase, id: string) => db.tables.articles.find((a) => a.id === id);
@@ -86,7 +86,7 @@ describe("schedule_keywords", () => {
     }
   });
 
-  it("needs a subscription, like the route, and the write scope, but not spend", async () => {
+  it("needs a subscription, like the route, and the write scope", async () => {
     const db = seed();
     mocks.subscribed = false;
     expect(await call(db, "schedule_keywords", { keywordIds: [K_A] })).toMatchObject({

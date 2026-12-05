@@ -18,8 +18,8 @@ import type { ApiErrorCode } from "@/lib/api-errors";
  * paywall, input and output validation, and the error shape.
  */
 
-/** What a tool does: reads, changes the account's data, or publishes in the owner's name. */
-export type ToolScope = Exclude<ApiKeyScope, "spend">;
+/** What a tool needs: `read` to read, `write` for everything else (paid work and publishing included). */
+export type ToolScope = ApiKeyScope;
 
 /** Tables whose ids a tool input may name, checked by the runner against the caller's site. */
 export const OWNABLE_TABLES = [
@@ -77,11 +77,12 @@ export interface ToolSpec<I extends z.ZodType, O extends z.ZodType> {
   description: string;
   input: I;
   output: O;
-  /** `read` lists and reads; `write` changes the account's data; `publish` acts in the owner's name somewhere public. */
+  /** `read` lists and reads; `write` changes the account's data, does paid work and publishes. */
   scope: ToolScope;
   /**
-   * Costs money (a model call, or a job that makes one): the key also needs
-   * the `spend` scope, and the paywall runs first (`paidAccessDenial`,
+   * Costs the platform money (a model call, or a job that makes one). Not a
+   * permission: `write` covers it. It counts against the daily caps and the
+   * account's daily AI spend, and the paywall runs first (`paidAccessDenial`,
    * lib/paid-access.ts), the check the matching route makes.
    */
   paid: boolean;
@@ -109,6 +110,13 @@ export interface ToolSpec<I extends z.ZodType, O extends z.ZodType> {
    * them; every one must be this site's.
    */
   owns?: Readonly<Record<string, OwnableTable>>;
+  /**
+   * Puts something in public in the owner's name (`publish_article`,
+   * `post_on_x`): MCP's `openWorldHint`. Not a permission (`write` covers
+   * it): such a tool takes `confirm: true` on every call instead, the
+   * person's yes to that one publication. Default false.
+   */
+  publishes?: boolean;
   /** Deletes the customer's data (MCP's `destructiveHint`, so a client asks first). Default false. */
   destructive?: boolean;
   /** Method syntax on purpose: the registry stores tools of every input type. */
@@ -117,9 +125,9 @@ export interface ToolSpec<I extends z.ZodType, O extends z.ZodType> {
 
 export type Tool<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.ZodType> = Readonly<ToolSpec<I, O>>;
 
-/** The scopes a key needs to call `tool`: its own, plus `spend` when it is paid. */
-export function requiredScopes(tool: Pick<Tool, "scope" | "paid">): ApiKeyScope[] {
-  return tool.paid ? [tool.scope, "spend"] : [tool.scope];
+/** The scopes a key needs to call `tool`: its own, one of `read` or `write`. */
+export function requiredScopes(tool: Pick<Tool, "scope">): ApiKeyScope[] {
+  return [tool.scope];
 }
 
 /**
@@ -169,8 +177,12 @@ export function defineTool<I extends z.ZodType, O extends z.ZodType>(spec: ToolS
   if (spec.description.trim().length < 20) throw new Error(`Tool ${spec.name} needs a description an agent can act on.`);
   if (!(spec.input instanceof z.ZodObject)) throw new Error(`Tool ${spec.name}: input must be a z.object schema.`);
   if (!(spec.output instanceof z.ZodObject)) throw new Error(`Tool ${spec.name}: output must be a z.object schema.`);
-  if (!["read", "write", "publish"].includes(spec.scope)) {
-    throw new Error(`Tool ${spec.name}: scope must be read, write or publish (paid adds spend).`);
+  if (!["read", "write"].includes(spec.scope)) {
+    throw new Error(`Tool ${spec.name}: scope must be read or write.`);
+  }
+  if (spec.publishes && spec.scope !== "write") throw new Error(`Tool ${spec.name}: a tool that publishes needs the write scope.`);
+  if (spec.publishes && !("confirm" in (spec.input as unknown as z.ZodObject).shape)) {
+    throw new Error(`Tool ${spec.name}: a tool that publishes takes confirm: true, the person's yes to each publication.`);
   }
   if (typeof spec.paid !== "boolean") throw new Error(`Tool ${spec.name}: paid must be true or false.`);
   if (spec.paid && spec.scope === "read") throw new Error(`Tool ${spec.name}: a paid tool changes something; its scope cannot be read.`);

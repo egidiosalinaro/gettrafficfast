@@ -284,7 +284,7 @@ replaces the stale sentence, or merges with it, coherently with the rest.
   counted in `tool_calls`, the screen's own calls recorded by
   `recordScreenAction`). It answers `{ aboutYou, written, removed,
   confirmedOn }`.
-- **API and MCP**: `update_about_you_fact` (`paid`, the `spend` scope), the
+- **API and MCP**: `update_about_you_fact` (`paid`, the `write` scope), the
   same function; `get_today`'s `fact_stale` items list it between
   `confirm_about_you_fact` and `update_voice_settings`, and `daily_routine`
   asks for the person's words and calls it.

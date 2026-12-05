@@ -142,8 +142,8 @@ visibility run (docs/AI_VISIBILITY.md).
   their look, not a switch (docs/MEDIA.md). Over the API,
   `update_automation_settings` no longer answers `confirmation_required` for
   `enabled: true` or `pushPage3: true`: setting one back on after the person
-  turned it off still needs the scopes a key must hold for it (spend and
-  publish; spend), and `confirm` is accepted and not needed.
+  turned it off needs the `write` scope (until 2026-12-05 also spend and
+  publish, scopes that are gone), and `confirm` is accepted and not needed.
 - **The directory reviewers' demo site** (`lib/reviewer-account.ts`) is
   written opted out of each, because it is not a customer.
 
@@ -374,7 +374,7 @@ platform, and its changes reach published pages through the same update
 path the back-link pass already used. Settings → Autopilot, "Push articles
 stuck on pages 2 to 4", turns it off; through the API,
 `update_automation_settings` with `pushPage3: false` stops it, and `true`
-needs the `spend` scope (no confirmation). Once a week
+needs the `write` scope (no confirmation). Once a week
 (`/api/cron/push-articles`, Wednesday 09:40 UTC), for a site whose owner
 pays and is under the spend ceiling, up to 3 articles Google shows at an
 average position of 11 to 40 get one link each from up to 3 of the site's

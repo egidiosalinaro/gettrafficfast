@@ -5,8 +5,8 @@ import { OTHER, SITE_A, SITE_B, SITE_C, USER, apiCaller, businesses, uuid } from
 /**
  * generate_article and publish_article, run as an API-key caller on site A
  * through the owner-scoped service role, the way a real key runs them. What
- * is pinned: each needs its scope (spend for generating; publish for
- * publishing, the one tool that writes to the customer's site); an article
+ * is pinned: each needs the write scope, which covers generating (paid) and
+ * publishing (the one tool that writes to the customer's site); an article
  * of another site or account is refused before anything happens;
  * publishing needs confirm: true, and an article in needs_review also needs
  * acknowledgeQualityIssues: true; the happy paths call the screens' own
@@ -89,8 +89,8 @@ function seed() {
   return db;
 }
 
-const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write" | "spend" | "publish">) =>
-  runTool(apiCaller(db, scopes ? { scopes } : { scopes: ["read", "write", "spend", "publish"] }), name, input);
+const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write">) =>
+  runTool(apiCaller(db, scopes ? { scopes } : { scopes: ["read", "write"] }), name, input);
 
 /** Every table but the audit log, which records every call. */
 const customerData = (db: FakeSupabase) =>
@@ -111,17 +111,17 @@ beforeEach(() => {
 afterEach(() => quiet.forEach((spy) => spy.mockRestore()));
 
 describe("scopes", () => {
-  it("generate_article needs write and spend; publish_article needs publish", async () => {
+  it("generate_article and publish_article need write, and a read-only key reaches neither", async () => {
     const db = seed();
-    expect(await call(db, "generate_article", { articleId: A_QUEUED }, ["read", "write"])).toMatchObject({
+    expect(await call(db, "generate_article", { articleId: A_QUEUED }, ["read"])).toMatchObject({
       ok: false,
       status: 403,
-      error: { code: "forbidden_scope", message: "generate_article needs a key with the spend scope." },
+      error: { code: "forbidden_scope", message: "generate_article needs a key with the write scope." },
     });
-    expect(await call(db, "publish_article", { articleId: A_GENERATED, confirm: true }, ["read", "write", "spend"])).toMatchObject({
+    expect(await call(db, "publish_article", { articleId: A_GENERATED, confirm: true }, ["read"])).toMatchObject({
       ok: false,
       status: 403,
-      error: { code: "forbidden_scope", message: "publish_article needs a key with the publish scope." },
+      error: { code: "forbidden_scope", message: "publish_article needs a key with the write scope." },
     });
     expect(db.tables.jobs).toEqual([]);
     expect(mocks.publishArticle).not.toHaveBeenCalled();

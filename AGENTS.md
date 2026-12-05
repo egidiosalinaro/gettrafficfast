@@ -522,9 +522,15 @@ Every action a person can take in the UI must be doable through the API and
 MCP: a new screen action ships with its tool. Tenancy for
 API keys is enforced in one place, the runner (`lib/tools/runner.ts`): the
 key owner's narrowed client, the site picked from their own businesses, and
-every id an input names checked against both (`owns`). Anything that costs
-money is `paid` (the `spend` scope and the paywall); nothing posts in the
-customer's name. Contract, scopes and error codes: `docs/API.md`.
+every id an input names checked against both (`owns`). Two scopes only,
+`read` and `write` (owner's decision, 2026-12-05: every cost is the
+platform's, priced into the plan, so there is no permission to spend and
+publishing folds into `write`). Anything that costs money is `paid`: it
+needs `write` and the paywall, and counts against the daily caps and the
+account's spend ceiling, which are what bound it. Nothing posts in the
+customer's name without a person's yes: the two tools that publish
+(`publish_article`, `post_on_x`) take `confirm: true` on every call.
+Contract, scopes and error codes: `docs/API.md`.
 
 Two credentials reach MCP: an API key (`gtf_…`, Claude Code and scripts) and
 an OAuth access token (`gtfat_…`) from the authorization server this app runs
@@ -535,8 +541,8 @@ owner-scoped client, `via: "oauth"`), so nothing below the resolver may
 treat the two differently except to name the credential in a message; the
 per-key limits count per app. A token is accepted only at the resource it
 was issued for (the MCP endpoint, never the REST runner). What a person
-consents to mirrors a key: Read and Write ticked, Spend and Publish only
-when they tick them. Codes and tokens are stored as hashes, refresh tokens
+consents to mirrors a key: Read and Write, both ticked; unticking Write
+makes the connection read-only. Codes and tokens are stored as hashes, refresh tokens
 rotate, a reused one revokes the grant. Do not add an OAuth vendor, a grant
 type, or a scope without updating `docs/API.md` "Connect from claude.ai".
 

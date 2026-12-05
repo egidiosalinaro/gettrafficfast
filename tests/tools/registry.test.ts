@@ -7,10 +7,11 @@ import { defineTool, requiredScopes } from "@/lib/tools/tool";
 /**
  * The registry and its definitions. What is pinned: a malformed tool fails
  * at load, not when an agent calls it; names are unique; every tool
- * publishes object JSON Schemas (MCP requires them); a paid tool needs the
- * spend scope; two tools publish, with the publish scope and confirm:
- * publish_article (to the customer's own site) and post_on_x (on X, from
- * the account the person connected), and nothing else posts anywhere.
+ * publishes object JSON Schemas (MCP requires them); two scopes only, read
+ * and write, and write covers the paid tools (since 2026-12-05 there is no
+ * spend scope); two tools publish, with write and confirm: publish_article
+ * (to the customer's own site) and post_on_x (on X, from the account the
+ * person connected), and nothing else posts anywhere.
  */
 
 const ok = {
@@ -29,7 +30,8 @@ describe("defineTool", () => {
     const tool = defineTool(ok);
     expect(Object.isFrozen(tool)).toBe(true);
     expect(requiredScopes(tool)).toEqual(["write"]);
-    expect(requiredScopes(defineTool({ ...ok, paid: true }))).toEqual(["write", "spend"]);
+    // Paid is not a permission: write covers it.
+    expect(requiredScopes(defineTool({ ...ok, paid: true }))).toEqual(["write"]);
   });
 
   it("refuses what an agent could not call reliably", () => {
@@ -40,6 +42,9 @@ describe("defineTool", () => {
       /output must be a z.object/
     );
     expect(() => defineTool({ ...ok, scope: "spend" as never })).toThrow(/scope/);
+    expect(() => defineTool({ ...ok, scope: "publish" as never })).toThrow(/scope/);
+    expect(() => defineTool({ ...ok, scope: "read", publishes: true })).toThrow(/write scope/);
+    expect(() => defineTool({ ...ok, publishes: true })).toThrow(/confirm/);
     expect(() => defineTool({ ...ok, scope: "read", paid: true })).toThrow(/paid tool/);
     expect(() => defineTool({ ...ok, owns: { targetId: "placement_targets" } })).toThrow(/not an input field/);
     expect(() => defineTool({ ...ok, owns: { id: "businesses" as never } })).toThrow(/ownership/);
@@ -131,20 +136,25 @@ describe("TOOLS", () => {
     }
   });
 
-  it("needs spend for every tool that costs money, and the paywall for those and the subscriber-only ones", () => {
+  it("needs write, and nothing else, for every tool that costs money, and the paywall for those and the subscriber-only ones", () => {
     const paid = TOOLS.list().filter((t) => t.paid).map((t) => t.name);
     expect(paid).toEqual(
       expect.arrayContaining(["run_reply_discovery", "add_x_post", "draft_reply", "correct_reply_draft", "generate_article"])
     );
     for (const tool of TOOLS.list()) {
-      expect(describeTool(tool).scopes.includes("spend"), tool.name).toBe(tool.paid);
+      const scopes = describeTool(tool).scopes;
+      expect(scopes, tool.name).toEqual([tool.scope]);
+      expect(["read", "write"], tool.name).toContain(tool.scope);
+      if (tool.paid) expect(scopes, tool.name).toEqual(["write"]);
     }
     expect(describeTool(TOOLS.get("write_own_reply")!)).toMatchObject({ paid: false, subscription: true, scopes: ["write"] });
-    expect(describeTool(TOOLS.get("publish_article")!)).toMatchObject({ paid: false, subscription: true, scopes: ["publish"] });
+    expect(describeTool(TOOLS.get("generate_article")!)).toMatchObject({ paid: true, subscription: true, scopes: ["write"] });
+    expect(describeTool(TOOLS.get("publish_article")!)).toMatchObject({ paid: false, subscription: true, scopes: ["write"] });
+    expect(describeTool(TOOLS.get("post_on_x")!)).toMatchObject({ scopes: ["write"] });
   });
 
-  it("has two tools that publish, each needing the publish scope and confirm, and nothing else that posts", () => {
-    expect(TOOLS.list().filter((t) => t.scope === "publish").map((t) => t.name).sort()).toEqual(["post_on_x", "publish_article"]);
+  it("has two tools that publish, each needing write and confirm, and nothing else that posts", () => {
+    expect(TOOLS.list().filter((t) => t.publishes).map((t) => t.name).sort()).toEqual(["post_on_x", "publish_article"]);
     for (const name of ["post_on_x", "publish_article"]) {
       const input = TOOLS.get(name)!.input as unknown as z.ZodObject;
       expect(input.safeParse({ confirm: false }).success, name).toBe(false);

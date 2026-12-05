@@ -17,10 +17,10 @@ import { reportJobCost } from "./usage";
  * key's scopes, the site, that `articleId` is an article of this account and
  * this site (`owns`), the paywall, and the key's limits.
  *
- * `publish_article` is the one tool that writes to the customer's own site,
- * and so the one that needs the `publish` scope. It also needs
- * `confirm: true`, and, for an article waiting in `needs_review`,
- * `acknowledgeQualityIssues: true`: the override a person makes on the
+ * `publish_article` is the one tool that writes to the customer's own site.
+ * It takes the `write` scope like every change, `confirm: true` on every
+ * call (the person's yes to that publication), and, for an article waiting
+ * in `needs_review`, `acknowledgeQualityIssues: true`: the override a person makes on the
  * screen by pressing Publish after reading the quality report, said out
  * loud. Nothing here posts on X, Reddit or anywhere but the site's own
  * connected destination.
@@ -140,7 +140,7 @@ export const publishArticle = defineTool({
   name: "publish_article",
   title: "Publish an article",
   description:
-    "Publishes one generated article to the site's connected destination (WordPress, the webhook) now, as Publish does on the calendar; a published article is republished, updating its post. The only tool that writes to the customer's live site: it needs the publish scope and confirm: true. An article that fails the quality checks is moved to needs_review instead of being published; publishing one from needs_review overrides the checks and needs acknowledgeQualityIssues: true. Answers with the live URL.",
+    "Publishes one generated article to the site's connected destination (WordPress, the webhook) now, as Publish does on the calendar; a published article is republished, updating its post. The only tool that writes to the customer's live site: it needs the write scope and confirm: true, the person's yes to this publication. An article that fails the quality checks is moved to needs_review instead of being published; publishing one from needs_review overrides the checks and needs acknowledgeQualityIssues: true. Answers with the live URL.",
   input: z.object({
     articleId: ArticleId,
     confirm: z
@@ -156,7 +156,8 @@ export const publishArticle = defineTool({
     url: z.string().describe("The live URL of the published post."),
     republished: z.boolean().describe("True when the article was already published and its post was updated."),
   }),
-  scope: "publish",
+  scope: "write",
+  publishes: true,
   paid: false,
   requiresSubscription: true,
   owns: { articleId: "articles" },
@@ -179,7 +180,7 @@ export const resettleArticleTool = defineTool({
   name: "resettle_article",
   title: "Re-check a held article",
   description:
-    "Re-checks one article waiting in needs_review under the current rules, from what is stored and without calling a model: the deterministic quality gates run again on the stored document (with Facts for articles, About you and the research the production job stored), the stored audit findings are read again (only an invented fact, a wrong link, a factual error or unsafe content holds an article; the author's own figures never do), and the hold is decided again. Asks no model. Publishes nothing: an article with no reason left becomes generated and the daily run publishes it on its date; one still held stays needs_review with its reasons brought up to date. generate_article rewrites it instead (AI work: the spend scope).",
+    "Re-checks one article waiting in needs_review under the current rules, from what is stored and without calling a model: the deterministic quality gates run again on the stored document (with Facts for articles, About you and the research the production job stored), the stored audit findings are read again (only an invented fact, a wrong link, a factual error or unsafe content holds an article; the author's own figures never do), and the hold is decided again. Asks no model. Publishes nothing: an article with no reason left becomes generated and the daily run publishes it on its date; one still held stays needs_review with its reasons brought up to date. generate_article rewrites it instead (AI work, counted against the daily caps).",
   input: z.object({ articleId: ArticleId }),
   output: z.object({
     articleId: z.string(),

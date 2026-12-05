@@ -102,8 +102,21 @@ describe("createApiKey", () => {
       code: "invalid_input",
     });
     expect(await createApiKey(asClient(db), { userId: USER, name: "   " })).toMatchObject({ ok: false, status: 400 });
-    const all = await createApiKey(asClient(db), { userId: USER, name: "all", scopes: ["spend", "read", "spend", "write"] });
-    expect(all.ok && all.apiKey.scopes).toEqual(["read", "write", "spend"]);
+    const all = await createApiKey(asClient(db), { userId: USER, name: "all", scopes: ["write", "read", "write"] });
+    expect(all.ok && all.apiKey.scopes).toEqual(["read", "write"]);
+  });
+
+  it("accepts the legacy spend and publish and drops them: write covers them", async () => {
+    const db = seed();
+    const legacy = await createApiKey(asClient(db), { userId: USER, name: "old script", scopes: ["spend", "read", "publish", "write"] });
+    expect(legacy.ok && legacy.apiKey.scopes).toEqual(["read", "write"]);
+    expect(db.tables.api_keys[0].scopes).toEqual(["read", "write"]);
+    // Only legacy names: nothing left to grant.
+    expect(await createApiKey(asClient(db), { userId: USER, name: "nothing", scopes: ["spend", "publish"] })).toMatchObject({
+      ok: false,
+      status: 400,
+      code: "invalid_input",
+    });
   });
 
   it("caps the live keys of one account, and a revoked key frees its place", async () => {
@@ -124,7 +137,7 @@ describe("createApiKey", () => {
 describe("verifyApiKey", () => {
   async function withKey(over: Record<string, unknown> = {}) {
     const db = seed();
-    const created = await createApiKey(asClient(db), { userId: USER, name: "k", businessId: SITE, scopes: ["read", "write", "spend"] });
+    const created = await createApiKey(asClient(db), { userId: USER, name: "k", businessId: SITE, scopes: ["read", "write"] });
     if (!created.ok) throw new Error("not created");
     Object.assign(db.tables.api_keys[0], { created_at: NOW.toISOString(), last_used_at: null, revoked_at: null, ...over });
     return { db, key: created.key };
@@ -135,9 +148,19 @@ describe("verifyApiKey", () => {
     const verified = await verifyApiKey(`Bearer ${key}`, { admin: asClient(db), now: NOW });
     expect(verified).toEqual({
       ok: true,
-      key: { id: db.tables.api_keys[0].id, userId: USER, businessId: SITE, defaultBusinessId: null, scopes: ["read", "write", "spend"] },
+      key: { id: db.tables.api_keys[0].id, userId: USER, businessId: SITE, defaultBusinessId: null, scopes: ["read", "write"] },
     });
     expect(db.tables.api_keys[0].last_used_at).toBe(NOW.toISOString());
+  });
+
+  it("drops the legacy spend and publish a key stored before 2026-12-05 carries, and keeps the rest", async () => {
+    const { db, key } = await withKey({ scopes: ["read", "write", "spend", "publish"] });
+    const verified = await verifyApiKey(`Bearer ${key}`, { admin: asClient(db), now: NOW });
+    expect(verified.ok && verified.key.scopes).toEqual(["read", "write"]);
+
+    const readOnly = await withKey({ scopes: ["read", "spend"] });
+    const narrow = await verifyApiKey(`Bearer ${readOnly.key}`, { admin: asClient(readOnly.db), now: NOW });
+    expect(narrow.ok && narrow.key.scopes).toEqual(["read"]);
   });
 
   it("writes last_used_at at most once a minute", async () => {

@@ -49,8 +49,8 @@ two connection paths as numbered steps, above the keys.
 The product never posts on its own. No tool posts on Reddit or any social
 site but X: `get_reply_intent_url` hands back the link a person opens to post
 the reply themselves, and `mark_reply_posted` records that they did. Two
-tools act in the owner's name, each with the `publish` scope and
-`confirm: true`: `publish_article`, which delivers an article to the
+tools act in the owner's name, each with the `write` scope and
+`confirm: true` on every call: `publish_article`, which delivers an article to the
 destination connected to that site (WordPress, the webhook), as the
 calendar's Publish button does; and `post_on_x` (2026-11-24), which posts on
 X from the X account the person connected for that site, as Post on X does:
@@ -123,18 +123,44 @@ key cannot make itself permanent.
 | Scope | Allows |
 | --- | --- |
 | `read` | list and read |
-| `write` | change the account's own data: edit a draft, mark as posted, skip, snooze, add keywords, schedule, edit settings |
-| `spend` | start work that costs money: a model call, or a job that makes one (drafting, corrections, discovery, suggestions, a visibility run, generating an article), or switch back on something that will (a visibility cadence, autopilot, Push page 3: on by default, so this is only after the person turned one off), or choose a site's image style the first time, which starts its images |
-| `publish` | put something public in the owner's name: `publish_article` (onto the site's own connected destination), `post_on_x` (on X, from the X account the person connected for the site), and turning autopilot back on (autopilot writes and publishes articles there) |
+| `write` | change the account's data and do the work: edit a draft, mark as posted, skip, snooze, add keywords, schedule, edit settings; the paid tools (drafting, corrections, discovery, suggestions, a visibility run, generating an article, choosing the image style, setting autopilot, Push page 3 or a visibility cadence back on); and the two that put something public in the owner's name, `publish_article` and `post_on_x`, each with `confirm: true` |
 
-A tool needs its own scope, plus `spend` when it is paid. A few changes need
-more than their tool's scope for one value of the input only, and the
-handler checks it before anything is written: turning a visibility cadence,
-images or Push page 3 back on needs `spend`, turning autopilot back on needs
-`spend` and `publish`
-(403 `forbidden_scope` otherwise). A new key gets `read` and `write` unless
-more are ticked: spending and publishing are the person's choice, never a
-default (AGENTS.md §12). A session has every scope its owner has.
+Two scopes since 2026-12-05 (owner's decision). Every cost is the
+platform's: the customer pays the plan upfront and the price carries the
+costs, so a separate permission to spend (`spend`) protected nothing a
+customer would keep off, and publishing (`publish`) folds into `write`. A
+tool needs exactly one scope, `read` or `write`; a paid tool needs `write`
+and nothing more (403 `forbidden_scope` otherwise). What bounds the spend
+is unchanged: the daily caps, the account's daily AI spend ceiling, the
+burst limit and the providers' own caps. A new key, and a new connection,
+gets `read` and `write`; untick `write` for a read-only one. A session has
+both.
+
+What stays a per-call yes is a publication: `publish_article` and
+`post_on_x` take `confirm: true` on every call (a literal in their input
+schema, so a call without it is `invalid_input`), the person's yes to that
+one article or post. Nothing asks for a yes to spend: `run_visibility_check`
+and `update_media_settings` (more images per article) dropped their
+`confirmation_required` refusal; the settings tools still accept `confirm`
+and ignore it.
+
+**Existing keys and connections (no migration, nobody reconnects).**
+`api_keys.scopes`, `oauth_authorization_codes.scopes` and
+`oauth_tokens.scopes` may hold the old `spend` and `publish`; the table
+checks still allow them and nothing writes them any more. They are dropped
+when a key or token is read (`isApiKeyScope`), so they grant nothing and
+refuse nothing: a key or connection with `write` now does everything
+`write` covers (the paid and publishing tools included, whether or not it
+had `spend` or `publish`), and one granted `read` only stays read-only. A
+refresh issues the new token with the stored scopes minus the legacy ones,
+and a client that still names `spend` or `publish` (in the authorization
+request or on a refresh) is not refused for it: they are ignored like any
+unknown scope. Creating a key with `spend` or `publish` is accepted and
+drops them. The only credential that loses something is one stored with
+`spend` or `publish` and neither `read` nor `write` (possible only by
+unticking both on the old screens): a key like that answers 403
+`forbidden_scope` to every tool and is replaced by a new key; a connection
+like that refreshes with `invalid_grant` and the person connects again.
 
 ### The site
 
@@ -282,7 +308,7 @@ The same checks as the screens, read through the caller's own client
 - **every tool needs an active plan** (owner decision, 2026-11-16), reads
   included: "Without a plan" below. The only exception is the platform
   owner's `get_platform_costs` (`withoutPlan: true`), gated on the owner by
-  its handler. A **paid** tool (it costs money) also needs the `spend` scope;
+  its handler. A **paid** tool (it costs the platform money) needs `write`, like any change;
 - the daily caps hold whatever the caller: 60 draft jobs and 100 corrections
   per account per rolling 24 hours (`DAILY_DRAFT_CAP`,
   `DAILY_CORRECTION_CAP`), 429 `cap_reached`;
@@ -703,7 +729,7 @@ creates what is missing and keeps what is there.
    features have no per-site switch: they follow the platform's X
    API, on when its token is set). **No publishing
    destination is connected**, so Publish has nowhere to write: a reviewer
-   can grant the Publish scope, and `publish_article` answers
+   can grant Write, and `publish_article` answers
    `prerequisite_missing` (no destination connected). Never connect one on
    this account.
 5. A **set-password email** from Supabase (`resetPasswordForEmail`) to the
@@ -747,7 +773,7 @@ One shape for the REST runner, `/api/api-keys` and MCP:
 | `not_found` | 404 | the id names nothing on this site |
 | `invalid_state` | 409 | the thing exists but cannot make that move now |
 | `prerequisite_missing` | 409 | fill something in first (Settings → Voice → About you, a prompt before a run, Search Console before a property) |
-| `confirmation_required` | 409 | the call would switch spending on and did not say `confirm: true`; nothing changed. The message says what it would start, the hint how to go ahead |
+| `confirmation_required` | 409 | only the platform owner's spend ceiling answers it (a raise without `confirm: true`); no customer tool does since 2026-12-05. Nothing changed |
 | `subscription_required` | 402 | the account has no active plan: every tool answers it ("Without a plan") |
 | `cap_reached` | 429 | a daily cap, the account's or the key's (409 for the key limit) |
 | `spend_cap_reached` | 429 | today's limit for AI work is reached (the account's hidden spend ceiling); the message says when it resets, never an amount; queued work waits |
@@ -785,9 +811,8 @@ shape is a 500, not a malformed answer.
 product: an iOS Shortcut that takes the shared link and sends it. Nothing
 new is built for it; it is the REST call above.
 
-1. Settings → Claude and API: create a key for the one site, with **Write** and
-   **Spend** ticked (`add_x_post` is a paid write: it starts a draft). Copy
-   it once.
+1. Settings → Claude and API: create a key for the one site, with **Write**
+   ticked (`add_x_post` is a paid write: it starts a draft). Copy it once.
 2. In the Shortcuts app, a new shortcut named "GetTrafficFast", with "Show
    in Share Sheet" on and "URLs" as the input it receives.
 3. One action, **Get Contents of URL**:
@@ -811,7 +836,7 @@ is only for a post X will not hand over. A 200 answers
 `{ outcome, textFrom, target, draft }`: the post is in the inbox under
 Yours and its draft is being written (`draft.started`), or is held with the
 reason in `draft.error` (the daily draft cap, About you empty). A link that
-is not a post on X is a 400 `invalid_input`; a key without Spend is a 403
+is not a post on X is a 400 `invalid_input`; a read-only key is a 403
 `forbidden_scope`. A key for every site also needs
 `x-gtf-business: <site id>`. The key is stored in the Shortcut on the
 phone: revoke it in Settings → Claude and API if the phone is lost.
@@ -850,14 +875,14 @@ when they name none, and passes it as `site` on every call of the task
 the person the account has no active plan and that its owner manages it at
 Settings → Billing.
 
-`tools/list` shows the tools the key may call (a key without `spend` does
-not see the paid ones), with the catalogue's JSON Schemas, `readOnlyHint`
+`tools/list` shows the tools the key may call (a read-only key sees the
+read tools), with the catalogue's JSON Schemas, `readOnlyHint`
 on read tools, `destructiveHint` on the five that delete data
 (`delete_keywords`, `unschedule_article`, `delete_prompt`,
 `disconnect_integration`, `disconnect_search_console`, and
-`disconnect_x_account`), `openWorldHint` on the publish tools
-(`publish_article` reaches the customer's live site, `post_on_x` X), and `_meta` naming
-the scopes. `tools/call` goes through the
+`disconnect_x_account`), `openWorldHint` on the two tools that publish (`publishes: true`:
+`publish_article` reaches the customer's live site, `post_on_x` X), and `_meta` naming
+the scope (`read` or `write`) and whether the tool is paid (counted against the daily caps). `tools/call` goes through the
 REST runner's path; a refusal comes back as a tool result with `isError`
 and the error object above as its text. A success carries
 `structuredContent` and the same JSON as text.
@@ -879,18 +904,17 @@ through the runner, when Claude calls them.
 
 | Prompt | Arguments (strings, all optional) | What it makes Claude do |
 | --- | --- | --- |
-| `daily_routine` ("Run my day") | `timeZone` (IANA, UTC when empty), `site` | `get_today`, then a few lines on posted of goal, links and To do; `list_reply_inbox` `status: "open"`, one target at a time, in the order it returns (To do's order on the screen, never re-sorted by score): the post and the draft, then approve, fix or skip. Approve: for a target with `xPostAllowed` and a connection with Publish, offer Post on X and, only on the person's yes to that reply, `post_on_x` (`confirm: true`; `posted: false` hands back `intentUrl`); otherwise `get_reply_intent_url` (the link that opens X with the reply typed in; `body` and `threadUrl` when it is null), the person posts it, then `mark_reply_posted` (when it answers `xHandleNeeded`, ask once for the person's X username and save it with `update_voice_settings` `xHandle`). An original Reddit post draft (title on the first line) the person submits themselves, then `mark_original_post_published`; the thread stays open for the reply. Fix: the person's reason to `correct_reply_draft` (or their words to `edit_reply_draft`). Skip: `dismiss_reply_target`, not now: `snooze_reply_target`. Then the post of the day (`postOfTheDay`): each draft's text and source, and post (`post_on_x` `postDraftId`, `confirm: true`, only on the person's yes to that text and with Publish), edit (`edit_x_post_draft`) or skip (`skip_x_post_draft`); `note` in one line when there is none. Then each `alsoToday` item with its tools (`resettle_article`, `publish_article` only on an explicit yes, `generate_article`, `retry_article`, `set_reply_link` / `paste_reply_links`, `confirm_about_you_fact`, else the person's words to `update_about_you_fact`, else `update_voice_settings`) |
+| `daily_routine` ("Run my day") | `timeZone` (IANA, UTC when empty), `site` | `get_today`, then a few lines on posted of goal, links and To do; `list_reply_inbox` `status: "open"`, one target at a time, in the order it returns (To do's order on the screen, never re-sorted by score): the post and the draft, then approve, fix or skip. Approve: for a target with `xPostAllowed` and a connection with Write, offer Post on X and, only on the person's yes to that reply, `post_on_x` (`confirm: true`; `posted: false` hands back `intentUrl`); otherwise `get_reply_intent_url` (the link that opens X with the reply typed in; `body` and `threadUrl` when it is null), the person posts it, then `mark_reply_posted` (when it answers `xHandleNeeded`, ask once for the person's X username and save it with `update_voice_settings` `xHandle`). An original Reddit post draft (title on the first line) the person submits themselves, then `mark_original_post_published`; the thread stays open for the reply. Fix: the person's reason to `correct_reply_draft` (or their words to `edit_reply_draft`). Skip: `dismiss_reply_target`, not now: `snooze_reply_target`. Then the post of the day (`postOfTheDay`): each draft's text and source, and post (`post_on_x` `postDraftId`, `confirm: true`, only on the person's yes to that text and with Write), edit (`edit_x_post_draft`) or skip (`skip_x_post_draft`); `note` in one line when there is none. Then each `alsoToday` item with its tools (`resettle_article`, `publish_article` only on an explicit yes, `generate_article`, `retry_article`, `set_reply_link` / `paste_reply_links`, `confirm_about_you_fact`, else the person's words to `update_about_you_fact`, else `update_voice_settings`) |
 | `weekly_review` ("Review my week") | `days` (`7` or `28`, default 7), `topics` (1 to 20, default 5), `site` | `get_growth`: X, Google and AI answers against the period before, AI per engine as "cited of readable", null as "not measured", sampled, never averaged; `get_search_queries` (when Search Console is connected): the searches bringing the most impressions and clicks with their position and page, and one or two with room to grow, a missing report said in words; `list_ai_answers`: at most three answers worth seeing; `get_content`: the week's articles, then the next topics, keep or remove (`delete_keywords` after a yes) |
 
 Both say, in the text Claude reads: GTF and Claude never post on their own
 (Claude hands over the link, the person posts; the one exception is Post on
 X where the daily routine offers it, after the person's yes to that reply); a reply names
 no product and carries no link; only what the tools return, a null is "not
-measured", no dollar amounts; nothing that spends without the person's yes.
-The text follows the grant: a read-only connection is told that approving,
-skipping and marking need Write, one without Spend that Fix and new drafts
-are refused and `edit_reply_draft` is the way, so Claude says so rather than
-calling and failing. The text follows the site too: with `site` (a name,
+measured", no dollar amounts; no new draft or rewrite unless the person
+asks for it (each uses one of the day's capped drafts). The text follows
+the grant: a read-only connection is told that approving, skipping and
+marking need Write, so Claude says so rather than calling and failing. The text follows the site too: with `site` (a name,
 domain or id), Claude is told to pass it on every tool call; without it, a
 connection that covers several sites is told to call `whoami` and ask which
 site first (a caller whose sites are not known gets the same, as an "if").
@@ -912,7 +936,7 @@ public docs carry both (`/docs#routine`).
 
 ### Connecting Claude Code
 
-Create a key in Settings → Claude and API (tick `spend` if the agent should draft),
+Create a key in Settings → Claude and API (it gets Read and Write),
 then:
 
 ```sh
@@ -931,9 +955,10 @@ scripts. Only the unit tests have exercised Claude Code's loopback flow
 against this server so far.
 
 Checked locally on 2026-11-09 with `curl` against `next dev`: `initialize`,
-`tools/list` (12 tools for a key without `spend`, before the article tools)
-and `tools/call whoami`, plus a bad key (401 with `WWW-Authenticate`) and a
-paid tool without `spend` (403 `forbidden_scope`).
+`tools/list` (12 tools for a key without the then `spend` scope, before the
+article tools) and `tools/call whoami`, plus a bad key (401 with
+`WWW-Authenticate`) and a paid tool without it (403 `forbidden_scope`).
+Since 2026-12-05 there is no `spend` scope: `write` covers the paid tools.
 
 ### Connect from claude.ai
 
@@ -958,8 +983,8 @@ session cookie says who the person is.
    you are not signed in already (you come back to the same page).
 4. The consent screen shows the app's name (the one it gave itself), the
    address your answer is sent to (`claude.ai`), what it may do, and which
-   site. **Read** and **Write** are ticked; **Spend** and **Publish** are not,
-   and are granted only if you tick them, as on a new API key. Choose one site
+   site. **Read** and **Write** are the only two choices, both ticked, as on a
+   new API key; untick Write to connect read-only. Choose one site
    or all of them. With "All my sites", Claude picks the site in each request:
    name it in your message ("run my day for Bravo") and Claude passes it as
    the tools' `site` argument ("Choosing the site in a call"); when you name
@@ -967,8 +992,8 @@ session cookie says who the person is.
    second site as the example and the oldest as the default, and that the
    default can be changed later by asking Claude (`set_default_site`, "The
    default site").
-5. **Allow**. Claude lists the tools that grant allows (no Spend: no paid
-   tools in the list).
+5. **Allow**. Claude lists the tools that grant allows (Read only: the read
+   tools; Read and Write: all of them).
 
 **Revoking:** Settings → Claude and API → **Connected apps** lists each grant (the
 app, where it receives its codes, the scopes, the site, when it connected and
@@ -986,7 +1011,7 @@ claude.com/docs/connectors/building/authentication, read on 2026-11-10):
 | Step | Endpoint | What |
 | --- | --- | --- |
 | 1 | `POST /api/mcp` without a token | 401, `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/api/mcp"` |
-| 2 | `GET /.well-known/oauth-protected-resource/api/mcp` (also at the root path) | RFC 9728: `resource` = `https://gettrafficfa.st/api/mcp` exactly, `authorization_servers` = `["https://gettrafficfa.st"]`, `scopes_supported` = the four scopes |
+| 2 | `GET /.well-known/oauth-protected-resource/api/mcp` (also at the root path) | RFC 9728: `resource` = `https://gettrafficfa.st/api/mcp` exactly, `authorization_servers` = `["https://gettrafficfa.st"]`, `scopes_supported` = `["read", "write"]` |
 | 3 | `GET /.well-known/oauth-authorization-server` | RFC 8414: the endpoints below, `response_types_supported: ["code"]`, `code_challenge_methods_supported: ["S256"]`, `grant_types_supported: ["authorization_code", "refresh_token"]`, `token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"]`. No `client_id_metadata_document_supported`, so Claude uses dynamic registration |
 | 4 | `POST /oauth/register` | RFC 7591, JSON. Redirect URIs: https, or http on `localhost`, `127.0.0.1` or `[::1]`; no fragment, no user name; at most 10. A public client (the default, and what Claude registers) gets no secret; `client_secret_post` or `client_secret_basic` gets a `gtfcs_…` secret once. 60 registrations per address per hour (Claude registers on every fresh connection, from Anthropic's egress range; the address is read by `lib/client-ip.ts`: Vercel's headers, or `TRUSTED_PROXY_HOPS` when self-hosted) |
 | 5 | `GET /oauth/authorize` | The consent page. Code flow only, PKCE `S256` required, `resource` must be the MCP endpoint (`invalid_target` otherwise). An unknown client or a redirect URI it did not register is shown to the person and never redirected to; every other error goes back to the client with its `state` and `iss`. No session: sign-in, then back here |
@@ -1071,33 +1096,33 @@ caller's user and site, or the call is 404 `not_found` and nothing runs.
 | `get_reply_target` | read | one target, its drafts, how its newest draft job stands |
 | `get_reply_metrics` | read | the public numbers of the replies posted on X from this site (views, likes, replies, reposts, quotes, bookmarks), one snapshot per UTC day (`latest`, and `history` over `days`, default 14); `targetId` for one reply. Read once a day by the platform for the 14 days after posting, only for replies whose link was saved and only while the platform has the X API on (every site since 2026-11-24). A null number is one X did not return, never 0; a reply with no snapshot was not read; `measured` false when the stored numbers could not be read at all. Reads stored rows: no call to X (since 2026-11-11) |
 | `get_reply_stats` | read | Results → Replies on X (2026-11-13): the replies posted on X in the last 7 days against the 7 before. Per week (`week`, `previousWeek`): `posted` (removed ones left out), `measured` (link saved and numbers from X by `asOfDay`), `withoutLink`, and over the measured replies the sums `views` (impressions), `likes`, `replies` (received), `reposts`, each null when nothing is measured, never 0; `change` is this week minus the week before, null unless both are measured. They are X's running counters read once a day: a week's sum is the views so far of the replies posted in it, not views that happened during it, and the week before is read as of its own last day (`asOfDay` minus 7) so the change compares replies of the same age. `top`: this week's 3 most viewed measured replies (`text`, `publishedUrl`, `threadUrl`, `threadAuthor`, `day`, the four numbers). `followers`: the site's own X account (`handle`: the one saved with `update_voice_settings` `xHandle`, else the one its saved reply links name; `followers`, `following`, `posts`, `listed` on `day`), read once a day, and `change` over 7 days (`changeSince`) when both ends were read from the same account. `status`: `on` or `off_platform` (no X API on GetTrafficFast; `off_site` is gone with the per-site switch, 2026-11-24). `measured` false when the stored numbers could not be read at all. No profile visits: X's public numbers do not have them. Reads stored rows: no call to X |
-| `run_reply_discovery` | write, spend | Run discovery; `{ jobId, status }` after up to `waitSeconds`; the run goes on after the answer for up to 110 s, then the worker tick |
-| `add_x_post` | write, spend | Add a post from X by its link (and its text if X will not hand it over); starts the draft |
-| `draft_reply` | write, spend | Generate draft (or follow the one already running); `{ jobId, status }` after up to `waitSeconds`, and the target with its drafts once completed. `anyway`: Write it anyway |
+| `run_reply_discovery` | write (paid) | Run discovery; `{ jobId, status }` after up to `waitSeconds`; the run goes on after the answer for up to 110 s, then the worker tick |
+| `add_x_post` | write (paid) | Add a post from X by its link (and its text if X will not hand it over); starts the draft |
+| `draft_reply` | write (paid) | Generate draft (or follow the one already running); `{ jobId, status }` after up to `waitSeconds`, and the target with its drafts once completed. `anyway`: Write it anyway |
 | `edit_reply_draft` | write | edit a draft; the gate judges it again |
 | `write_own_reply` | write (subscription) | Write your own; the gate judges it, no model |
-| `correct_reply_draft` | write, spend | Fix it: a note, one rewrite, judged again; capped daily |
+| `correct_reply_draft` | write (paid) | Fix it: a note, one rewrite, judged again; capped daily |
 | `get_reply_intent_url` | read | Reply on X: X's composer link with the draft typed in, for a person to open; `null` with a reason off X or when too long |
 | `mark_reply_posted` | write | I posted it (optionally the link to the person's own reply, the draft, a note). `{ target, xHandleNeeded, xHandleMessage }` (since 2026-11-24): `xHandleNeeded` is true for a reply on X with no link while the platform reads X and the site's X account is not known; ask the person for their X username and save it with `update_voice_settings` `xHandle` (the Today screen asks the same, "Your X account") |
 | `mark_original_post_published` | write | I posted it on an original Reddit post draft (2026-11-30): `{ targetId, draftId }` records that the person submitted it themselves (`mark_post_published`, `placements.published_at`). The thread stays open: the reply is still marked with `mark_reply_posted`. Never posts to Reddit (docs/PLACEMENTS.md) |
 | `unmark_reply_posted` | write | its Undo (2026-11-14; the toast's Undo on Today, `unmark_published`): back to `drafted`, drafts kept, out of today's count; 409 `invalid_state` once the reply has its link or is marked as removed |
 | `set_reply_link` | write | add the link to a posted reply, or replace one (a link GTF found included: `linkSource` is then `person`); the reply's text is then read back from X |
 | `paste_reply_links` | write | Paste your reply links (2026-11-14): `links`, 1 to 10. Each is matched to the posted reply still missing its link by `matchPastedReplyLinks` (`lib/placements/link-paste.ts`, the function `POST /api/placements/match-links` calls; on X the reply's text read back through X's public oEmbed, free and keyless), and saved only when exactly one reply matches it closely, through `set_reply_link`'s path. `{ saved, picks, refused }`: a pick is a question (`candidateIds`, `why`) the person answers with `set_reply_link`; nothing is guessed |
-| `find_reply_link` | write, spend | Find the reply's link on X (2026-11-13): one metered X search, now, for a reply marked as posted on X with no link, the search GTF also makes by itself 2 min, 15 min, 2 h and 12 h after I posted it. Saves the link only when it is surely the person's own reply to that post (by the site's X account, in that thread, made from an hour before I posted it to six hours after; with several, the one whose words match the draft that was posted), through `set_reply_link`'s path. `{ outcome, message, linkUrl, target }`: `found` (saved, `linkSource` `found_on_x`), `not_found` (nothing yet; GTF looks again on its schedule), `other_replies` or `ambiguous` (nothing saved; add it with `set_reply_link`), `not_saved` (a link was saved meanwhile), `error` (X failed). Under the platform's monthly limit on X. Refused, in words: 503 `unavailable` when the platform's X API is off, paused or at its cap; 409 `invalid_state` when the target is not posted on X, has its link, is removed, was marked as posted more than 7 days ago (X's search window), or has had its six searches, or the site has started 25 new reply searches in the last 24 hours (its daily bound); 409 `prerequisite_missing` while the site's X account is not known (neither saved with `update_voice_settings` `xHandle` nor named by a saved reply link): the sentence says to ask the person for it. Reads X; never posts |
+| `find_reply_link` | write (paid) | Find the reply's link on X (2026-11-13): one metered X search, now, for a reply marked as posted on X with no link, the search GTF also makes by itself 2 min, 15 min, 2 h and 12 h after I posted it. Saves the link only when it is surely the person's own reply to that post (by the site's X account, in that thread, made from an hour before I posted it to six hours after; with several, the one whose words match the draft that was posted), through `set_reply_link`'s path. `{ outcome, message, linkUrl, target }`: `found` (saved, `linkSource` `found_on_x`), `not_found` (nothing yet; GTF looks again on its schedule), `other_replies` or `ambiguous` (nothing saved; add it with `set_reply_link`), `not_saved` (a link was saved meanwhile), `error` (X failed). Under the platform's monthly limit on X. Refused, in words: 503 `unavailable` when the platform's X API is off, paused or at its cap; 409 `invalid_state` when the target is not posted on X, has its link, is removed, was marked as posted more than 7 days ago (X's search window), or has had its six searches, or the site has started 25 new reply searches in the last 24 hours (its daily bound); 409 `prerequisite_missing` while the site's X account is not known (neither saved with `update_voice_settings` `xHandle` nor named by a saved reply link): the sentence says to ask the person for it. Reads X; never posts |
 | `mark_reply_removed` | write | It was removed: a posted reply the site removed or hid, with an optional `reason` (up to 300 characters). The target stays `published_manually` with `removedAt` and `removedReason`; it stops counting in `missingLinkCount` and is never a voice example. 409 `invalid_state` on a target not posted or already marked |
 | `unmark_reply_removed` | write | its Undo: clears `removedAt` and `removedReason`; 409 `invalid_state` when the target is not marked as removed |
 | `snooze_reply_target` | write | Snooze, `days` 1 to 90 (7) |
 | `dismiss_reply_target` | write | Skip, with an optional reason |
 | `reopen_reply_target` | write | Bring back |
 | `get_job` | read | a drafting, discovery or production job: status, the failure in words (a decline says why), the gate's verdict |
-| `generate_article` | write, spend | Generate now / Regenerate on one calendar article: the `produce-article` job the button enqueues (priority 10, 3 attempts), or the one already queued or running; `{ jobId, status, articleStatus }` after up to `waitSeconds`. Publishes nothing itself: the daily run publishes a generated article on its date |
-| `post_on_x` | publish (subscription) | Post on X (2026-11-24): `{ targetId, draftId, confirm: true }` posts that draft as a reply from the site's connected X account, only when the target's post mentions, quotes or answers that account (`xPostAllowed`), and records it as posted with its real link (`target`, `url`); or `{ postDraftId, confirm: true }`, one of the post drafts GTF prepared for the site's own account (docs/X_POSTS.md): its stored text goes out and it is recorded as posted with its link (`postDraft`); or `{ text, confirm: true }`, a post of the account's own. One form per call (400 `invalid_input` otherwise); a draft skipped, expired or already posted is 409 `invalid_state`. `posted: false`, `reason: reply_not_allowed` and `intentUrl` when X does not allow the reply (the person posts it from the composer, then `mark_reply_posted`). 409 `prerequisite_missing` without a connection (or when X no longer accepts it), 429 `cap_reached` over the platform's monthly X cap, 429 `rate_limited`, 409 `invalid_state` for a draft the checks stopped or a post already posted. Not paid (no AI work): counted in the platform's X ledger |
+| `generate_article` | write (paid) | Generate now / Regenerate on one calendar article: the `produce-article` job the button enqueues (priority 10, 3 attempts), or the one already queued or running; `{ jobId, status, articleStatus }` after up to `waitSeconds`. Publishes nothing itself: the daily run publishes a generated article on its date |
+| `post_on_x` | write (subscription, `confirm: true`) | Post on X (2026-11-24): `{ targetId, draftId, confirm: true }` posts that draft as a reply from the site's connected X account, only when the target's post mentions, quotes or answers that account (`xPostAllowed`), and records it as posted with its real link (`target`, `url`); or `{ postDraftId, confirm: true }`, one of the post drafts GTF prepared for the site's own account (docs/X_POSTS.md): its stored text goes out and it is recorded as posted with its link (`postDraft`); or `{ text, confirm: true }`, a post of the account's own. One form per call (400 `invalid_input` otherwise); a draft skipped, expired or already posted is 409 `invalid_state`. `posted: false`, `reason: reply_not_allowed` and `intentUrl` when X does not allow the reply (the person posts it from the composer, then `mark_reply_posted`). 409 `prerequisite_missing` without a connection (or when X no longer accepts it), 429 `cap_reached` over the platform's monthly X cap, 429 `rate_limited`, 409 `invalid_state` for a draft the checks stopped or a post already posted. Not paid (no AI work): counted in the platform's X ledger |
 | `list_x_post_drafts` | read | The posts GTF drafted for the site's own X account (docs/X_POSTS.md), newest first: `{ status?: ready \| posted \| all, limit? }` → `drafts`, each with `kind` (`article`, `fact`, `question`, `lesson`) and `kindLabel`, `body` exactly as it would go out, `linkUrl` (an announcement's article), `sources` (what it was made from), `forDay`, `status` (`ready`, `posting`, `posted`, `skipped`, `expired`: a ready draft past its 48 hours reads as expired), `expiresAt`, `postedUrl`, and `metrics` (X's public counters on one day for a posted one: `views`, `likes`, `replies`, `reposts`, null where X gave nothing; null until read). GTF never posts one on its own |
 | `edit_x_post_draft` | write | Edit on the Post of the day card: `{ postDraftId, text }`, saved as written; 400 `invalid_input` when X would refuse it (empty, over 280 characters as X counts them); 409 `invalid_state` when the draft is no longer ready. `PATCH /api/x-post-drafts/:id` |
 | `skip_x_post_draft` | write | Skip on the Post of the day card: `{ postDraftId }`; never posted, its material not used again for 30 days. `POST /api/x-post-drafts/:id/skip` |
 | `get_x_posting_account` | read | Whether the site has an X account connected for posting: `available` (the deployment offers it), `connected`, `username`, `needsReconnect`, `connectUrl` (the link a person opens, signed in, to connect it on X's consent screen) |
 | `disconnect_x_account` | write | Disconnect it: tokens revoked at X and deleted; destructive |
-| `publish_article` | publish (subscription) | Publish: delivers a generated (or republishes a published) article to its site's destination; answers the live `url`. `confirm: true` is required; an article in `needs_review` also needs `acknowledgeQualityIssues: true` (400 `invalid_input` naming the issues otherwise), the override the screen's click makes. One that fails the gates is moved to `needs_review` and not published (409). No destination: 409 `prerequisite_missing`; the site refused: 502 `delivery_failed` |
+| `publish_article` | write (subscription, `confirm: true`) | Publish: delivers a generated (or republishes a published) article to its site's destination; answers the live `url`. `confirm: true` is required; an article in `needs_review` also needs `acknowledgeQualityIssues: true` (400 `invalid_input` naming the issues otherwise), the override the screen's click makes. One that fails the gates is moved to `needs_review` and not published (409). No destination: 409 `prerequisite_missing`; the site refused: 502 `delivery_failed` |
 | `resettle_article` | write | Re-checks one article waiting in `needs_review` under the current rules (2026-11-12), free and without a model: the deterministic gates run again on the stored document (Facts for articles, About you and the research the production job stored), the stored audit findings are read again (only an invented fact, a wrong link, a factual error or unsafe content holds; the author's own figures never do), and the hold is decided again. `{ status, changed, reasons, previousReasons, evidenceFound }`. Publishes nothing: one with no reason left becomes `generated` and the daily run publishes it on its date. Not in `needs_review`: 409 `invalid_state` |
 
 ### Write tools
@@ -1113,7 +1138,7 @@ rest to defaults.
 | `add_keywords` | write | Add keywords: phrases, suggestion objects as `suggest_keywords` returns them, or questions from `list_question_ideas` as `{ keyword, source: "question", sourceUrl }` (stored with every figure null and the thread that asks it; a `sourceUrl` that is not a thread found for the site is 400 `invalid_input`); ones the site has are skipped and counted. A near-duplicate of a keyword the site has, of a published article or of an earlier phrase of the call is not added: it comes back in `duplicates` (`keyword`, `reason`, `why`, `duplicateOf` with the keyword, its status, article and live link, or `duplicateOfPhrase`). `allowDuplicates: true` adds them anyway (docs/INTELLIGENCE.md, "Overlapping topics"). Each keyword may carry `intent` (one of the four, as `suggest_keywords` returns it or as you choose it); left out, the rules decide it from the phrase, and every keyword returned has one |
 | `update_keyword` | write | Star / unstar (`keywordId`, `starred`): the only change the page makes, the rule of `UpdateKeywordInput` |
 | `delete_keywords` | write | Delete by `ids` (1 to 200); destructive |
-| `suggest_keywords` | write, spend | Suggest: from `seeds`, or `fromBusiness`; one model call, nothing saved; the figures are estimates (`estimated: true`). Ideas that overlap a topic the site has are left out of `suggestions` and listed in `duplicates`. Each idea has its `intent`; `fromBusiness` asks for a mix of comparisons, platform how-tos and problem questions beside the core topics, naming only the products and platforms the site's own data names (its articles, the results pages it competes in, AI answers). A comparison naming any other product is left out and listed in `refused` (`keyword`, `names`, `why`); a comparison, how-to or problem idea carries no `searchVolume` and no `cpc` (docs/INTELLIGENCE.md, "No invented competitor") |
+| `suggest_keywords` | write (paid) | Suggest: from `seeds`, or `fromBusiness`; one model call, nothing saved; the figures are estimates (`estimated: true`). Ideas that overlap a topic the site has are left out of `suggestions` and listed in `duplicates`. Each idea has its `intent`; `fromBusiness` asks for a mix of comparisons, platform how-tos and problem questions beside the core topics, naming only the products and platforms the site's own data names (its articles, the results pages it competes in, AI answers). A comparison naming any other product is left out and listed in `refused` (`keyword`, `names`, `why`); a comparison, how-to or problem idea carries no `searchVolume` and no `cpc` (docs/INTELLIGENCE.md, "No invented competitor") |
 | `schedule_keywords` | write (subscription) | Add to calendar, `keywordIds` up to 200: the site's first free days after today (`lib/calendar/schedule.ts`), in the order given. A keyword whose near-duplicate is already scheduled, being written or published (or was scheduled earlier in the call) is never scheduled: it stays in the pool and is listed in `overlapping` (`keywordId`, `keyword`, `reason`, `duplicateOf`). No override |
 | `reschedule_article` | write | Move to `date` (YYYY-MM-DD, today or later); swaps with the article already on that day |
 | `unschedule_article` | write | Remove from the calendar; its keyword is available again; destructive |
@@ -1123,28 +1148,28 @@ rest to defaults.
 | `update_prompt` | write | Edit a prompt: wording, cluster, intent, enabled; fields left out stay |
 | `delete_prompt` | write | Delete a prompt; its probes keep their history; destructive |
 | `import_prompts_from_keywords` | write | Import from keywords: the oldest 50, verbatim, free |
-| `suggest_prompts` | write, spend | Suggest prompts: one bounded model call, nothing saved |
-| `update_visibility_settings` | write (spend to set a cadence back on after off; weekly by default) | Brand names, domains, engines, cadence, per-run cap, `placesFromSources` (free, on by default since 2026-11-13; `false` stops each run sending its cited pages to Replies); answers with the run plan |
-| `run_visibility_check` | write, spend, confirm | Run now: every enabled prompt × engine is one paid probe; `{ runId, jobId, plan, job }` after up to `waitSeconds` |
+| `suggest_prompts` | write (paid) | Suggest prompts: one bounded model call, nothing saved |
+| `update_visibility_settings` | write (weekly by default) | Brand names, domains, engines, cadence, per-run cap, `placesFromSources` (free, on by default since 2026-11-13; `false` stops each run sending its cited pages to Replies); answers with the run plan |
+| `run_visibility_check` | write (paid) | Run now: every enabled prompt × engine is one paid probe; `{ runId, jobId, plan, job }` after up to `waitSeconds` |
 | `find_places_from_last_run` | write | Free, no input: the latest finished run's cited sources (answers that did not cite the site) become reply targets, at most 10 new per call, most cited first; a page already in the inbox is linked, never duplicated. Every run already does this as its last step unless `placesFromSources` is off; this is the by-hand form (no button on the screen since 2026-11-13), for a run that finished with it off or for the pages past the cap. Answers `{ runId, candidates, created, linked, deferred, dropped, rejected, targets }`; 409 `prerequisite_missing` with no finished run. Sampled; nothing drafted or sent (docs/AI_VISIBILITY.md, "From sources to Replies") |
 | `create_business` | write | Add a site, locked from the first save; not with a key limited to one site (403 `forbidden_business`) |
 | `update_business` | write | This site's profile; a different name or address on a locked site is 409 `invalid_state` with the reason, never ignored |
-| `analyze_website` | write, spend | Analyse my site: one page (public addresses only, `safeFetch`) and one model call; nothing saved |
-| `update_automation_settings` | write (spend and publish to set autopilot back on; on by default) | Autopilot: on/off, buffer days, keyword floor, per-run ceilings; and `backLinks` (on by default, independent of Autopilot): the back-link pass of docs/KNOWLEDGE.md; and `pushPage3` (on by default since 2026-11-24, independent of Autopilot; spend to set it back on): the weekly Push page 3 of docs/LIFECYCLE.md |
-| `update_media_settings` | write (spend the first time the image style is chosen; spend and confirm to allow more per article) | Autopilot → Images and video (`/settings/automation#images`): style, custom art direction, palette, in-article images per article (0 to 3, 0 unless set), provider, videos. No images switch since 2026-11-24 (an `imagesEnabled` sent is dropped): images start once the style is chosen, and any of `style`, `styleInstructions`, `brandPalette` chooses it (`settings.styleChosen`, `styleChosenAt`, set by the server only) |
+| `analyze_website` | write (paid) | Analyse my site: one page (public addresses only, `safeFetch`) and one model call; nothing saved |
+| `update_automation_settings` | write (on by default) | Autopilot: on/off, buffer days, keyword floor, per-run ceilings; and `backLinks` (on by default, independent of Autopilot): the back-link pass of docs/KNOWLEDGE.md; and `pushPage3` (on by default since 2026-11-24, independent of Autopilot): the weekly Push page 3 of docs/LIFECYCLE.md |
+| `update_media_settings` | write | Autopilot → Images and video (`/settings/automation#images`): style, custom art direction, palette, in-article images per article (0 to 3, 0 unless set), provider, videos. No images switch since 2026-11-24 (an `imagesEnabled` sent is dropped): images start once the style is chosen, and any of `style`, `styleInstructions`, `brandPalette` chooses it (`settings.styleChosen`, `styleChosenAt`, set by the server only) |
 | `update_voice_settings` | write | Voice: preset, person, About you (what replies may say), `articleFacts` (Facts for articles, since 2026-11-12: the only first-hand facts an article may state; articles never read About you), notes, the daily goal, and `xHandle` (since 2026-11-24: the site's X account, the @ optional, 1 to 15 letters, digits or underscores, stored lowercased, null clears it; Settings → Connections → X and Today's "Your X account" save the same field; GTF needs it to find the link of a reply posted on X), and `xPostsPerDay` (since 2026-12-05: how many post drafts of its own GTF prepares a day for the site's connected X account, 0 to 3, default 1, 0 turns them off; docs/X_POSTS.md). The `findPostsOnX` switch is gone (2026-11-24): the X features run for every site when the platform has the X API on; a `findPostsOnX` sent by an old caller is ignored. `confirmedFacts` is written by `confirm_about_you_fact`, best left out; a change to About you drops the confirmations of sentences it no longer has; 409 when the stored value cannot be read and a partial change would replace it with the defaults |
 | `promote_feedback_to_notes` | write | Add a correction note's reason to the notes, once |
 | `add_about_you_fact` | write | It's true: add to About you (since 2026-11-12). `{ fact, draftId? }`: `fact` (up to 300 characters) is one sentence the person confirmed as true, dated ("As of November 12, 2026: …") so the staleness rule asks about it later. It is appended to About you, the existing text kept as it is; `added` false when it was already there. With `draftId` (a draft of this site, else 404 `not_found` and nothing written) the gate judges that draft's text again, unchanged, and `draft` carries the new audit. 409 `invalid_state` "About you is full; edit it in Settings → Voice." when it would pass 2,000 characters (400 until 2026-11-12). Never send a fact the person did not confirm. A failed `verifiable_claims` check lists the sentences it can take in `confirmable` |
 | `remove_about_you_fact` | write | Its Undo: `{ fact, ifAboutYouIs? }` removes that exact sentence and the separator the add put before it; `removed` false when it is not there. With `ifAboutYouIs` (the `aboutYou` the add answered), 409 `invalid_state` when About you has changed since. Judges no draft: `edit_reply_draft` does |
 | `confirm_about_you_fact` | write | Still true, on Today (since 2026-11-14). `{ sentence }`: a dated sentence of About you, exactly as `staleFacts` (`get_voice_settings`) or a `fact_stale` item of `get_today` quotes it, that the person confirms is still true. The day is stored apart from the text, in `settings.confirmedFacts` (the fact's key to `YYYY-MM-DD`); About you is not changed, so no draft reads the date. A fact is stale 30 days after the later of its own date and its confirmation, so it is not asked about for 30 days and drafts may state it as current; removing the sentence drops its confirmation, and a dated sentence written or rewritten through `update_voice_settings` or `add_about_you_fact` counts as confirmed that day. Answers `fact` (the sentence as written, unchanged), `confirmedOn`, `previousConfirmedOn` (null when never) and `changed` (false when already confirmed today). Undo: the same call with `undo: { previousConfirmedOn }` as it answered; that one entry goes back (removed when null) and `confirmedOn` answers null. 409 `invalid_state` when the sentence is no longer in About you as it was, or carries no date. Never confirm a fact the person did not confirm (docs/VOICE.md, "Still true") |
-| `update_about_you_fact` | write, spend | What changed, on Today's Still true card (since 2026-12-01). `{ sentence, update }`: a stale sentence as `staleFacts` / `fact_stale` quotes it, and what is true now in the person's own words (up to 500 characters). One bounded model call (`fact-update`) rewrites About you so the update replaces or merges with that sentence, in the same voice, no duplicate, no contradiction, nothing invented; code checks it (the old sentence gone, at most 3 sentences changed, the 2,000-character limit) and saves it as `update_voice_settings` would, so a new dated sentence counts as confirmed today. Answers `aboutYou`, `written` (the new sentences: show them), `removed`, `confirmedOn` (null when nothing written carries a date). 409 `invalid_state`, About you unchanged, when the sentence is gone, the rewrite fails the check, or About you changed during the call; 503 when the provider did not answer. 20 a day per account. Never send words the person did not say (docs/VOICE.md, "What changed") |
+| `update_about_you_fact` | write (paid) | What changed, on Today's Still true card (since 2026-12-01). `{ sentence, update }`: a stale sentence as `staleFacts` / `fact_stale` quotes it, and what is true now in the person's own words (up to 500 characters). One bounded model call (`fact-update`) rewrites About you so the update replaces or merges with that sentence, in the same voice, no duplicate, no contradiction, nothing invented; code checks it (the old sentence gone, at most 3 sentences changed, the 2,000-character limit) and saves it as `update_voice_settings` would, so a new dated sentence counts as confirmed today. Answers `aboutYou`, `written` (the new sentences: show them), `removed`, `confirmedOn` (null when nothing written carries a date). 409 `invalid_state`, About you unchanged, when the sentence is gone, the rewrite fails the check, or About you changed during the call; 503 when the provider did not answer. 20 a day per account. Never send words the person did not say (docs/VOICE.md, "What changed") |
 | `disconnect_integration` | write | Disconnect `wordpress`, `webflow`, `shopify` or `webhook`; its credentials are deleted; destructive |
 | `get_search_console_connect_url` | read | The link a person opens, signed in, to connect Search Console to this site (`connect?business=<id>` selects that site first), and whether it is connected |
 | `select_search_console_property` | write | Pick the property; the first pull starts and is waited for up to 25 s; 409 `prerequisite_missing` when not connected |
 | `sync_search_console` | write | The first pull now (2026-11-14), as Growth and Settings → Connections start it (`POST /api/integrations/search-console/sync`, `kickFirstSearchConsoleSync`), waited for up to 25 s; idempotent: `skipped` says `already_synced`, `no_property` or `no_connection`. Free |
 | `disconnect_search_console` | write | Drop the grant; the traffic already read stays; destructive |
 | `inspect_url` | write | Check now on an article: Google's URL Inspection for one URL of the site's Search Console property (`url`, or a published article's `articleId`), stored in `index_status` and returned (`row`: `state` indexed / not_indexed / unknown, Google's `coverageState` verbatim, `inspectionResultLink`). Free (Google does not charge for the Search Console API), but it uses the property's Google quota, so it is a write: at most 200 inspections per site per UTC day with the daily sweep, and a URL checked in the last 10 minutes answers the stored row (`fresh: false`). A URL outside the property is 400 `invalid_input`; Google's quota spent is 429 `cap_reached`; Google refusing the property (the account is not an owner or full user) is 409 `prerequisite_missing`; nothing is stored on a refusal (docs/ANALYTICS.md, "Indexing status") |
-| `push_article` | write, spend | Push page 3 for one published article now (`articleId`; the modal's "Push this article"; `POST /api/article-pushes`): its main Search Console query, up to 3 of the site's best related pages linking to it with that query (or a variant) as anchor, a tighter meta title and description around the query; delivered where the site takes updates, otherwise stored as a proposal. The position band and the minimum impressions do not apply on demand; 409 `invalid_state` without Search Console, for an article pushed in the last 28 days, changed in the last 14, or with a refresh or push running. One fast-tier model call, as a job (`status: "selected"` until it finishes); 10 a key a day, under the account's spend ceiling (docs/LIFECYCLE.md, "Push page 3") |
+| `push_article` | write (paid) | Push page 3 for one published article now (`articleId`; the modal's "Push this article"; `POST /api/article-pushes`): its main Search Console query, up to 3 of the site's best related pages linking to it with that query (or a variant) as anchor, a tighter meta title and description around the query; delivered where the site takes updates, otherwise stored as a proposal. The position band and the minimum impressions do not apply on demand; 409 `invalid_state` without Search Console, for an article pushed in the last 28 days, changed in the last 14, or with a refresh or push running. One fast-tier model call, as a job (`status: "selected"` until it finishes); 10 a key a day, under the account's spend ceiling (docs/LIFECYCLE.md, "Push page 3") |
 | `resolve_article_push` | write | Today's "I added it" / "Dismiss" on a push proposal (`pushId`, `action`: `applied` or `dismissed`; `POST /api/article-pushes/:id`): `applied` starts the measurement that day; only a push in status `proposed` (409 `invalid_state` otherwise). Free |
 
 Connecting WordPress or a webhook is not a tool, on purpose: an application
@@ -1161,15 +1186,12 @@ which a key does not have (docs/MULTI_BUSINESS.md).
 
 Since 2026-11-24 (docs/PLACEMENTS.md, "Post on X: only where X allows it";
 the connection is docs/INTEGRATIONS.md, "X: the account GTF posts from").
-`post_on_x` takes the existing `publish` scope rather than a new one: it
-does what `publish` already means, put something public in the owner's
-name, and a person consenting to an app sees Publish described as exactly
-that ("…post a reply on X from the X account you connected for the site,
-each only when you confirm it"). A separate scope would have meant a new
-consent-screen checkbox, a migration of the keys' scope check and two
-words for the same consent; the cost is that a key with Publish for
-articles can also post on X, which is why both tools also need
-`confirm: true`, and why an agent is told to ask before every post.
+`post_on_x` takes the `write` scope, like `publish_article` (until
+2026-12-05 both took a separate `publish` scope, now folded into `write`).
+A person consenting to an app sees Write described as covering it
+("…publishing, posting on X when you confirm"). What guards a publication
+is the per-call yes: both tools need `confirm: true` on every call, and an
+agent is told to ask before every post.
 
 - Only where X allows it: a reply target says `xPostAllowed` (on
   `list_reply_inbox` and `get_reply_target`) when the site has a connected
@@ -1188,36 +1210,32 @@ articles can also post on X, which is why both tools also need
   `edit_x_post_draft` and `skip_x_post_draft` act on them; a post with a
   link is billed in the X ledger at `X_POST_USD_PER_LINK_POST`.
 
-### Confirmation: nothing starts spending unasked
+### Confirmation: a yes before each publication, never before a cost
 
-A call that would start spending now, or raise what a site spends, refuses
-until it says so (what is on by default, Autopilot, images, Push page 3 and
-the weekly visibility run, is not asked again, see below). Without
-`confirm: true` (the default is false) it changes nothing and answers 409
-`confirmation_required`: the message says what it would start and how much
-of it (probes, images, articles), never a price: the plan includes it
-(owner's decision, 2026-11-14); the hint says how to go ahead. The agent
-asks the person, then sends the same call again with `confirm: true`. The
-scope check comes first: a key that may not do it at all gets 403, not a
-question.
+Since 2026-12-05 the costs are the platform's (the plan includes them;
+owner's decision), so no call asks for a yes to spend: `run_visibility_check`
+starts the run and answers with its plan (prompts × engines = probes), and
+raising `inlineImagesPerArticle` saves at once. Both dropped their 409
+`confirmation_required`; `update_automation_settings`,
+`update_media_settings`, `update_visibility_settings` and
+`run_visibility_check` still accept `confirm` (default false) and ignore it,
+so a caller that sends it is not refused. The daily caps, the account's
+daily AI spend ceiling and the providers' caps still bound every paid call.
 
-| Call | Needs confirm when | Extra scopes | The message says |
-| --- | --- | --- | --- |
-| `run_visibility_check` | always | (paid: spend) | `This run asks 12 prompts × 2 engines (gemini, perplexity) = 24 probes.` |
-| `update_media_settings` | `inlineImagesPerArticle` goes up while images are on | spend | that every article from then on gets a featured image and up to the stated number of in-article images, included in the plan, and the most images one article can get |
+What keeps its per-call yes is a publication, which is public and cannot
+be taken back by the product: `publish_article` and `post_on_x` need
+`confirm: true` on every call (a literal in their schema; without it, 400
+`invalid_input`), and the agent asks the person before each one.
 
-Changing a setting that is already on, or turning one off, needs neither.
-Since 2026-11-24 Autopilot, Push page 3, images and the weekly visibility
-cadence are on by default, so setting one back on after the person turned
-it off asks no confirmation: `update_automation_settings`,
-`update_media_settings` and `update_visibility_settings` check only the
-scopes for it (spend; spend and publish for autopilot), and accept
-`confirm` without needing it.
+`confirmation_required` stays an error code for the platform owner's own
+spend ceiling (`POST /api/owner/spend-limit`, "Account limits"); no customer
+tool answers it.
+
 The planned probe count is the run's own plan (`planVisibilityRun`,
 `lib/visibility/manage.ts`): the enabled prompts up to `maxQueriesPerRun`,
 times the engines the site chose among the configured ones. A run with no
 engine or no prompt says so (503 `unavailable`, 409 `prerequisite_missing`)
-before it asks for a confirmation.
+before anything starts.
 
 ### Jobs and waiting
 
@@ -1464,7 +1482,8 @@ machine. Public through the middleware's `/.well-known/` prefix.
   as a hash, the per-address limit.
 - `tests/oauth/authorize.test.ts`: errors shown or sent back by the RFC's
   order, PKCE required, a session required (and sign-in comes back), Read
-  and Write by default, Spend and Publish only when ticked and asked for,
+  and Write the only scopes, both by default, a legacy `spend` or `publish`
+  in the request dropped, never granted and never refused,
   the site, the live-grant cap, the code stored as a hash, the decision
   route's same-origin check.
 - `tests/oauth/consent-screen.test.tsx`: the screen's boxes, site, hidden
@@ -1473,7 +1492,9 @@ machine. Public through the middleware's `/.well-known/` prefix.
 - `tests/oauth/tokens.test.ts`: the exchange with a right and a wrong
   verifier, single use and the revocation of a replayed code's tokens,
   expiry, redirect URI, client and resource checks, refresh rotation and
-  reuse detection, narrowing, revoked and expired tokens, the audience,
+  reuse detection, narrowing, a legacy `spend` or `publish` stored on a grant
+  dropped on use and on refresh (a Read-only grant stays read-only), revoked
+  and expired tokens, the audience,
   Connected apps, the token route (form-encoded, confidential clients by
   body and Basic), revocation.
 - `tests/oauth/mcp.test.ts`: `resolveCaller` with a token (scopes, site,
@@ -1498,13 +1519,14 @@ machine. Public through the middleware's `/.well-known/` prefix.
   sites; no fall-back from a bad key to the cookie.
 - `tests/supabase/owner-scoped.test.ts`: the narrowed service role.
 - `tests/tools/registry.test.ts`: definitions refused at load, unique names,
-  object schemas, paid means spend, only publish_article and post_on_x have
-  the publish scope (both refuse without confirm), every id is owned.
-- `tests/tools/x-posting.test.ts`: post_on_x needs publish and confirm,
+  object schemas, two scopes (read, write) and write covers the paid tools,
+  only publish_article and post_on_x publish (`publishes`, both refuse
+  without confirm), every id is owned.
+- `tests/tools/x-posting.test.ts`: post_on_x needs write and confirm,
   posts only where X allows it, falls back to the composer, posts the
   account's own post; get_x_posting_account; xPostAllowed on the targets.
 - `tests/tools/x-post-drafts.test.ts`: the site's own post drafts listed,
-  edited, skipped, posted once with `postDraftId` (publish and confirm),
+  edited, skipped, posted once with `postDraftId` (write and confirm),
   billed at the link price when they carry a link; expired and other sites'
   drafts refused.
 - `tests/tools/runner.test.ts`: every error code, the paywall for API

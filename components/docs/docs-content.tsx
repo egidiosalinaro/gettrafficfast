@@ -496,7 +496,7 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
               <Place>Add</Place>, then <Place>Connect</Place>. Sign in to GetTrafficFast if asked.
             </li>
             <li>
-              Choose what Claude may do: Read and Write are ticked; Spend and Publish only if you tick them. Choose
+              Choose what Claude may do: Read and Write are ticked; untick Write for a read-only connection. Choose
               the site: with all your sites, Claude acts on the one you name, else your oldest, until you tell it
               another default. Then <Place>Allow</Place>.
             </li>
@@ -508,8 +508,8 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
         <Sub id="claude-code" title="In Claude Code (with a key)">
           <Steps>
             <li>
-              In <Place>Settings → Claude and API</Place>, create a key. Tick Spend if Claude should draft replies or
-              write articles. Copy it: it is shown once.
+              In <Place>Settings → Claude and API</Place>, create a key: it gets Read and Write. Copy it: it is shown
+              once.
             </li>
             <li className="space-y-2">
               <span className="block">Run this, with your key in place of gtf_…:</span>
@@ -524,7 +524,7 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
         <Sub id="routine" title="Run your day from Claude">
           <P>
             Two ready-made prompts walk Claude through your routine, one step at a time, with the same rules as the
-            screens. They call the tools only as you go, and ask before anything that spends.
+            screens. They call the tools only as you go, and ask before anything goes out in public.
           </P>
           <Bullets>
             {PROMPTS.map((prompt) => (
@@ -572,8 +572,8 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             <li>Create or revoke keys. Only you can, signed in.</li>
             <li>Connect WordPress or a webhook: a password or a secret never passes through a chat.</li>
             <li>
-              Start a check of the AI answer engines without asking you, or allow more images per article: those
-              wait for your yes. Autopilot, images and the weekly check are already on.
+              Go past the daily limits, whatever it is asked: they hold for Claude as for the screens. Autopilot,
+              images and the weekly check are already on.
             </li>
           </Bullets>
         </Callout>
@@ -652,7 +652,11 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
               </li>
             ))}
           </ul>
-          <P>A new key gets Read and Write. Spend and Publish are yours to tick.</P>
+          <P>
+            A new key or connection gets Read and Write; untick Write to make it read-only. What the work costs is
+            included in your plan; the daily limits below bound it.
+            Keys and connections made before December 2026 keep working as they are, with nothing to redo.
+          </P>
         </Sub>
 
         <Sub id="limits" title="Limits">

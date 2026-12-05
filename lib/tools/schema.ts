@@ -26,9 +26,9 @@ export interface ToolDescription {
   name: string;
   title: string;
   description: string;
-  /** Every scope a key needs to call it (`spend` included for a paid tool). */
+  /** The scope a key needs to call it: `read` or `write`. */
   scopes: ApiKeyScope[];
-  /** Costs money: needs the spend scope and an active subscription. */
+  /** Costs the platform money: counts against the daily caps, and needs an active subscription. Not a permission. */
   paid: boolean;
   /** Needs an active subscription (every paid tool does, and a few that spend nothing). */
   subscription: boolean;

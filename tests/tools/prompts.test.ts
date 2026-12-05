@@ -26,9 +26,9 @@ import { createMcpServer } from "@/lib/tools/mcp";
 import { PROMPTS, renderPrompt } from "@/lib/tools/prompts";
 import { TOOLS } from "@/lib/tools/registry";
 
-type Scope = "read" | "write" | "spend";
+type Scope = "read" | "write";
 
-async function connect(db: FakeSupabase, scopes: Scope[] = ["read", "write", "spend"]) {
+async function connect(db: FakeSupabase, scopes: Scope[] = ["read", "write"]) {
   const server = createMcpServer(apiCaller(db, { scopes }));
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1.0.0" });
@@ -84,7 +84,7 @@ describe("prompts/get", () => {
     // Post on X only where X allows it, and only on the person's yes (2026-11-24).
     expect(text).toMatch(/xPostAllowed is true[\s\S]*Only on my yes to that reply, call post_on_x[\s\S]*confirm true/);
     expect(text).toMatch(/names no product and carries no link/);
-    expect(text).not.toMatch(/can only read|no Spend permission/);
+    expect(text).not.toMatch(/can only read|Spend|Publish permission/);
     // A template: nothing was called, nothing was recorded.
     expect(db.tables.tool_calls ?? []).toEqual([]);
     await client.close();
@@ -104,7 +104,7 @@ describe("prompts/get", () => {
   });
 
   it("fills the defaults, and reads an empty string as an argument not given", () => {
-    const caller = { scopes: ["read", "write", "spend"] as const };
+    const caller = { scopes: ["read", "write"] as const };
     const daily = renderPrompt("daily_routine", { timeZone: "" }, caller);
     expect(daily.ok && daily.text).toContain('get_today with timeZone "UTC"');
     const weekly = renderPrompt("weekly_review", {}, caller);
@@ -132,16 +132,17 @@ describe("prompts/get", () => {
     const readOnly = await connect(new FakeSupabase({ businesses: businesses() }), ["read"]);
     const daily = textOf(await readOnly.getPrompt({ name: "daily_routine", arguments: {} }));
     expect(daily).toMatch(/This connection can only read/);
-    expect(daily).toMatch(/no Spend permission[\s\S]*edit_reply_draft/);
     const weekly = textOf(await readOnly.getPrompt({ name: "weekly_review", arguments: {} }));
     expect(weekly).toMatch(/Removing a topic needs the Write permission/);
     await readOnly.close();
 
-    const noSpend = await connect(new FakeSupabase({ businesses: businesses() }), ["read", "write"]);
-    const text = textOf(await noSpend.getPrompt({ name: "daily_routine", arguments: {} }));
+    // Read and Write: everything, drafting and Post on X included; no other permission is named.
+    const readWrite = await connect(new FakeSupabase({ businesses: businesses() }), ["read", "write"]);
+    const text = textOf(await readWrite.getPrompt({ name: "daily_routine", arguments: {} }));
     expect(text).not.toMatch(/can only read/);
-    expect(text).toMatch(/no Spend permission/);
-    await noSpend.close();
+    expect(text).not.toMatch(/Spend|Publish permission/);
+    expect(text).toMatch(/this connection has the Write permission: offer to post it on X now/);
+    await readWrite.close();
   });
 
   it("is served over the route's stateless HTTP transport", async () => {
@@ -168,7 +169,7 @@ describe("prompts/get", () => {
 });
 
 describe("the prompts' text", () => {
-  const all = { scopes: ["read", "write", "spend"] as const };
+  const all = { scopes: ["read", "write"] as const };
   const readOnly = { scopes: ["read"] as const };
   const texts = PROMPTS.flatMap((prompt) =>
     [all, readOnly].map((caller) => {

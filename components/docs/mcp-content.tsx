@@ -105,7 +105,7 @@ export function McpDocsContent({ areas, limits }: McpDocsProps) {
         <Bullets>
           <li>Every action you can take on the screens is a tool, with the same checks: your sites only, your plan, the daily caps.</li>
           <li>The agent works on one of your sites at a time, chosen when you connect or by a header.</li>
-          <li>Nothing is posted on its own. The agent hands you a link and you post; the one exception is post_on_x, which posts on X from the account you connected for the site (a reply X allows, or the post of the day GTF drafted for it), only with the Publish permission and your yes to that post. Never Reddit or any other social site.</li>
+          <li>Nothing is posted on its own. The agent hands you a link and you post; the one exception is post_on_x, which posts on X from the account you connected for the site (a reply X allows, or the post of the day GTF drafted for it), only with the Write permission and your yes to that post. Never Reddit or any other social site.</li>
         </Bullets>
       </Section>
 
@@ -184,7 +184,7 @@ export function McpDocsContent({ areas, limits }: McpDocsProps) {
               <Place>Add</Place>, then <Place>Connect</Place>. A GetTrafficFast page opens: sign in, or create an account.
             </li>
             <li>
-              Choose what Claude may do. Read and Write are ticked; Spend and Publish only if you tick them. Choose one
+              Choose what Claude may do. Read and Write are ticked; untick Write for a read-only connection. Choose one
               site or all of them: with all, name the site in your message and Claude works on that one (see{" "}
               <a href="#sites" className="text-foreground underline underline-offset-4">
                 Several sites
@@ -228,8 +228,8 @@ export function McpDocsContent({ areas, limits }: McpDocsProps) {
       <Section id="connect-key" title="Connect with a key">
         <P>
           For Claude Code, Cursor, VS Code, scripts and any client that can send a header. Create a key in{" "}
-          <Place>Settings → Claude and API</Place>: it gets Read and Write; tick Spend if the agent should draft or
-          write, and Publish if it may publish articles. The key is shown once; GTF keeps only its fingerprint. An
+          <Place>Settings → Claude and API</Place>: it gets Read and Write, or Read only if you untick Write. The key is
+          shown once; GTF keeps only its fingerprint. An
           account has at most {MAX_ACTIVE_API_KEYS} active keys.
         </P>
         <Sub id="key-claude-code" title="Claude Code">
@@ -287,7 +287,10 @@ export function McpDocsContent({ areas, limits }: McpDocsProps) {
       </Section>
 
       <Section id="permissions" title="Permissions">
-        <P>Each key or connection has the permissions you ticked. A tool needs its own; a paid tool also needs Spend.</P>
+        <P>
+          Two permissions: Read, and Write, which covers every change, the AI work and publishing. What the work costs
+          is included in your plan; the daily limits bound it.
+        </P>
         <Rows
           rows={SCOPE_COPY.map((scope) => ({
             key: scope.id,
@@ -301,15 +304,16 @@ export function McpDocsContent({ areas, limits }: McpDocsProps) {
         />
         <P>
           A key or connection without a permission does not see the tools that need it in <Code>tools/list</Code>, and
-          calling one answers <Code>forbidden_scope</Code>. Turning on Autopilot needs Spend and Publish; turning on
-          scheduled AI checks or images needs Spend.
+          calling one answers <Code>forbidden_scope</Code>. Keys and connections made before December 2026 keep
+          working with nothing to redo: one that had Write can now do everything Write covers, and one connected
+          with Read only stays read-only.
         </P>
       </Section>
 
       <Section id="prompts" title="Prompts">
         <P>
           Two prompts walk the agent through your routine, one step at a time, under the same rules as the screens. A
-          prompt calls nothing by itself; the agent calls the tools as you go, and asks before anything that spends.
+          prompt calls nothing by itself; the agent calls the tools as you go, and asks before anything goes out in public.
         </P>
         <Rows
           rows={PROMPTS.map((prompt) => ({
@@ -355,10 +359,10 @@ export function McpDocsContent({ areas, limits }: McpDocsProps) {
             <Badge tone="warn">destructive</Badge> deletes your data, so a client asks first (<Code>destructiveHint</Code>).
           </li>
           <li>
-            <Badge>paid</Badge> starts AI work included in your plan: needs Spend, counts against the daily limits.
+            <Badge>paid</Badge> starts AI work included in your plan: needs Write, counts against the daily limits.
           </li>
           <li>
-            <Badge>publishes</Badge> reaches your own live site: needs Publish and <Code>confirm: true</Code> (
+            <Badge>publishes</Badge> reaches your own live site or X: needs Write and <Code>confirm: true</Code> on every call (
             <Code>openWorldHint</Code>).
           </li>
         </Bullets>
@@ -452,13 +456,13 @@ export function McpDocsContent({ areas, limits }: McpDocsProps) {
           <Bullets>
             <li>Never posts on its own, and never on Reddit or any social site but X. The agent hands you the link that opens X with the reply typed in; you post it.</li>
             <li>
-              Never publishes without the Publish permission. <Code>publish_article</Code> is the only tool that writes
+              Never publishes without your yes. <Code>publish_article</Code> is the only tool that writes
               to your own site, and <Code>post_on_x</Code> the only one that posts on X (from the X account you
               connected for the site, to a post that mentions or quotes it, or a post of the account&apos;s own, such as the
               post of the day GTF drafts for it, <Code>postDraftId</Code>); both
-              also need <Code>confirm: true</Code>.
+              need the Write permission and <Code>confirm: true</Code>, your yes to that one publication.
             </li>
-            <li>Never starts AI work without the Spend permission, and never switches spending on (Autopilot, images, scheduled checks) without <Code>confirm: true</Code>: the agent asks you first.</li>
+            <li>Never starts AI work without the Write permission, and never beyond the daily limits.</li>
             <li>Never reaches another account&apos;s data, or a site the key or connection is not for.</li>
             <li>Never creates or revokes keys, and never handles a password or a secret: connecting WordPress or a webhook is done signed in.</li>
           </Bullets>

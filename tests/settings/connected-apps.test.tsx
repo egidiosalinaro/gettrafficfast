@@ -40,7 +40,7 @@ describe("ConnectedApps", () => {
     const html = renderToStaticMarkup(
       <ConnectedApps
         apps={[
-          app({ businessId: "site-1", scopes: ["read", "write", "spend"], lastUsedAt: "2026-11-10T11:45:00.000Z" }),
+          app({ businessId: "site-1", scopes: ["read", "write"], lastUsedAt: "2026-11-10T11:45:00.000Z" }),
           app({ id: "f-2", clientName: "Inspector", redirectHost: "localhost" }),
         ]}
         sites={[SITE]}
@@ -50,7 +50,7 @@ describe("ConnectedApps", () => {
     expect(html).toContain("Claude");
     expect(html).toContain("claude.ai");
     expect(html).toContain("Only Acme");
-    expect(html).toContain("spend");
+    expect(html).toContain(">write<");
     expect(html).toContain("Last used 2026-11-10 11:45 UTC");
     expect(html).toContain("Connected 2026-11-10 09:00 UTC");
     expect(html).toContain("Every site");

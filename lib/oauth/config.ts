@@ -45,9 +45,9 @@ export const PROTECTED_RESOURCE_METADATA_URL = `${SITE_URL}${OAUTH_PATHS.protect
 
 /**
  * The permissions a grant can carry: the API keys' scopes, with the same
- * meaning (docs/API.md "Scopes"). Advertised in full, so a client asks for
- * all four; the consent screen ticks `read` and `write` only, and `spend`
- * and `publish` are granted only when the person ticks them.
+ * meaning (docs/API.md "Scopes"): `read` and `write`. Advertised in full,
+ * and the consent screen ticks both; the person may untick `write` to
+ * connect read-only.
  */
 export const OAUTH_SCOPES = API_KEY_SCOPES;
 

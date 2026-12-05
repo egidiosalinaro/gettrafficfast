@@ -85,7 +85,7 @@ describe("resolveCaller with the session cookie", () => {
       businessId: SITE_B,
       businessIds: [SITE_A, SITE_B],
       keyId: null,
-      scopes: ["read", "write", "spend", "publish"],
+      scopes: ["read", "write"],
     });
     expect(resolved.caller.client).toBe(state.sessionClient);
   });
@@ -110,7 +110,9 @@ describe("resolveCaller with the session cookie", () => {
 
 describe("resolveCaller with an API key", () => {
   it("acts for the key's owner, on the key's site, through the owner-scoped service role", async () => {
-    const key = await keyFor(SITE_A, ["read", "write", "spend"]);
+    const key = await keyFor(SITE_A, ["read", "write"]);
+    // A key stored before 2026-12-05 may still carry spend: it is dropped.
+    (state.db.tables.api_keys[0] as Record<string, unknown>).scopes = ["read", "write", "spend"];
     const resolved = await resolveCaller(request({ authorization: `Bearer ${key}` }));
     expect(resolved.ok).toBe(true);
     if (!resolved.ok) return;
@@ -119,7 +121,7 @@ describe("resolveCaller with an API key", () => {
       userId: USER,
       businessId: SITE_A,
       businessIds: [SITE_A],
-      scopes: ["read", "write", "spend"],
+      scopes: ["read", "write"],
     });
     expect(resolved.caller.keyId).toBe(state.db.tables.api_keys[0].id);
     // The service role, narrowed: another account's row is not there.

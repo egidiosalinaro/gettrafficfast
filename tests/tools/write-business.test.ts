@@ -8,9 +8,11 @@ import { KEY_ALL_SITES, SITE_A, SITE_B, USER, apiCaller, seedWrites } from "./wr
  * The site's own settings as tools. Pinned: a site is created and updated
  * through the save route's own function; a locked address is refused with
  * the reason rather than ignored; a key limited to one site cannot add
- * another; analyze_website is paid and saves nothing; and turning autopilot
- * or images on needs the extra scopes and confirm: true, with nothing written
- * until both are there. A partial change keeps the rest of what is stored.
+ * another; analyze_website is paid and saves nothing; and since 2026-12-05
+ * turning autopilot, Push page 3 or images back on, or allowing more images
+ * per article, needs the write scope and nothing else: no extra scope and no
+ * confirm (the costs are the platform's). A read-only key changes nothing. A
+ * partial change keeps the rest of what is stored.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -35,7 +37,7 @@ import { runTool } from "@/lib/tools/runner";
 import { TOOLS } from "@/lib/tools/registry";
 import { inputSchemaOf } from "@/lib/tools/schema";
 
-type Scope = "read" | "write" | "spend" | "publish";
+type Scope = "read" | "write";
 
 function seed(over: { lockedA?: boolean } = {}) {
   const db = seedWrites(over);
@@ -163,9 +165,9 @@ describe("analyze_website", () => {
     expect(mocks.record).toHaveBeenCalledWith(db, expect.any(LlmError), { source: "tool.analyze_website" });
   });
 
-  it("is paid: the spend scope and the subscription", async () => {
+  it("is paid: the write scope and the subscription", async () => {
     const db = seed();
-    expect(await call(db, "analyze_website", {}, ["read", "write"])).toMatchObject({ ok: false, status: 403, error: { code: "forbidden_scope" } });
+    expect(await call(db, "analyze_website", {}, ["read"])).toMatchObject({ ok: false, status: 403, error: { code: "forbidden_scope" } });
     mocks.subscribed = false;
     expect(await call(db, "analyze_website", {})).toMatchObject({ ok: false, status: 402, error: { code: "subscription_required" } });
     expect(mocks.analyze).not.toHaveBeenCalled();
@@ -181,7 +183,7 @@ describe("update_automation_settings", () => {
     expect(site(db).automation_settings).toMatchObject({ enabled: true, bufferDays: 21, keywordFloor: 5 });
   });
 
-  it("keeps a stored opt-out; turning it off needs nothing, back on needs spend and publish and no confirm", async () => {
+  it("keeps a stored opt-out; off and back on need write and nothing more, no confirm", async () => {
     const db = seed();
     expect(await call(db, "update_automation_settings", { enabled: false }, ["read", "write"])).toMatchObject({
       ok: true,
@@ -191,20 +193,20 @@ describe("update_automation_settings", () => {
       ok: true,
       output: { settings: { enabled: false, bufferDays: 9 } },
     });
-    expect(await call(db, "update_automation_settings", { enabled: true }, ["read", "write", "spend"])).toMatchObject({
+    expect(await call(db, "update_automation_settings", { enabled: true }, ["read"])).toMatchObject({
       ok: false,
       status: 403,
-      error: { code: "forbidden_scope", message: "Turning autopilot on needs a key with the publish scope." },
+      error: { code: "forbidden_scope", message: "update_automation_settings needs a key with the write scope." },
     });
     expect(site(db).automation_settings).toMatchObject({ enabled: false });
-    // Not asked again: on is the default, confirm is not needed.
-    expect(await call(db, "update_automation_settings", { enabled: true }, ["read", "write", "spend", "publish"])).toMatchObject({
+    // Not asked again: on is the default, confirm is not needed, write covers it.
+    expect(await call(db, "update_automation_settings", { enabled: true }, ["read", "write"])).toMatchObject({
       ok: true,
       output: { settings: { enabled: true } },
     });
   });
 
-  it("Push page 3 is on by default; off is kept, and back on needs spend and no confirm", async () => {
+  it("Push page 3 is on by default; off is kept, and back on needs write and no confirm", async () => {
     const db = seed();
     expect(await call(db, "update_automation_settings", { bufferDays: 10 }, ["read", "write"])).toMatchObject({
       ok: true,
@@ -215,11 +217,6 @@ describe("update_automation_settings", () => {
       output: { settings: { pushPage3: false } },
     });
     expect(await call(db, "update_automation_settings", { pushPage3: true }, ["read", "write"])).toMatchObject({
-      ok: false,
-      status: 403,
-      error: { code: "forbidden_scope" },
-    });
-    expect(await call(db, "update_automation_settings", { pushPage3: true }, ["read", "write", "spend"])).toMatchObject({
       ok: true,
       output: { settings: { pushPage3: true } },
     });
@@ -227,16 +224,16 @@ describe("update_automation_settings", () => {
 });
 
 describe("update_media_settings", () => {
-  it("choosing the style marks it chosen, with the time, and needs the spend scope the first time only", async () => {
+  it("choosing the style marks it chosen, with the time, with the write scope alone", async () => {
     const db = seed();
-    expect(await call(db, "update_media_settings", { style: "illustration" }, ["read", "write"])).toMatchObject({
+    expect(await call(db, "update_media_settings", { style: "illustration" }, ["read"])).toMatchObject({
       ok: false,
       status: 403,
       error: { code: "forbidden_scope" },
     });
     expect(site(db).media_settings).toBeUndefined();
 
-    const run = await call(db, "update_media_settings", { style: "illustration", brandPalette: ["#112233"] });
+    const run = await call(db, "update_media_settings", { style: "illustration", brandPalette: ["#112233"] }, ["read", "write"]);
     expect(run).toMatchObject({
       ok: true,
       output: { settings: { styleChosen: true, videosEnabled: true, style: "illustration", brandPalette: ["#112233"] } },
@@ -245,7 +242,7 @@ describe("update_media_settings", () => {
     expect(Date.parse(stored.styleChosenAt ?? "")).not.toBeNaN();
     expect(stored).not.toHaveProperty("imagesEnabled");
 
-    // Changing the look later spends nothing new: no spend scope needed.
+    // Changing the look later: the same.
     expect(await call(db, "update_media_settings", { style: "claymation" }, ["read", "write"])).toMatchObject({
       ok: true,
       output: { settings: { style: "claymation", styleChosen: true } },
@@ -274,32 +271,24 @@ describe("update_media_settings", () => {
     expect(schema).not.toContain("styleChosen");
   });
 
-  it("allowing more images per article on a site that has them on needs spend, then confirm, never a price", async () => {
+  it("allowing more images per article needs write and nothing more: no confirm, no second yes", async () => {
     const db = seed();
-
-    expect(await call(db, "update_media_settings", { inlineImagesPerArticle: 2, confirm: true }, ["read", "write"])).toMatchObject({
+    expect(await call(db, "update_media_settings", { inlineImagesPerArticle: 2 }, ["read"])).toMatchObject({
       ok: false,
       status: 403,
       error: { code: "forbidden_scope" },
     });
-    const unconfirmed = await call(db, "update_media_settings", { inlineImagesPerArticle: 2 });
-    expect(unconfirmed).toMatchObject({
-      ok: false,
-      status: 409,
-      error: {
-        code: "confirmation_required",
-        message: expect.stringMatching(/^More images per article: .* up to 2 in-article image\(s\), .* at most 3 image\(s\) per article, once the image style is chosen\.$/),
-      },
-    });
-    if (unconfirmed.ok) throw new Error("expected a refusal");
-    expect(JSON.stringify(unconfirmed.error)).not.toMatch(/\$|usd|cost|price/i);
     expect(site(db).media_settings).toBeUndefined();
 
-    expect(await call(db, "update_media_settings", { inlineImagesPerArticle: 2, confirm: true })).toMatchObject({
+    expect(await call(db, "update_media_settings", { inlineImagesPerArticle: 2 }, ["read", "write"])).toMatchObject({
       ok: true,
       output: { settings: { inlineImagesPerArticle: 2 } },
     });
-    // Lowering it spends nothing more.
+    // confirm is still accepted, for a caller that sends it.
+    expect(await call(db, "update_media_settings", { inlineImagesPerArticle: 3, confirm: true }, ["read", "write"])).toMatchObject({
+      ok: true,
+      output: { settings: { inlineImagesPerArticle: 3 } },
+    });
     expect(await call(db, "update_media_settings", { inlineImagesPerArticle: 1 }, ["read", "write"])).toMatchObject({ ok: true });
   });
 

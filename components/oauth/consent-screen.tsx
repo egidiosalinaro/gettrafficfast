@@ -13,8 +13,8 @@ import type { BusinessSummary } from "@/lib/tenancy";
  * What it must make plain (MCP authorization: the redirect URI's host is
  * shown clearly, with a warning for a loopback one): who is asking, under a
  * name the app chose itself; where the answer goes; what each permission
- * allows, with Read and Write ticked and Spend and Publish left for the
- * person to tick, as on a new API key; and which site.
+ * allows, Read and Write, both ticked as on a new API key (untick Write
+ * to connect read-only); and which site.
  *
  * An account without an active plan may still connect (docs/API.md
  * "Without a plan"): the screen says plainly that every tool will answer
@@ -90,7 +90,6 @@ export interface ConsentScreenProps {
 export function ConsentScreen(props: ConsentScreenProps) {
   const { host, loopback } = destination(props.redirectUri);
   const scopes = SCOPE_COPY.filter((scope) => props.requestedScopes.includes(scope.id));
-  const asksToSpendOrPublish = props.requestedScopes.some((scope) => scope === "spend" || scope === "publish");
   const oldest = props.sites[0];
 
   return (
@@ -169,11 +168,9 @@ export function ConsentScreen(props: ConsentScreenProps) {
                   </span>
                 </label>
               ))}
-              {asksToSpendOrPublish && (
-                <p className="text-xs text-muted-foreground">
-                  Spend and Publish stay off unless you tick them. You can connect again later to change this.
-                </p>
-              )}
+              <p className="text-xs text-muted-foreground">
+                Untick Write to connect read-only. You can connect again later to change this.
+              </p>
             </fieldset>
 
             <fieldset className="space-y-3">

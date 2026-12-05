@@ -22,7 +22,7 @@ import { DefaultSitePicker } from "./default-site-picker";
  * from the server page; every change refreshes it (router.refresh).
  */
 
-type Scope = "read" | "write" | "spend" | "publish";
+type Scope = "read" | "write";
 
 export interface ApiKeyRow {
   id: string;
@@ -205,7 +205,7 @@ export function ApiKeysManager({
             </li>
             <li>
               Choose what Claude may do and for which site, then <span className="font-medium">Allow</span>. Read
-              and Write are ticked; Spend and Publish only if you tick them.
+              and Write are ticked; untick Write for a read-only connection.
             </li>
           </ol>
           <p className="text-xs text-muted-foreground">It then appears under Connected apps, where you can revoke it.</p>
@@ -216,7 +216,7 @@ export function ApiKeysManager({
             In Claude Code (with a key)
           </h3>
           <ol className="list-decimal space-y-2 pl-5 text-sm">
-            <li>Create a key below. Tick Spend if it should draft replies or write articles. Copy it: it is shown once.</li>
+            <li>Create a key below, with Read and Write unless it should only read. Copy it: it is shown once.</li>
             <li className="space-y-2">
               <span>Run this in a terminal, with your key in place of gtf_…:</span>
               <span className="flex flex-col items-start gap-2 sm:flex-row">
@@ -233,8 +233,7 @@ export function ApiKeysManager({
           </p>
           <p className="text-xs text-muted-foreground">
             On an iPhone, a Shortcut in X&apos;s share sheet can add a post to your replies: POST{" "}
-            <code>{`{"url": "<the link>"}`}</code> to <code>{toolsUrl}/add_x_post</code> with a key that has Write and
-            Spend.
+            <code>{`{"url": "<the link>"}`}</code> to <code>{toolsUrl}/add_x_post</code> with a key that has Write.
           </p>
         </section>
 
@@ -347,7 +346,7 @@ export function ApiKeysManager({
                   <span className="font-medium">{key.name}</span>
                   <code className="text-xs text-muted-foreground">{key.prefix}…</code>
                   {key.scopes.map((scope) => (
-                    <Badge key={scope} variant={scope === "spend" ? "default" : "secondary"}>
+                    <Badge key={scope} variant={scope === "write" ? "default" : "secondary"}>
                       {scope}
                     </Badge>
                   ))}

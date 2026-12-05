@@ -81,7 +81,7 @@ describe("the tools", () => {
     const byGroup = Object.fromEntries(groups.map((group) => [group.id, group.tools.map((tool) => tool.name)]));
     expect([...byGroup.publish].sort()).toEqual(["post_on_x", "publish_article"]);
     for (const tool of TOOLS.list()) {
-      const expected = tool.scope === "publish" ? "publish" : tool.paid ? "spend" : tool.scope;
+      const expected = tool.publishes ? "publish" : tool.paid ? "ai" : tool.scope;
       expect(byGroup[expected], tool.name).toContain(tool.name);
     }
   });
@@ -94,7 +94,7 @@ describe("the tools", () => {
       ]).map((group) => [group.id, group.tools.map((tool) => tool.name)])
     ).toEqual([
       ["read", ["a_read"]],
-      ["spend", ["b_paid"]],
+      ["ai", ["b_paid"]],
     ]);
   });
 });
@@ -133,6 +133,13 @@ describe("what the docs say", () => {
     expect(shown).toContain(`${DAILY_DRAFT_CAP} reply drafts and ${DAILY_CORRECTION_CAP} fixes a day`);
   });
 
+  it("names only two permissions, Read and Write, and says existing keys and connections keep working", () => {
+    const shown = text(render());
+    expect(shown).toContain("A new key or connection gets Read and Write; untick Write to make it read-only.");
+    expect(shown).toContain("with nothing to redo");
+    expect(shown).not.toMatch(/\bSpend\b|Publish permission|Spend and Publish/);
+  });
+
   it("states the limit for AI work in units, never as a spend limit the customer sets", () => {
     const shown = text(render());
     expect(shown).toContain("A daily limit on AI work overall");
@@ -151,12 +158,12 @@ describe("what the docs say", () => {
     expect(shown).toContain("Neither GTF nor Claude ever posts on its own.");
   });
 
-  it("says what never happens: no posting, no product or link in a reply, no check or extra spend started unasked", () => {
+  it("says what never happens: no posting, no product or link in a reply, nothing past the daily limits", () => {
     const shown = text(render());
     expect(shown).toContain("GTF never posts on its own.");
     expect(shown).toContain("Post on X.");
     expect(shown).toContain("A reply names no product and carries no link.");
-    expect(shown).toContain("Start a check of the AI answer engines without asking you");
+    expect(shown).toContain("Go past the daily limits, whatever it is asked");
     // On by default since 2026-11-24: nothing to turn on.
     expect(shown).toContain("Autopilot, images and the weekly check are already on.");
     expect(shown).toContain("Autopilot is on for every site, with nothing to turn on.");

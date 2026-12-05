@@ -112,18 +112,22 @@ describe("runTool", () => {
     expect(run).toMatchObject({ ok: false, status: 404, error: { code: "unknown_tool" } });
   });
 
-  it("answers forbidden_scope when the key lacks write, or spend for a paid tool", async () => {
+  it("answers forbidden_scope when the key lacks write, for a free or a paid tool; write covers a paid one", async () => {
     const db = seed();
     expect(await runTool(apiCaller(db, { scopes: ["read"] }), "touch_target", { targetId: T_A }, { registry })).toMatchObject({
       ok: false,
       status: 403,
       error: { code: "forbidden_scope", message: "touch_target needs a key with the write scope." },
     });
-    expect(await runTool(apiCaller(db, { scopes: ["read", "write"] }), "spend_money", {}, { registry })).toMatchObject({
+    expect(await runTool(apiCaller(db, { scopes: ["read"] }), "spend_money", {}, { registry })).toMatchObject({
       ok: false,
       status: 403,
-      error: { code: "forbidden_scope", message: "spend_money needs a key with the spend scope." },
+      error: { code: "forbidden_scope", message: "spend_money needs a key with the write scope." },
     });
+    // No spend scope since 2026-12-05: write is enough for a paid tool, which
+    // goes on to the account's limits (unreadable in this fake: 503, not 403).
+    const paid = await runTool(apiCaller(db, { scopes: ["read", "write"] }), "spend_money", {}, { registry });
+    expect(paid.ok || paid.error.code).not.toBe("forbidden_scope");
     expect(await runTool(apiCaller(db, { scopes: ["read"] }), "look", {}, { registry })).toMatchObject({ ok: true });
     expect(seen).toEqual([]);
   });

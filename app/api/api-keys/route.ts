@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { API_KEY_NAME_MAX, API_KEY_SCOPES, createApiKey, listApiKeys } from "@/lib/api-keys";
+import { API_KEY_NAME_MAX, API_KEY_SCOPES, LEGACY_API_KEY_SCOPES, createApiKey, listApiKeys } from "@/lib/api-keys";
 import { apiError, apiErrorResponse, HINTS, type ApiErrorCode } from "@/lib/api-errors";
 import { listBusinesses } from "@/lib/tenancy";
 
@@ -18,7 +18,12 @@ import { listBusinesses } from "@/lib/tenancy";
 const CreateInput = z.object({
   name: z.string().trim().min(1, "Give the key a name.").max(API_KEY_NAME_MAX),
   businessId: z.string().uuid().nullable().optional(),
-  scopes: z.array(z.enum(API_KEY_SCOPES)).min(1).max(API_KEY_SCOPES.length).optional(),
+  // `spend` and `publish` (before 2026-12-05) are accepted and dropped: `write` covers them.
+  scopes: z
+    .array(z.enum([...API_KEY_SCOPES, ...LEGACY_API_KEY_SCOPES]))
+    .min(1)
+    .max(API_KEY_SCOPES.length + LEGACY_API_KEY_SCOPES.length)
+    .optional(),
 });
 
 async function sessionUser() {

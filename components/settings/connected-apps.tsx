@@ -17,7 +17,7 @@ import { DefaultSitePicker } from "./default-site-picker";
  * (lib/oauth/tokens.ts `listConnectedApps`).
  */
 
-type Scope = "read" | "write" | "spend" | "publish";
+type Scope = "read" | "write";
 
 export interface ConnectedAppRow {
   id: string;
@@ -100,7 +100,7 @@ export function ConnectedApps({
                 <span className="font-medium break-all">{app.clientName}</span>
                 {app.redirectHost && <code className="text-xs text-muted-foreground">{app.redirectHost}</code>}
                 {app.scopes.map((scope) => (
-                  <Badge key={scope} variant={scope === "spend" || scope === "publish" ? "default" : "secondary"}>
+                  <Badge key={scope} variant={scope === "write" ? "default" : "secondary"}>
                     {scope}
                   </Badge>
                 ))}

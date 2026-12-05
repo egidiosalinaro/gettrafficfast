@@ -441,4 +441,4 @@ none of them computes a number the others compute differently
   counts as a change, after-values only once covered),
   `tests/today/also-today-push.test.tsx` (the Today card, the By article
   line), `tests/tools/write-business.test.ts` (on by default; off is kept;
-  back on needs spend, no confirm).
+  back on needs write, no confirm).

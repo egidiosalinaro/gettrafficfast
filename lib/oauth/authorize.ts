@@ -29,11 +29,11 @@ import { countLiveGrants } from "./tokens";
  * plain challenge. The `resource` (RFC 8707), when sent, must be the MCP
  * endpoint, the one resource this server issues tokens for.
  *
- * What the person grants is what they tick: `read` and `write` start ticked
- * when the client asked for them, `spend` and `publish` never do, and a
- * scope the client did not ask for cannot be granted. As with API keys,
- * spending and publishing are the person's choice, never a default
- * (AGENTS.md §12).
+ * What the person grants is what they tick: `read` and `write`, both ticked
+ * when the client asked for them (untick `write` for a read-only
+ * connection), and a scope the client did not ask for cannot be granted. A
+ * legacy `spend` or `publish` in the request (before 2026-12-05) is dropped:
+ * `write` covers what they did, and the costs are the platform's.
  */
 
 /** The parameters of an authorization request, as the consent form carries them back. */
@@ -102,9 +102,13 @@ export function parseScopes(scope: string | null | undefined): ApiKeyScope[] | n
   return known.length > 0 ? known : null;
 }
 
-/** The scopes the consent screen ticks: `read` and `write` when asked for. Never `spend` or `publish`. */
+/**
+ * The scopes the consent screen ticks: every one asked for, `read` and
+ * `write` being all there are. A legacy `spend` or `publish` in the request
+ * was already dropped by `parseScopes`.
+ */
 export function defaultGrantedScopes(requested: readonly ApiKeyScope[]): ApiKeyScope[] {
-  return requested.filter((scope) => scope === "read" || scope === "write");
+  return [...requested];
 }
 
 /** Checks an authorization request in the order RFC 6749 §4.1.2.1 asks for. */

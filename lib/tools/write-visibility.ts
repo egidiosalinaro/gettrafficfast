@@ -22,8 +22,6 @@ import {
   Confirm,
   libRefusal,
   partialOf,
-  requireConfirmation,
-  requireScopes,
   storedSettings,
   strictSettings,
 } from "./write-guards";
@@ -32,12 +30,13 @@ import {
  * AI Visibility's writes as tools (`/growth/ai`, `/growth/ai/settings`). Each handler calls the
  * function the screen's route calls (lib/visibility/manage.ts).
  *
- * A run asks every prompt of the set to every engine, each a paid probe:
- * `run_visibility_check` answers `confirmation_required` with the number of
- * probes until it is sent again with `confirm: true`. The cadence is weekly
- * by default since 2026-11-24 (product features are on; the engines are the
- * deployment's keys), so setting one back on after turning it off is
- * not asked again: it needs the spend scope, nothing more.
+ * A run asks every prompt of the set to every engine, each a paid probe
+ * the platform pays for: `run_visibility_check` starts it with the `write`
+ * scope, no second yes (since 2026-12-05), and answers with the plan it
+ * ran. The daily caps and the account's daily AI spend bound how often.
+ * The cadence is weekly by default since 2026-11-24 (product features are
+ * on; the engines are the deployment's keys), so setting one back on after
+ * turning it off is not asked again.
  */
 
 const PromptId = z.string().uuid().describe("A prompt's id, from the site's prompt set.");
@@ -67,9 +66,6 @@ const Plan = z
   .describe("What one run asks, before anything is asked.");
 
 const planOf = (plan: VisibilityRunPlan) => ({ engines: plan.engines, prompts: plan.prompts, probes: plan.probes });
-
-const probesSentence = (plan: VisibilityRunPlan) =>
-  `${plan.prompts} prompt${plan.prompts === 1 ? "" : "s"} × ${plan.engines.length} engine${plan.engines.length === 1 ? "" : "s"} (${plan.engines.join(", ") || "none"}) = ${plan.probes} probe${plan.probes === 1 ? "" : "s"}`;
 
 // ── The prompt set ───────────────────────────────────────────────────────────
 
@@ -200,7 +196,7 @@ export const updateVisibilitySettings = defineTool({
   name: "update_visibility_settings",
   title: "Change visibility settings",
   description:
-    "Changes this site's AI Visibility settings: brand names and extra domains that count as the site being cited, which engines to ask (empty: every configured one), the cadence (off, weekly, monthly), the most prompts a run asks, and placesFromSources (after each run, pages the answers cited where the site was not become reply targets; on by default, no model, nothing drafted). The cadence is weekly unless the person chose otherwise; off stops the scheduled runs. Fields left out stay as they are. Setting a cadence back on after off needs the spend scope; plan says what each run asks. confirm is accepted and not needed.",
+    "Changes this site's AI Visibility settings: brand names and extra domains that count as the site being cited, which engines to ask (empty: every configured one), the cadence (off, weekly, monthly), the most prompts a run asks, and placesFromSources (after each run, pages the answers cited where the site was not become reply targets; on by default, no model, nothing drafted). The cadence is weekly unless the person chose otherwise; off stops the scheduled runs. Fields left out stay as they are. plan says what each run asks. confirm is accepted and not needed.",
   input: z.object({ ...partialOf(AeoSettings.shape), confirm: Confirm }),
   output: z.object({ settings: AeoSettings, plan: Plan }),
   scope: "write",
@@ -209,10 +205,6 @@ export const updateVisibilitySettings = defineTool({
     const stored = (await storedSettings(ctx)).aeo;
     const settings = strictSettings(AeoSettings, { ...stored, ...changesOf(input) });
     const plan = await planVisibilityRun({ supabase: ctx.client, userId: ctx.userId, businessId: ctx.businessId, settings });
-
-    if (stored.cadence === "off" && settings.cadence !== "off") {
-      requireScopes(ctx, ["spend"], "Turning on scheduled visibility runs");
-    }
 
     const saved = await saveAeoSettings({ supabase: ctx.client, userId: ctx.userId, businessId: ctx.businessId, settings });
     if (!saved.ok) throw libRefusal(saved);
@@ -227,7 +219,7 @@ export const runVisibilityCheck = defineTool({
   name: "run_visibility_check",
   title: "Run a visibility check",
   description:
-    "Asks the answer engines this site's enabled prompts now, as Run now does, and records whether each answer cites the site: every prompt × engine pair is one probe. Without confirm: true it runs nothing and answers confirmation_required with the planned probe count. With it, answers with the run's job after up to waitSeconds; get_job says how it ended. Citations are sampled answers, not a ranking the engines publish.",
+    "Asks the answer engines this site's enabled prompts now, as Run now does, and records whether each answer cites the site: every prompt × engine pair is one probe. Answers with the plan (prompts × engines = probes) and the run's job after up to waitSeconds; confirm is accepted and not needed; get_job says how it ended. Citations are sampled answers, not a ranking the engines publish.",
   input: z.object({ confirm: Confirm, waitSeconds: WaitSeconds }),
   output: z.object({
     runId: z.string().nullable(),
@@ -255,11 +247,6 @@ export const runVisibilityCheck = defineTool({
     if (plan.prompts === 0) {
       throw new ToolError("prerequisite_missing", "Add at least one prompt before running.", 409, "add_prompts, or import_prompts_from_keywords.");
     }
-    requireConfirmation(
-      input.confirm,
-      `This run asks ${probesSentence(plan)}.`,
-      "Ask the person, then send the same call with confirm: true to run it."
-    );
 
     const admin = ctx.admin();
     const started = await startVisibilityRun({ supabase: ctx.client, admin, userId: ctx.userId, businessId: ctx.businessId });

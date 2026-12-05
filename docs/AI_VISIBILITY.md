@@ -349,13 +349,15 @@ see is a probe they cannot interpret. The suggestion's agent run is recorded
 by the service role (`agent_runs` has no insert policy for users; the route's
 own client used to be refused silently).
 
-Over the API (docs/API.md), the two calls that spend say what they will
-spend first: `run_visibility_check` answers `confirmation_required` with the
-planned probes (enabled prompts up to the per-run cap, times the engines the
-site chose among the configured ones: `planVisibilityRun`) until it is sent
-with `confirm: true`. `update_visibility_settings` setting a cadence back
-on after `off` needs the `spend` scope and no confirmation (it is the
-default); it answers the run plan.
+Over the API (docs/API.md), `run_visibility_check` starts a run with the
+`write` scope and answers with its plan: the planned probes (enabled prompts
+up to the per-run cap, times the engines the site chose among the
+configured ones: `planVisibilityRun`). Until 2026-12-05 it answered
+`confirmation_required` first and needed the `spend` scope; the probes are
+the platform's cost, bounded by the daily caps and the account's spend
+ceiling, so neither is asked any more (`confirm` is accepted and ignored).
+`update_visibility_settings` setting a cadence back on after `off` needs
+`write` and nothing more (it is the default); it answers the run plan.
 
 ## Tests
 

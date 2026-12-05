@@ -1,47 +1,25 @@
 import { z } from "zod";
-import type { ApiKeyScope } from "@/lib/api-keys";
 import { HINTS } from "@/lib/api-errors";
 import { loadSiteSettings } from "@/lib/business/save-settings";
 import { ToolError, type ToolContext } from "./tool";
 
 /**
- * What the write tools share: the `confirm` field, the extra scopes a change
- * needs when it switches spending on, and the mapping of a lib function's
- * `{ status, error }` refusal to the API's error.
+ * What the write tools share: the `confirm` field some of them still take,
+ * and the mapping of a lib function's `{ status, error }` refusal to the
+ * API's error.
  *
- * The runner checks a tool's own scopes before anything runs. A few changes
- * need more than the tool's scope only for one value of the input (turning
- * autopilot on, not off), so the handler asks here, before it reads or
- * writes anything.
+ * Since 2026-12-05 no settings change asks for a second yes or a scope
+ * beyond the tool's own: the costs are the platform's, and `write` covers
+ * them. `confirm` stays on the settings tools that took it, accepted and
+ * not needed, so a caller that still sends it is not refused. The yes that
+ * matters, before something goes out in public, is `publish_article`'s and
+ * `post_on_x`'s own `confirm: true`.
  */
 
 export const Confirm = z
   .boolean()
   .default(false)
-  .describe(
-    "true once the person agreed to what the call starts. Without it, a call that would start AI work (a run now, or work that goes on by itself) is refused with confirmation_required and a hint saying what it would do."
-  );
-
-/** Refuses with 403 `forbidden_scope` unless the credential holds every one of `scopes`. */
-export function requireScopes(ctx: ToolContext, scopes: readonly ApiKeyScope[], what: string): void {
-  const missing = scopes.filter((scope) => !ctx.caller.scopes.includes(scope));
-  if (missing.length === 0) return;
-  throw new ToolError(
-    "forbidden_scope",
-    `${what} needs a key with the ${missing.join(" and ")} scope${missing.length > 1 ? "s" : ""}.`,
-    403,
-    HINTS.keys
-  );
-}
-
-/**
- * Refuses with 409 `confirmation_required` unless `confirm` is true. `message`
- * says what is being turned on and what it will ask or make, never a price;
- * `hint` how to go ahead.
- */
-export function requireConfirmation(confirm: boolean, message: string, hint: string): void {
-  if (!confirm) throw new ToolError("confirmation_required", message, 409, hint);
-}
+  .describe("Accepted and not needed: kept so a caller that still sends it is not refused.");
 
 /**
  * A lib function's refusal as the API's error. A 500 is thrown as a plain

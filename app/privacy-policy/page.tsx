@@ -252,7 +252,7 @@ const sections: LegalSection[] = [
       <>
         <p>
           You can let an AI assistant or a script act on your account with an API key or by connecting an app
-          (such as Claude or ChatGPT) through OAuth. You choose the scopes (read, write, spend, publish) and the
+          (such as Claude or ChatGPT) through OAuth. You choose the scopes (read, or read and write) and the
           site. The app can then read and change what those scopes allow, for that site, through the same checks as
           the screens. It never reaches another account, never sees passwords or publishing secrets, and cannot
           create or revoke keys.

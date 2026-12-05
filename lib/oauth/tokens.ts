@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isApiKeyScope, type ApiKeyScope } from "@/lib/api-keys";
+import { isApiKeyScope, isLegacyApiKeyScope, type ApiKeyScope } from "@/lib/api-keys";
 import { ACCESS_TOKEN_TTL_MS, LAST_USED_RESOLUTION_MS, REFRESH_TOKEN_TTL_MS, isMcpResource } from "./config";
 import type { OAuthClient } from "./clients";
 import { generateSecret, isSecretOf, matchesDigest, sha256Hex, verifyPkce } from "./crypto";
@@ -226,15 +226,21 @@ export async function refreshAccessToken(
   }
   if (!(time(row.refresh_expires_at) > now.getTime())) return refuse("invalid_grant", "This refresh token expired. Connect again.");
 
+  // Legacy `spend` and `publish` stored on the grant are dropped here, so
+  // the rotated token carries `read` and `write` only; a client that still
+  // names them on a refresh is not refused for it.
   const granted = scopesOf(row);
+  if (granted.length === 0) {
+    return refuse("invalid_grant", "This connection carries no permission that still exists. Connect again.");
+  }
   let scopes = granted;
   const asked = params.get("scope");
   if (asked !== null) {
-    const names = asked.split(/\s+/).filter(Boolean);
+    const names = asked.split(/\s+/).filter((name) => name && !isLegacyApiKeyScope(name));
     if (names.some((name) => !granted.includes(name as ApiKeyScope))) {
       return refuse("invalid_scope", "A refresh can keep or narrow the scopes granted, never add one.");
     }
-    scopes = granted.filter((scope) => names.includes(scope));
+    if (names.length > 0) scopes = granted.filter((scope) => names.includes(scope));
     if (scopes.length === 0) return refuse("invalid_scope", "Ask for at least one of the scopes granted.");
   }
   const target = resourceProblem(params, row.resource as string);

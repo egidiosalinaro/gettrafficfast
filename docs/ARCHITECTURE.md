@@ -299,8 +299,9 @@ defineTool({
   description: "…",                    // what an external agent reads
   input: z.object({ … }),              // validated before the handler runs
   output: z.object({ … }),             // validated after
-  scope: "read" | "write" | "publish", // what the key must allow
-  paid: true,                          // costs money: needs `spend` and a subscription
+  scope: "read" | "write",             // what the key must allow
+  paid: true,                          // costs the platform money: daily caps and a subscription
+  publishes: false,                    // true for the two that act in public: confirm: true each call
   owns: { targetId: "placement_targets" }, // ids the runner checks against the caller's site
   handler(ctx, input) { … },           // ctx: user, site, the caller's client
 });
@@ -322,8 +323,8 @@ callers is enforced: a session keeps its RLS client; an API key
 (`Authorization: Bearer gtf_…`, `lib/api-keys.ts`) gets the service role
 narrowed to its owner (`lib/supabase/owner-scoped.ts`), and every id an input
 names is checked against the caller's user and site before the handler runs.
-Why that and not a minted user JWT, the scopes (`read`, `write`, `spend`,
-`publish`), the error shape and the tool catalogue: `docs/API.md`.
+Why that and not a minted user JWT, the scopes (`read`, `write`), the
+error shape and the tool catalogue: `docs/API.md`.
 
 A custom connector on claude.ai cannot send a header, so the MCP endpoint
 also takes an OAuth access token (`Authorization: Bearer gtfat_…`). The app
@@ -338,18 +339,21 @@ owner-scoped service role), so the runner and everything under it is
 unchanged. The flow, the storage and the security choices: `docs/API.md`,
 "Connect from claude.ai".
 
-Scopes are what make external orchestration safe: anything that costs money
-needs `spend`, which a key does not have unless the person ticked it; anything
-that would act in the owner's name in public needs `publish`: `publish_article`
-(onto the site's own connected destination, with `confirm: true`) and turning
-autopilot on. Nothing posts on X or Reddit: a tool hands a person the link to
-post. A call that would switch spending on (a visibility run or cadence,
-autopilot, images) also answers `confirmation_required`, with what it would
-cost, until it is sent with `confirm: true`. The runner also holds each key,
+Two scopes, `read` and `write` (since 2026-12-05, owner's decision): every
+cost is the platform's, priced into the plan, so a permission to spend
+protected nothing a customer would keep off, and publishing folds into
+`write`. What makes external orchestration safe is the bounds and the
+per-publication yes: anything that costs money is `paid` and counts against
+the daily caps and the account's spend ceiling; anything that acts in the
+owner's name in public (`publish_article`, onto the site's own connected
+destination; `post_on_x`, from the account the site connected, only where X
+allows it) takes `confirm: true` on every call. Nothing posts on Reddit,
+and nothing on X but through `post_on_x`: a tool hands a person the link to
+post. No call asks for a yes to spend. The runner also holds each key,
 and each app connected over OAuth, to a burst limit and per-tool daily caps,
 and records every call in `tool_calls` (`docs/API.md`, "Limits and the audit
-log"). The consent screen asks for scopes as a new key does: Read and Write
-ticked, Spend and Publish only when the person ticks them.
+log"). The consent screen asks for scopes as a new key does: Read and Write,
+both ticked; unticking Write connects read-only.
 
 The first domain on it is **Replies** (Today, `/today`; `/placements` until 2026-11-14): every inbox action is a
 tool (`lib/tools/replies.ts`). The writes of the other screens followed
@@ -694,7 +698,7 @@ was deliberately late: exposing a capability surface that is still moving
 would freeze the wrong contract. The owner's rule that every action a person
 can take must also be an API call, and from there an MCP tool, started it.
 The foundation is built: API keys (`api_keys`, shown once, stored as SHA-256,
-scopes `read` · `write` · `spend` · `publish`), one caller resolution for the
+scopes `read` · `write`, four until 2026-12-05), one caller resolution for the
 cookie and the key, the service role narrowed to the key's owner for API
 callers, one registry and runner with one error shape, `POST /api/v1/tools/:name`
 and a stateless MCP endpoint at `/api/mcp` (`@modelcontextprotocol/sdk`). The

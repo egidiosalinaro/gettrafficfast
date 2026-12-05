@@ -76,7 +76,7 @@ function seed(voice: Record<string, unknown>, extra = FIGURES, research?: unknow
   return db;
 }
 
-const call = (db: FakeSupabase, input: unknown, scopes: Array<"read" | "write" | "spend" | "publish"> = ["read", "write"]) =>
+const call = (db: FakeSupabase, input: unknown, scopes: Array<"read" | "write"> = ["read", "write"]) =>
   runTool(apiCaller(db, { scopes }), "resettle_article", input);
 const article = (db: FakeSupabase, id = HELD) => db.tables.articles.find((a) => a.id === id) as Record<string, unknown>;
 

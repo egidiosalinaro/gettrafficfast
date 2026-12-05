@@ -151,7 +151,7 @@ export function sessionCaller(db: FakeSupabase, scopes?: ApiKeyScope[]): Caller 
     businessId: SITE_A,
     businessIds: [SITE_A, SITE_B],
     client: db as unknown as SupabaseClient,
-    scopes: scopes ?? ["read", "write", "spend", "publish"],
+    scopes: scopes ?? ["read", "write"],
     keyId: null,
   };
 }

@@ -23,7 +23,7 @@ export const ERROR_CODE_DOCS: Readonly<Record<ApiErrorCode, { status: string; me
   prerequisite_missing: { status: "409", meaning: "Something must be filled in first; the hint says where." },
   confirmation_required: {
     status: "409",
-    meaning: "The call would start AI work or spending and did not say confirm: true. Nothing changed: ask the person, then send it again.",
+    meaning: "The call needs a second, explicit yes and did not carry it. No customer tool answers it: only the platform owner's spend ceiling does. Nothing changed.",
   },
   subscription_required: {
     status: "402",

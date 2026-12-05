@@ -8,7 +8,7 @@ import { OTHER, SITE_A, SITE_B, SITE_C, USER, apiCaller, businesses, customerDat
  * for each: the happy path calls the inbox's own function and returns its
  * result in the declared shape; an id of site B (same account) or site C
  * (another account) is refused before anything is read or written; the
- * paid ones need the spend scope and a subscription and keep the daily
+ * paid ones need the write scope and a subscription and keep the daily
  * caps; and nothing posts: the X link is handed back for a person to open.
  */
 
@@ -170,7 +170,7 @@ function seed(over: { aboutYou?: string } = {}) {
   return db;
 }
 
-const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write" | "spend">) =>
+const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write">) =>
   runTool(apiCaller(db, scopes ? { scopes } : {}), name, input);
 
 const row = (db: FakeSupabase, table: string, id: string) => db.tables[table].find((r) => r.id === id)!;
@@ -608,7 +608,7 @@ describe("editing", () => {
     expect(row(db, "placements", D_OPEN).audit_status).not.toBe("passed");
   });
 
-  it("write_own_reply stores a person's reply, needs a subscription but not the spend scope", async () => {
+  it("write_own_reply stores a person's reply, needs a subscription and the write scope", async () => {
     const db = seed();
     const run = await call(db, "write_own_reply", { targetId: T_OPEN, body: PASSING }, ["read", "write"]);
     expect(run).toMatchObject({ ok: true, output: { draft: { agentVersion: 0, body: PASSING } } });
@@ -624,9 +624,9 @@ describe("editing", () => {
 });
 
 describe("paid tools", () => {
-  it("need the spend scope and a subscription", async () => {
+  it("need the write scope, nothing more, and a subscription", async () => {
     const db = seed();
-    expect(await call(db, "draft_reply", { targetId: T_OPEN }, ["read", "write"])).toMatchObject({
+    expect(await call(db, "draft_reply", { targetId: T_OPEN }, ["read"])).toMatchObject({
       ok: false,
       status: 403,
       error: { code: "forbidden_scope" },

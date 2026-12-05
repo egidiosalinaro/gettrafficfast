@@ -188,8 +188,8 @@ const sections: LegalSection[] = [
           Automated access to the Service is allowed through the API and the MCP server, with an API key you create
           or an app you connect through OAuth (for example Claude or ChatGPT). Creating a key or approving a
           connection is your authorisation for that key or app to act on your account, within the scopes and site
-          you chose, including actions that cost money (the &quot;spend&quot; scope) or publish to your site (the
-          &quot;publish&quot; scope). What it does is treated as done by you.
+          you chose, including, with the &quot;write&quot; scope, actions that start AI work or publish to your site
+          or on X. What it does is treated as done by you.
         </p>
         <List>
           <li>Keep keys secret. Revoke a key or connection in Settings → Claude and API when you no longer need it.</li>

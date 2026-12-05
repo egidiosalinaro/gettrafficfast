@@ -31,7 +31,7 @@ import { SITE_A, USER, apiCaller, businesses, uuid } from "./support";
 /**
  * `find_reply_link` and what the Replies tools say about a reply's link, run
  * as an API key on site A. What is pinned: the search is the screens' own
- * (findReplyLinkNow), it needs the spend scope, the found link is saved and
+ * (findReplyLinkNow), it needs the write scope, the found link is saved and
  * named as found on X, and the reads say plainly whether GTF is still
  * looking, with when it stops.
  */
@@ -145,10 +145,10 @@ describe("find_reply_link", () => {
     expect(mocks.afterTasks).toHaveLength(2);
   });
 
-  it("needs the spend scope: it is a paid call to X", async () => {
+  it("needs the write scope: it is a paid call to X", async () => {
     const db = seed();
     const searchReplies = xWith([theReply()]);
-    const run = await runTool(caller(db, { scopes: ["read", "write"] }), "find_reply_link", { targetId: T_POSTED });
+    const run = await runTool(caller(db, { scopes: ["read"] }), "find_reply_link", { targetId: T_POSTED });
     expect(run).toMatchObject({ ok: false, status: 403 });
     expect(searchReplies).not.toHaveBeenCalled();
   });

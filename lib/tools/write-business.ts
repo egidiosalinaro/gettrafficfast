@@ -3,7 +3,7 @@ import { AutomationSettings } from "@/lib/automation/settings";
 import { businessFieldsRefusal, saveBusiness, type SaveBusinessResult } from "@/lib/business/save";
 import { saveAutomationSettings, saveMediaSettings } from "@/lib/business/save-settings";
 import { DEFAULT_CONTENT_LANGUAGE, isContentLanguage, SUPPORTED_CONTENT_LANGUAGES } from "@/lib/content-language";
-import { IMAGE_STYLE_FIELDS, MediaSettings, maxImagesPerArticle, withStyleChosen } from "@/lib/media/settings";
+import { IMAGE_STYLE_FIELDS, MediaSettings, withStyleChosen } from "@/lib/media/settings";
 import { analyzeSite } from "@/lib/research/analyze-site";
 import { WebsiteAnalysis } from "@/lib/research/website";
 import { BUSINESS_HEADER } from "@/lib/api-auth";
@@ -13,8 +13,6 @@ import {
   Confirm,
   libRefusal,
   partialOf,
-  requireConfirmation,
-  requireScopes,
   storedSettings,
   strictSettings,
 } from "./write-guards";
@@ -30,11 +28,10 @@ import {
  *
  * Autopilot and Push page 3 are on by default since 2026-11-24 (product
  * features are on). Setting one back on after the person turned it off is
- * not asked again; it still needs the scopes a key must hold for what it
- * does (spend, and publish for autopilot). Images have no switch: they start
- * once the image style is chosen, which a call setting the look does (spend
- * scope the first time). Raising the in-article image cap above what the
- * site has is a choice to spend more: it needs `confirm: true` (AGENTS.md §12).
+ * not asked again. Images have no switch: they start once the image style
+ * is chosen, which a call setting the look does. Since 2026-12-05 none of
+ * these needs more than the `write` scope or a `confirm`: the costs are the
+ * platform's, bounded by the daily caps (AGENTS.md §12).
  */
 
 type Row = Record<string, unknown>;
@@ -231,7 +228,7 @@ export const updateAutomationSettings = defineTool({
   name: "update_automation_settings",
   title: "Change autopilot",
   description:
-    "Changes this site's autopilot: whether it runs, how many days of calendar it keeps filled (also the window to cancel an article), the keyword floor that triggers new keyword research, and the per-run ceilings; and backLinks (on by default, independent of autopilot): when an article is published, up to 3 older related articles get one link to it and are delivered again; and pushPage3 (on by default, independent of autopilot): once a week, up to 3 articles Google shows at positions 11 to 40 get a link from the site's best related pages and a tighter meta title and description around their main Search Console query (one model call each). Autopilot is on by default: it keeps the calendar filled, and each scheduled article is written and delivered to the site's connected destination on its day; enabled: false stops it. Fields left out stay as they are. Setting autopilot back on needs the spend and publish scopes, pushPage3 the spend scope; confirm is accepted and not needed.",
+    "Changes this site's autopilot: whether it runs, how many days of calendar it keeps filled (also the window to cancel an article), the keyword floor that triggers new keyword research, and the per-run ceilings; and backLinks (on by default, independent of autopilot): when an article is published, up to 3 older related articles get one link to it and are delivered again; and pushPage3 (on by default, independent of autopilot): once a week, up to 3 articles Google shows at positions 11 to 40 get a link from the site's best related pages and a tighter meta title and description around their main Search Console query (one model call each). Autopilot is on by default: it keeps the calendar filled, and each scheduled article is written and delivered to the site's connected destination on its day; enabled: false stops it. Fields left out stay as they are. confirm is accepted and not needed.",
   input: z.object({ ...partialOf(AutomationSettings.shape), confirm: Confirm }),
   output: z.object({ settings: AutomationSettings }),
   scope: "write",
@@ -239,10 +236,6 @@ export const updateAutomationSettings = defineTool({
   async handler(ctx, input) {
     const stored = await storedSettings(ctx);
     const settings = strictSettings(AutomationSettings, { ...stored.automation, ...changesOf(input) });
-    // On by default: setting one back on is not asked again, only checked
-    // against what the key may do.
-    if (!stored.automation.enabled && settings.enabled) requireScopes(ctx, ["spend", "publish"], "Turning autopilot on");
-    if (!stored.automation.pushPage3 && settings.pushPage3) requireScopes(ctx, ["spend"], "Turning Push page 3 on");
     const saved = await saveAutomationSettings({ supabase: ctx.client, userId: ctx.userId, businessId: ctx.businessId, settings });
     if (!saved.ok) throw libRefusal(saved);
     return { settings: saved.settings };
@@ -261,7 +254,7 @@ export const updateMediaSettings = defineTool({
   name: "update_media_settings",
   title: "Change images and video",
   description:
-    "Changes this site's images and video: the image style (style, or custom art direction in styleInstructions), brand colours (brandPalette), how many in-article images an article may also get (inlineImagesPerArticle, 0 to 3, 0 unless set; every image is generated for the article, included in the plan), the image provider, and whether articles get YouTube videos (videosEnabled, on by default). Images are on for every site, with no switch, once the image style is chosen: until then articles go out without images (get_onboarding_status shows the step \"Choose your image style\"). Sending any of style, styleInstructions or brandPalette, even the current value, chooses the style for the person: ask them how their images should look first. The answer's settings.styleChosen says whether it is chosen. Fields left out stay as they are; an old imagesEnabled field is ignored. Raising inlineImagesPerArticle makes every article generated from then on get more generated images: it needs the spend scope and confirm: true.",
+    "Changes this site's images and video: the image style (style, or custom art direction in styleInstructions), brand colours (brandPalette), how many in-article images an article may also get (inlineImagesPerArticle, 0 to 3, 0 unless set; every image is generated for the article, included in the plan), the image provider, and whether articles get YouTube videos (videosEnabled, on by default). Images are on for every site, with no switch, once the image style is chosen: until then articles go out without images (get_onboarding_status shows the step \"Choose your image style\"). Sending any of style, styleInstructions or brandPalette, even the current value, chooses the style for the person: ask them how their images should look first. The answer's settings.styleChosen says whether it is chosen. Fields left out stay as they are; an old imagesEnabled field is ignored. Raising inlineImagesPerArticle makes every article generated from then on get more generated images; confirm is accepted and not needed.",
   input: z.object({ ...partialOf(MEDIA_INPUT_SHAPE), confirm: Confirm }),
   output: z.object({ settings: MediaSettings }),
   scope: "write",
@@ -272,27 +265,7 @@ export const updateMediaSettings = defineTool({
     let settings = strictSettings(MediaSettings, { ...stored.media, ...changes });
     // Setting the look is choosing it: articles get images from then on.
     const choosingStyle = IMAGE_STYLE_FIELDS.some((field) => field in changes);
-    if (choosingStyle) {
-      if (!stored.media.styleChosen) requireScopes(ctx, ["spend"], "Choosing the image style, which starts images");
-      settings = withStyleChosen(settings);
-    }
-    // Allowing more per article than the site has is a choice to spend more,
-    // and is asked for.
-    const raisingCap = settings.inlineImagesPerArticle > stored.media.inlineImagesPerArticle;
-    if (raisingCap) {
-      requireScopes(ctx, ["spend"], "Allowing more images per article");
-      requireConfirmation(
-        input.confirm,
-        `More images per article: every article this site generates from now on gets an AI featured image${
-          settings.inlineImagesPerArticle > 0
-            ? ` and up to ${settings.inlineImagesPerArticle} in-article image(s)`
-            : ""
-        }, each one generated for it and included in the plan: at most ${maxImagesPerArticle(settings)} image(s) per article${
-          settings.styleChosen ? "" : ", once the image style is chosen"
-        }.`,
-        "Ask the person, then send the same call with confirm: true. inlineImagesPerArticle: 0 keeps the featured image only."
-      );
-    }
+    if (choosingStyle) settings = withStyleChosen(settings);
     const saved = await saveMediaSettings({ supabase: ctx.client, userId: ctx.userId, businessId: ctx.businessId, settings });
     if (!saved.ok) throw libRefusal(saved);
     return { settings: saved.settings };

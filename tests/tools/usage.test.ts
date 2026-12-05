@@ -96,7 +96,7 @@ function rows(n: number, over: Record<string, unknown>) {
 const deps = (db: FakeSupabase) => ({ registry, admin: () => db as unknown as SupabaseClient, now: () => NOW });
 
 function sessionCaller(db: FakeSupabase): Caller {
-  return { ...apiCaller(db), via: "session", keyId: null, scopes: ["read", "write", "spend", "publish"] };
+  return { ...apiCaller(db), via: "session", keyId: null, scopes: ["read", "write"] };
 }
 
 let warn: ReturnType<typeof vi.spyOn>;

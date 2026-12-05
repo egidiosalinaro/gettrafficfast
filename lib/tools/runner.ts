@@ -18,7 +18,8 @@ import { burstDenial, dailyCapDenial, recordToolCall, type LimitDenial, type Lim
  * In order: an API key (or an app connected over OAuth) is under its burst
  * limit; the tool exists; the account has an active plan (every tool but the
  * owner's, since 2026-11-16: one standard refusal, `planRefusal`); the
- * credential holds every scope it needs (`spend` too, for a paid tool); the
+ * credential holds the scope it needs (`read`, or `write`, which covers paid
+ * work and publishing); the
  * caller has a site, the one the input's optional `site` names when it
  * names one of the sites the credential covers (lib/tools/site.ts); the
  * input passes the tool's schema; every id the input

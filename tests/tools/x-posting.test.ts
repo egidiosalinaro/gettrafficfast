@@ -19,7 +19,7 @@ import { SITE_A, SITE_B, USER, apiCaller, businesses, uuid } from "./support";
 
 /**
  * Posting on X as tools, run as an API key on site A: post_on_x needs the
- * publish scope and confirm: true (the person's yes), replies only where X
+ * write scope and confirm: true (the person's yes), replies only where X
  * allows it, falls back to X's composer when X refuses, and posts a post of
  * the account's own; get_x_posting_account says whether the site has an
  * account and where to connect one; reply targets say xPostAllowed.
@@ -93,7 +93,7 @@ async function seed(connected = true) {
   return db;
 }
 
-const caller = (db: LedgerFake, scopes: Array<"read" | "write" | "spend" | "publish"> = ["read", "write", "publish"]) =>
+const caller = (db: LedgerFake, scopes: Array<"read" | "write"> = ["read", "write"]) =>
   apiCaller(db as unknown as FakeSupabase, { scopes });
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -112,9 +112,9 @@ afterEach(() => {
 });
 
 describe("post_on_x", () => {
-  it("needs the publish scope", async () => {
+  it("needs the write scope: a read-only key cannot post", async () => {
     const db = await seed();
-    const run = await runTool(caller(db, ["read", "write", "spend"]), "post_on_x", { targetId: T_MENTION, draftId: D_MENTION, confirm: true });
+    const run = await runTool(caller(db, ["read"]), "post_on_x", { targetId: T_MENTION, draftId: D_MENTION, confirm: true });
     expect(run).toMatchObject({ ok: false, status: 403, error: { code: "forbidden_scope" } });
     expect(fetchMock).not.toHaveBeenCalled();
   });

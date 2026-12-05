@@ -116,21 +116,24 @@ describe("checking the authorization request", () => {
     expect(step).toMatchObject({
       kind: "consent",
       defaults: ["read", "write"],
-      request: { requestedScopes: ["read", "write", "spend", "publish"], state: "state-from-claude", redirectUri: CLAUDE_CALLBACK },
+      // The client still asks for the legacy spend and publish: dropped, not refused.
+      request: { requestedScopes: ["read", "write"], state: "state-from-claude", redirectUri: CLAUDE_CALLBACK },
     });
   });
 });
 
 describe("scopes", () => {
-  it("reads the known scopes, and offers all four when the client names none of them", () => {
-    expect(parseScopes("publish read offline_access")).toEqual(["read", "publish"]);
+  it("reads the two known scopes, and drops the legacy spend and publish with anything unknown", () => {
+    expect(parseScopes("publish read offline_access")).toEqual(["read"]);
+    expect(parseScopes("write spend read publish")).toEqual(["read", "write"]);
+    expect(parseScopes("spend publish")).toBeNull();
     expect(parseScopes("openid profile")).toBeNull();
     expect(parseScopes(null)).toBeNull();
   });
 
-  it("never ticks spend or publish by default", () => {
-    expect(defaultGrantedScopes(["read", "write", "spend", "publish"])).toEqual(["read", "write"]);
-    expect(defaultGrantedScopes(["spend", "publish"])).toEqual([]);
+  it("ticks both by default, as asked", () => {
+    expect(defaultGrantedScopes(["read", "write"])).toEqual(["read", "write"]);
+    expect(defaultGrantedScopes(["read"])).toEqual(["read"]);
   });
 });
 
@@ -160,14 +163,14 @@ describe("the decision", () => {
     expect(JSON.stringify(state.db.tables)).not.toContain(code);
   });
 
-  it("grants spend and publish only when ticked, and never a scope the client did not ask for", async () => {
+  it("grants what was ticked of read and write, never spend or publish, and never a scope the client did not ask for", async () => {
     await decide(consentForm(clientId, { grant: ["read", "write"] }));
     await decide(consentForm(clientId, { grant: ["read", "spend"] }));
-    await decide(consentForm(clientId, { grant: ["read", "write", "spend", "publish"] }, { scope: "read write" }));
+    await decide(consentForm(clientId, { grant: ["read", "write", "spend", "publish"] }, { scope: "read" }));
     expect(state.db.tables.oauth_authorization_codes.map((row) => row.scopes)).toEqual([
       ["read", "write"],
-      ["read", "spend"],
-      ["read", "write"],
+      ["read"],
+      ["read"],
     ]);
   });
 

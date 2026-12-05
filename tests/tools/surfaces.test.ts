@@ -25,7 +25,7 @@ vi.mock("@/lib/api-auth", async (importOriginal) => ({
 import { GET as listTools } from "@/app/api/v1/tools/route";
 import { POST as runRoute } from "@/app/api/v1/tools/[name]/route";
 import { GET as mcpGet, OPTIONS as mcpOptions, POST as mcpPost } from "@/app/api/mcp/route";
-import { createMcpServer } from "@/lib/tools/mcp";
+import { MCP_INSTRUCTIONS, createMcpServer } from "@/lib/tools/mcp";
 import { TOOLS } from "@/lib/tools/registry";
 
 const db = () => new FakeSupabase({ businesses: businesses(), subscriptions: [activePlan()] });
@@ -49,7 +49,7 @@ describe("POST /api/v1/tools/:name", () => {
     expect(await response.json()).toMatchObject({
       userId: USER,
       via: "api_key",
-      scopes: ["read", "write", "spend"],
+      scopes: ["read", "write"],
       business: { id: SITE_A, name: "Acme" },
       businesses: [{ id: SITE_A, name: "Acme", websiteUrl: "https://acme.test" }],
     });
@@ -86,13 +86,13 @@ describe("GET /api/v1/tools", () => {
     expect(body.tools.map((t) => t.name)).toEqual(TOOLS.list().map((t) => t.name));
     expect(body.mcp).toBe("https://gettrafficfa.st/api/mcp");
     const draft = body.tools.find((t) => t.name === "draft_reply")!;
-    expect(draft).toMatchObject({ paid: true, subscription: true, scopes: ["write", "spend"] });
+    expect(draft).toMatchObject({ paid: true, subscription: true, scopes: ["write"] });
     expect(draft.inputSchema).toMatchObject({ type: "object", required: ["targetId"] });
   });
 });
 
 describe("MCP", () => {
-  async function connect(scopes: Array<"read" | "write" | "spend">) {
+  async function connect(scopes: Array<"read" | "write">) {
     const server = createMcpServer(apiCaller(db(), { scopes }));
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "test", version: "1.0.0" });
@@ -111,7 +111,7 @@ describe("MCP", () => {
   });
 
   it("calls a tool through the runner and returns structured content", async () => {
-    const client = await connect(["read", "write", "spend"]);
+    const client = await connect(["read", "write"]);
     const result = await client.callTool({ name: "whoami", arguments: {} });
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toMatchObject({ userId: USER, business: { id: SITE_A } });
@@ -126,6 +126,27 @@ describe("MCP", () => {
     expect(JSON.parse((result.content as Array<{ text: string }>)[0].text)).toMatchObject({
       error: { code: "forbidden_scope" },
     });
+    await client.close();
+  });
+
+  it("lists every tool to a Read and Write key, with write as the only scope beyond read, and no spend wording", async () => {
+    const client = await connect(["read", "write"]);
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(TOOLS.list().map((t) => t.name));
+    for (const tool of tools) {
+      expect(["read", "write"].map((scope) => [scope])).toContainEqual(tool._meta?.["gettrafficfast/scopes"]);
+      expect(tool.description, tool.name).not.toMatch(/spend scope|publish scope|needs Spend/i);
+    }
+    const publish = tools.find((t) => t.name === "publish_article")!;
+    expect(publish.annotations).toMatchObject({ readOnlyHint: false, openWorldHint: true });
+    expect(publish._meta).toMatchObject({ "gettrafficfast/scopes": ["write"] });
+    expect(tools.find((t) => t.name === "post_on_x")!.annotations).toMatchObject({ openWorldHint: true });
+    expect(tools.find((t) => t.name === "draft_reply")!).toMatchObject({
+      annotations: { openWorldHint: false },
+      _meta: { "gettrafficfast/scopes": ["write"], "gettrafficfast/paid": true },
+    });
+    expect(MCP_INSTRUCTIONS).not.toMatch(/spend scope|publish scope|confirmation_required/i);
+    expect(MCP_INSTRUCTIONS).toContain("two permissions: Read, and Write");
     await client.close();
   });
 

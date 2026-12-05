@@ -7,11 +7,11 @@ import { customerData } from "./support";
 /**
  * The AI Visibility tools. Pinned: the prompt set changes through the
  * screen's own functions and only on the caller's site; suggest_prompts is
- * paid and writes nothing; and the two calls that switch spending on say
- * what they will cost before they do: run_visibility_check answers
- * confirmation_required with the planned probes (prompts × engines) and runs
- * nothing; the cadence is weekly by default since 2026-11-24, off is kept,
- * and setting it back on needs the spend scope and no confirm.
+ * paid and writes nothing; run_visibility_check starts a run with the write
+ * scope alone, no confirm (the costs are the platform's since 2026-12-05),
+ * and answers with the planned probes (prompts × engines); the cadence is
+ * weekly by default since 2026-11-24, off is kept, and setting it back on
+ * needs the write scope and no confirm.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -44,7 +44,7 @@ function seed() {
   return db;
 }
 
-type Scope = "read" | "write" | "spend";
+type Scope = "read" | "write";
 const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Scope[]) =>
   runTool(apiCaller(db, scopes ? { scopes } : {}), name, input);
 
@@ -135,32 +135,23 @@ describe("the prompt set", () => {
     expect(run).toMatchObject({ ok: true, output: { discarded: 1, prompts: [{ cluster: "tracking" }] } });
     expect(prompts(db)).toHaveLength(before);
 
-    expect(await call(db, "suggest_prompts", {}, ["read", "write"])).toMatchObject({ ok: false, status: 403, error: { code: "forbidden_scope" } });
+    expect(await call(db, "suggest_prompts", {}, ["read"])).toMatchObject({ ok: false, status: 403, error: { code: "forbidden_scope" } });
     mocks.subscribed = false;
     expect(await call(db, "suggest_prompts", {})).toMatchObject({ ok: false, status: 402, error: { code: "subscription_required" } });
   });
 });
 
 describe("run_visibility_check", () => {
-  it("without confirm, runs nothing and answers with the planned probes", async () => {
+  it("without confirm, starts the run all the same: no second yes, the costs are the platform's", async () => {
     const db = seed();
-    const run = await call(db, "run_visibility_check", { waitSeconds: 0 });
+    const run = await call(db, "run_visibility_check", { waitSeconds: 0 }, ["read", "write"]);
     // One enabled prompt (P_A2 is disabled) × two engines.
-    expect(run).toMatchObject({
-      ok: false,
-      status: 409,
-      error: {
-        code: "confirmation_required",
-        message: "This run asks 1 prompt × 2 engines (gemini, perplexity) = 2 probes.",
-        hint: expect.stringMatching(/confirm: true/),
-      },
-    });
-    expect(db.tables.aeo_runs).toHaveLength(0);
-    expect(db.tables.jobs).toHaveLength(0);
-    expect(mocks.runJobNow).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ ok: true, output: { alreadyRunning: false, plan: { engines: ["gemini", "perplexity"], prompts: 1, probes: 2 } } });
+    expect(db.tables.aeo_runs).toHaveLength(1);
+    expect(db.tables.jobs).toHaveLength(1);
   });
 
-  it("with confirm, starts the run's job, runs it, and says what it planned", async () => {
+  it("with confirm (still accepted), starts the run's job, runs it, and says what it planned", async () => {
     const db = seed();
     const run = await call(db, "run_visibility_check", { confirm: true, waitSeconds: 0 });
     expect(run).toMatchObject({
@@ -183,7 +174,7 @@ describe("run_visibility_check", () => {
     expect(mocks.runJobNow).not.toHaveBeenCalled();
   });
 
-  it("refuses with the reason when there is nothing to ask, before asking to confirm", async () => {
+  it("refuses with the reason when there is nothing to ask", async () => {
     const db = seed();
     for (const q of db.tables.aeo_queries) q.enabled = false;
     expect(await call(db, "run_visibility_check", { confirm: true })).toMatchObject({
@@ -195,9 +186,9 @@ describe("run_visibility_check", () => {
     expect(await call(db, "run_visibility_check", { confirm: true })).toMatchObject({ ok: false, status: 503, error: { code: "unavailable" } });
   });
 
-  it("is paid: the spend scope and the subscription come first", async () => {
+  it("is paid: the write scope and the subscription come first", async () => {
     const db = seed();
-    expect(await call(db, "run_visibility_check", { confirm: true }, ["read", "write"])).toMatchObject({
+    expect(await call(db, "run_visibility_check", { confirm: true }, ["read"])).toMatchObject({
       ok: false,
       status: 403,
       error: { code: "forbidden_scope" },
@@ -220,20 +211,20 @@ describe("update_visibility_settings", () => {
     expect(aeoSettings(db)).toMatchObject({ brandNames: ["Acme"], domains: ["blog.acme.test"], maxQueriesPerRun: 12 });
   });
 
-  it("the cadence is weekly by default; off is kept, and back on needs the spend scope, not a confirm", async () => {
+  it("the cadence is weekly by default; off is kept, and back on needs the write scope, not a confirm", async () => {
     const db = seed();
     expect(await call(db, "update_visibility_settings", { cadence: "off" }, ["read", "write"])).toMatchObject({
       ok: true,
       output: { settings: { cadence: "off" } },
     });
     expect(aeoSettings(db)).toMatchObject({ cadence: "off" });
-    expect(await call(db, "update_visibility_settings", { cadence: "weekly" }, ["read", "write"])).toMatchObject({
+    expect(await call(db, "update_visibility_settings", { cadence: "weekly" }, ["read"])).toMatchObject({
       ok: false,
       status: 403,
       error: { code: "forbidden_scope" },
     });
     expect(aeoSettings(db)).toMatchObject({ cadence: "off" });
-    const back = await call(db, "update_visibility_settings", { cadence: "weekly" });
+    const back = await call(db, "update_visibility_settings", { cadence: "weekly" }, ["read", "write"]);
     expect(back).toMatchObject({ ok: true, output: { settings: { cadence: "weekly" }, plan: { probes: 2 } } });
     expect(aeoSettings(db)).toMatchObject({ cadence: "weekly" });
     // Already on: changing it needs nothing more.

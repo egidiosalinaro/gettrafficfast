@@ -82,7 +82,7 @@ describe("/docs/mcp", () => {
         readOnly: tool.scope === "read",
         destructive: tool.destructive === true,
         paid: tool.paid,
-        publishes: tool.scope === "publish",
+        publishes: tool.publishes === true,
       });
     }
     expect(html).toContain("destructive");
@@ -115,13 +115,16 @@ describe("/docs/mcp", () => {
   });
 
   it("names the permissions, the prompts, the limits, what never happens, privacy and support", () => {
-    for (const scope of ["read", "write", "spend", "publish"]) expect(html).toContain(`>${scope}</code>`);
+    for (const scope of ["read", "write"]) expect(html).toContain(`>${scope}</code>`);
+    for (const scope of ["spend", "publish"]) expect(html).not.toContain(`>${scope}</code>`);
+    expect(text).not.toMatch(/\bSpend\b|Publish permission/);
+    expect(text).toContain("one connected with Read only stays read-only");
     for (const prompt of PROMPTS) expect(html).toContain(`>${prompt.name}</code>`);
     expect(text).toContain("/mcp__gettrafficfast__daily_routine Europe/Berlin");
     expect(text).toContain(`${TOOL_LIMITS.perMinute} calls a minute`);
     expect(text).toContain("Never posts on its own, and never on Reddit or any social site but X.");
     expect(text).toContain("post_on_x");
-    expect(text).toContain("Never publishes without the Publish permission.");
+    expect(text).toContain("Never publishes without your yes.");
     expect(html).toContain('href="/privacy-policy#api-and-mcp"');
     expect(html).toContain(`href="mailto:${CONTACT_EMAIL}"`);
   });

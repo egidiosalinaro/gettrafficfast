@@ -56,9 +56,10 @@ What is true since:
   keep, because the count was not a setting. A legacy row that still carries
   the old `inlineCount` keeps that choice. Image spend per article goes from
   up to four renders (about $0.16) to one (about $0.04). Through the API and
-  MCP, raising the cap on a site with images on needs the spend scope and
-  `confirm: true`: spend does not go up by implication. (Turning images on
-  needed it too until 2026-11-24; they are on by default since.)
+  MCP, raising the cap needs the `write` scope and nothing more since
+  2026-12-05 (until then the spend scope and `confirm: true`): the images
+  are the platform's cost, priced into the plan. (Turning images on needed
+  it too until 2026-11-24; they are on by default since.)
 - **Stored images are WebP, at most 1600 px wide**, with their measured
   `width`, `height` and `bytes` on `media_assets` and on the canonical image,
   and `width`/`height` on the `<img>`. **Existing images are left as they
@@ -218,7 +219,7 @@ rendered; `detail` is "no image style chosen yet").
   (`withStyleChosen`): saving the images form in Settings
   (`POST /api/business/media-settings`, whatever the page sent for them) or
   `update_media_settings` with any of `style`, `styleInstructions` or
-  `brandPalette`, even the current value (the spend scope the first time;
+  `brandPalette`, even the current value (the `write` scope;
   the two fields are not in the tool's input). Other fields (videos, images
   per article, provider) do not choose the style.
 - **Sites from before the field.** A row with no `styleChosen` key counts

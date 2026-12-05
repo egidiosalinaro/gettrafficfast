@@ -78,7 +78,7 @@ function seed(aboutYou = ABOUT) {
   return db;
 }
 
-const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write" | "spend">) =>
+const call = (db: FakeSupabase, name: string, input: unknown, scopes?: Array<"read" | "write">) =>
   runTool(apiCaller(db, scopes ? { scopes } : {}), name, input);
 
 const voice = (db: FakeSupabase, id = SITE_A) =>
@@ -237,14 +237,14 @@ describe("update_about_you_fact (What changed?, 2026-12-01)", () => {
     expect(JSON.stringify(voice(db, SITE_B))).toBe(siteB);
   });
 
-  it("is paid: refused without the spend scope; a rewrite that kept the old sentence is refused and nothing is written", async () => {
+  it("is paid: refused without the write scope; a rewrite that kept the old sentence is refused and nothing is written", async () => {
     const db = seed(`${ABOUT} ${STALE}`);
     db.tables.agent_runs = [];
     db.tables.account_limits = [];
     db.tables.tool_calls = [];
     const before = JSON.stringify(voice(db));
     answer(`${ABOUT} ${STALE}`);
-    expect(await call(db, "update_about_you_fact", { sentence: STALE, update: "30 now" }, ["read", "write"])).toMatchObject({ ok: false, status: 403 });
+    expect(await call(db, "update_about_you_fact", { sentence: STALE, update: "30 now" }, ["read"])).toMatchObject({ ok: false, status: 403 });
     expect(await call(db, "update_about_you_fact", { sentence: STALE, update: "30 now" })).toMatchObject({ ok: false, status: 409, error: { code: "invalid_state" } });
     expect(JSON.stringify(voice(db))).toBe(before);
     expect(db.tables.agent_runs).toEqual([expect.objectContaining({ agent: "fact-update" })]);

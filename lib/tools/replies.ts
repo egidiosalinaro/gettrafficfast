@@ -48,7 +48,7 @@ import { reportJobCost } from "./usage";
  * The product never posts on its own. The one tool that posts a reply is
  * `post_on_x` (lib/tools/x-posting.ts): on X only, from the account the
  * site connected, only to a post that mentions or quotes it, with the
- * publish scope and confirm: true. Every other reply is posted by a person.
+ * write scope and confirm: true. Every other reply is posted by a person.
  * `get_reply_intent_url` gives the X link a person opens to post it
  * themselves, and `mark_reply_posted` records that they did;
  * `mark_reply_removed` records that the site took it down; `find_reply_link`

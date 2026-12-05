@@ -21,7 +21,7 @@ import { SITE_A, SITE_B, USER, apiCaller, businesses, uuid } from "./support";
 /**
  * The site's own X post drafts as tools (lib/tools/x-post-drafts.ts and
  * post_on_x with postDraftId): listed, edited, skipped, and posted only on
- * the person's yes (publish scope, confirm: true), once, with the link
+ * the person's yes (write scope, confirm: true), once, with the link
  * recorded and the post billed in the platform's X ledger at the configured
  * unit price (a link post at its own). Expired and other sites' drafts are
  * refused. X is a stubbed fetch; fictional accounts and sites.
@@ -83,7 +83,7 @@ async function seed() {
   return db;
 }
 
-const caller = (db: LedgerFake, scopes: Array<"read" | "write" | "spend" | "publish"> = ["read", "write", "publish"]) =>
+const caller = (db: LedgerFake, scopes: Array<"read" | "write"> = ["read", "write"]) =>
   apiCaller(db as unknown as FakeSupabase, { scopes });
 const row = (db: LedgerFake, id: string) => db.tables.x_post_drafts.find((r) => r.id === id)!;
 
@@ -142,9 +142,9 @@ describe("edit_x_post_draft and skip_x_post_draft", () => {
 });
 
 describe("post_on_x with postDraftId", () => {
-  it("needs the publish scope and confirm: true", async () => {
+  it("needs the write scope and confirm: true", async () => {
     const db = await seed();
-    expect(await runTool(caller(db, ["read", "write"]), "post_on_x", { postDraftId: FACT, confirm: true })).toMatchObject({ ok: false, status: 403 });
+    expect(await runTool(caller(db, ["read"]), "post_on_x", { postDraftId: FACT, confirm: true })).toMatchObject({ ok: false, status: 403 });
     expect(await runTool(caller(db), "post_on_x", { postDraftId: FACT })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect(fetchMock).not.toHaveBeenCalled();
   });

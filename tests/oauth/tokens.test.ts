@@ -129,12 +129,12 @@ describe("the authorization code exchange", () => {
 
 describe("refresh", () => {
   it("rotates: a new pair, the same grant, the old access token alive until it expires", async () => {
-    const first = await tokens({ grant: ["read", "write", "spend"] });
+    const first = await tokens({ grant: ["read", "write"] });
     const second = await refresh(first.refresh_token);
     if (!second.ok) throw new Error(second.description);
     expect(second.body.refresh_token).not.toBe(first.refresh_token);
     expect(second.body.access_token).not.toBe(first.access_token);
-    expect(second.body.scope).toBe("read write spend");
+    expect(second.body.scope).toBe("read write");
 
     const [old, current] = state.db.tables.oauth_tokens;
     expect(old.rotated_at).toBe(at(30 * MINUTE).toISOString());
@@ -158,13 +158,37 @@ describe("refresh", () => {
   });
 
   it("may narrow the scopes, never widen them", async () => {
-    const first = await tokens({ grant: ["read", "write"] });
-    expect(await refresh(first.refresh_token, at(10 * MINUTE), { scope: "read spend" })).toMatchObject({
+    const readOnly = await tokens({ grant: ["read"] });
+    expect(await refresh(readOnly.refresh_token, at(10 * MINUTE), { scope: "read write" })).toMatchObject({
       ok: false,
       error: "invalid_scope",
     });
+    const first = await tokens({ grant: ["read", "write"] });
     const narrowed = await refresh(first.refresh_token, at(11 * MINUTE), { scope: "read" });
     expect(narrowed).toMatchObject({ ok: true, body: { scope: "read" } });
+  });
+
+  it("drops a legacy spend or publish stored on the grant, and does not refuse a client that still names them", async () => {
+    const first = await tokens({ grant: ["read", "write"] });
+    // A grant made before 2026-12-05, with Spend and Publish ticked.
+    state.db.tables.oauth_tokens[0].scopes = ["read", "write", "spend", "publish"];
+    expect(await verify(first.access_token, at(MINUTE))).toMatchObject({ ok: true, token: { scopes: ["read", "write"] } });
+
+    const second = await refresh(first.refresh_token, at(10 * MINUTE), { scope: "read write spend publish" });
+    expect(second).toMatchObject({ ok: true, body: { scope: "read write" } });
+    expect(state.db.tables.oauth_tokens.at(-1)?.scopes).toEqual(["read", "write"]);
+
+    // Granted Read only before: still read-only, write is never added.
+    const readOnly = await tokens({ grant: ["read"] });
+    state.db.tables.oauth_tokens.at(-1)!.scopes = ["read", "spend"];
+    const kept = await refresh(readOnly.refresh_token, at(12 * MINUTE));
+    expect(kept).toMatchObject({ ok: true, body: { scope: "read" } });
+  });
+
+  it("refuses to refresh a grant whose every scope is a legacy one: connect again", async () => {
+    const first = await tokens({ grant: ["read"] });
+    state.db.tables.oauth_tokens[0].scopes = ["publish"];
+    expect(await refresh(first.refresh_token, at(10 * MINUTE))).toMatchObject({ ok: false, error: "invalid_grant" });
   });
 
   it("refuses an expired, unknown or another client's refresh token", async () => {
@@ -214,7 +238,7 @@ describe("access tokens", () => {
 
 describe("connected apps", () => {
   it("lists each live grant once, with the app, its scopes and site, and drops a revoked one", async () => {
-    await tokens({ grant: ["read", "write", "spend"], site: SITE_A });
+    await tokens({ grant: ["read"], site: SITE_A });
     const familyId = state.db.tables.oauth_tokens[0].family_id as string;
     const second = await tokens({ site: "all" });
     // A rotation leaves two rows in that family; the list shows the grant once.
@@ -225,7 +249,7 @@ describe("connected apps", () => {
     expect(apps).toHaveLength(2);
     expect(apps.map((app) => app.businessId).sort()).toEqual([SITE_A, null].sort());
     expect(apps[0]).toMatchObject({ clientName: "Claude", redirectHost: "claude.ai" });
-    expect(apps.find((app) => app.businessId === SITE_A)?.scopes).toEqual(["read", "write", "spend"]);
+    expect(apps.find((app) => app.businessId === SITE_A)?.scopes).toEqual(["read"]);
 
     await revokeConnectedApp(asClient(state.db), USER, familyId);
     expect(await listConnectedApps(asClient(state.db), asClient(state.db), USER, at(31 * MINUTE))).toHaveLength(1);
