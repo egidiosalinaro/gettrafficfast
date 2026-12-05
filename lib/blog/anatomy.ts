@@ -47,3 +47,11 @@ export function decorateArticleBody(bodyHtml: string): string {
   }
   return root.toString();
 }
+
+/** True when the body ends with a Read next section of its own (an `<h2>` Read next at the top level). */
+export function hasReadNext(bodyHtml: string): boolean {
+  const root = parse(bodyHtml, { comment: false });
+  return root.childNodes.some(
+    (node) => node instanceof HTMLElement && tagOf(node) === "H2" && isReadNextHeading({ id: node.getAttribute("id"), text: node.text })
+  );
+}

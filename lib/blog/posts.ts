@@ -114,9 +114,9 @@ export function toPost(row: PostRow): BlogPost {
 }
 
 /**
- * The published blog, newest first. Each item is the whole post (a summary
- * plus the SEO fields): /llms.txt lists the meta description, and the row is
- * mapped in full either way.
+ * The newest published posts, whole (a summary plus the SEO fields):
+ * /llms.txt lists the meta description, capped at its own limit. The index
+ * and the sitemap read `listAllPostListings`, which has no cap.
  */
 export async function listPosts(limit = 50): Promise<BlogPost[]> {
   const { data, error } = await createAdminClient()
@@ -127,6 +127,74 @@ export async function listPosts(limit = 50): Promise<BlogPost[]> {
 
   if (error) throw new Error(`blog: ${error.message}`);
   return (data ?? []).map((row: PostRow) => toPost(row));
+}
+
+/**
+ * One published post as the index, the sitemap and the related links need
+ * it: no body. `lastModified` is the row's `updated_at`, the time the
+ * receiver last stored it: a first publish or a redelivery (a refresh, a
+ * retry). A replayed delivery is refused before it is stored.
+ */
+export interface BlogPostListing {
+  slug: string;
+  title: string;
+  excerpt: string;
+  /** ISO day (YYYY-MM-DD) it was published, or null when the delivery carried no date. */
+  date: string | null;
+  /** ISO timestamp the stored row last changed; null on a row without one. */
+  lastModified: string | null;
+}
+
+export interface ListingRow {
+  slug: string;
+  title: string;
+  excerpt: string | null;
+  published_on: string | null;
+  updated_at: string | null;
+}
+
+/** Columns the base table has had since it was created, so this read never fails on an older schema. */
+const LISTING_SELECT = "slug, title, excerpt, published_on, updated_at";
+
+/** PostgREST answers at most this many rows per request on Supabase by default. */
+export const LISTING_PAGE_ROWS = 1000;
+
+/** A stored row to a listing. Pure. */
+export function toListing(row: ListingRow): BlogPostListing {
+  const stamp = row.published_on ?? row.updated_at ?? null;
+  const lastModified = row.updated_at && !Number.isNaN(Date.parse(row.updated_at)) ? new Date(row.updated_at).toISOString() : null;
+  return {
+    slug: row.slug,
+    title: row.title,
+    excerpt: row.excerpt ?? "",
+    date: stamp ? stamp.slice(0, 10) : null,
+    lastModified,
+  };
+}
+
+/**
+ * Every published post, newest first, with no cap: the sitemap and the
+ * paginated /blog index must list all of them. Until 2026-12-05 both read
+ * `listPosts()`, capped at 50, so the oldest posts fell out of the sitemap
+ * and off the index once the 51st was published. Read in pages of
+ * LISTING_PAGE_ROWS, because PostgREST stops at that many rows per request.
+ */
+export async function listAllPostListings(): Promise<BlogPostListing[]> {
+  const admin = createAdminClient();
+  const rows: ListingRow[] = [];
+  for (let from = 0; ; from += LISTING_PAGE_ROWS) {
+    const { data, error } = await admin
+      .from("blog_posts")
+      .select(LISTING_SELECT)
+      .order("published_on", { ascending: false, nullsFirst: false })
+      .order("slug", { ascending: true })
+      .range(from, from + LISTING_PAGE_ROWS - 1);
+    if (error) throw new Error(`blog: ${error.message}`);
+    const page = (data ?? []) as ListingRow[];
+    rows.push(...page);
+    if (page.length < LISTING_PAGE_ROWS) break;
+  }
+  return rows.map(toListing);
 }
 
 export async function getPost(slug: string): Promise<BlogPost | null> {

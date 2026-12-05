@@ -8,34 +8,25 @@ import { MCP_DOC_SECTIONS } from "@/components/docs/mcp-sections";
 import { toolAreas } from "@/components/docs/tool-areas";
 import { docsLimits } from "@/components/docs/docs-limits";
 import { TOOLS } from "@/lib/tools/registry";
-import { SITE_URL } from "@/lib/site";
+import { pageMetadata } from "@/lib/seo/page-metadata";
 
 /**
  * The public MCP reference: the page MCP registries and agent directories
  * link to, so its address is stable. Open to anyone and to crawlers under
  * the `/docs` prefix (lib/public-paths.ts), listed in the sitemap and
- * /llms.txt. Read per request like /docs, so the tool list is the deployed
- * registry.
+ * /llms.txt. Built with the deployment and regenerated hourly like /docs, so
+ * the tool list is the deployed registry.
  */
 
-export const dynamic = "force-dynamic";
+// Served from the CDN, regenerated hourly: nothing here reads the visitor's
+// session (docs/BLOG.md, "Caching"). The tools and engines are the deployed ones.
+export const revalidate = 3600;
 
 const TITLE = "MCP server - GetTrafficFast docs";
 const DESCRIPTION =
-  "Connect GetTrafficFast's MCP server from Claude, ChatGPT, Cursor, VS Code or any client: the address, sign-in, API keys, permissions, prompts, every tool, limits and error codes.";
+  "Connect GetTrafficFast's MCP server from Claude, ChatGPT, Cursor or any client: address, sign-in, API keys, permissions, every tool, limits and error codes.";
 
-export const metadata: Metadata = {
-  title: TITLE,
-  description: DESCRIPTION,
-  alternates: { canonical: `${SITE_URL}/docs/mcp` },
-  openGraph: {
-    title: TITLE,
-    description: DESCRIPTION,
-    siteName: "GetTrafficFast",
-    type: "website",
-    url: "/docs/mcp",
-  },
-};
+export const metadata: Metadata = pageMetadata({ path: "/docs/mcp", title: TITLE, description: DESCRIPTION });
 
 export default function McpDocsPage() {
   return (

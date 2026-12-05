@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SITE_URL } from "@/lib/site";
 import { SEO_COLUMNS, deliveryIdOf, toBlogPostRow, withoutSeoColumns, type WebhookArticlePayload } from "@/lib/blog/receive";
+import { revalidateBlog } from "@/lib/blog/revalidate";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, verifyTimestamped } from "@/lib/publishing/webhook-signature";
 
 /**
@@ -120,6 +121,11 @@ export async function POST(request: NextRequest) {
     console.error("blog receiver: could not store the post", error.message);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  // The blog is served from the CDN: the post, the index, the home page
+  // and the sitemap are marked stale so the post shows now, not within the
+  // hour (lib/blog/revalidate.ts).
+  revalidateBlog(row.slug);
 
   // The URL comes back to GetTrafficFast and becomes the article's live URL.
   return NextResponse.json({ url: `${SITE_URL}/blog/${row.slug}` });

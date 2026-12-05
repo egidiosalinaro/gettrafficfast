@@ -1,29 +1,35 @@
-import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
-import { CheckoutButton } from "@/components/pricing/checkout-button";
-import { PlanCard } from "@/components/landing/plan-card";
-import { enabledAnswerEngines } from "@/components/landing/enabled-engines";
-import { hasActiveSubscription } from "@/lib/subscription";
-import { CONTACT_EMAIL } from "@/lib/site";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { APP_HOME } from "@/lib/app-home";
+import { PlanCard } from "@/components/landing/plan-card";
+import { PricingAction } from "@/components/pricing/pricing-action";
+import { enabledAnswerEngines } from "@/components/landing/enabled-engines";
+import { jsonLdScript } from "@/lib/blog/structured-data";
+import { softwareApplicationJsonLd } from "@/lib/seo/json-ld";
+import { pageMetadata, PRICING_TITLE } from "@/lib/seo/page-metadata";
+import { CONTACT_EMAIL } from "@/lib/site";
 
-export default async function PricingPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+/**
+ * /pricing. The same page for everyone, served from the CDN and regenerated
+ * hourly (docs/BLOG.md, "Caching"): the button reads the session in the
+ * browser (PricingAction), and a subscriber is sent into the app by the
+ * middleware before the page, as the page itself used to do.
+ */
+export const revalidate = 3600;
 
-  // A subscriber has nothing to buy here: send them into the app.
-  if (user) {
-    const hasSubscription = await hasActiveSubscription(user.id);
-    if (hasSubscription) {
-      redirect(APP_HOME);
-    }
-  }
+export const metadata: Metadata = pageMetadata({
+  path: "/pricing",
+  title: PRICING_TITLE,
+  description:
+    "One plan for one site: an article a day, replies in your voice for the threads where buyers ask, and checks on whether AI answers cite you.",
+});
 
+export default function PricingPage() {
   return (
     <div className="min-h-screen bg-background">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdScript(softwareApplicationJsonLd()) }}
+      />
       <div className="w-full max-w-[1400px] mx-auto px-5 py-12">
         {/* Header */}
         <header className="w-full border-b mb-12 pb-6">
@@ -42,21 +48,7 @@ export default async function PricingPage() {
             </p>
           </div>
 
-          <PlanCard
-            headingLevel="h2"
-            engines={enabledAnswerEngines()}
-            action={
-              user ? (
-                <CheckoutButton className="w-full" />
-              ) : (
-                <Link href="/auth/sign-up?next=%2Fpricing">
-                  <button className="w-full px-6 py-3 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition">
-                    Sign up to continue
-                  </button>
-                </Link>
-              )
-            }
-          />
+          <PlanCard headingLevel="h2" engines={enabledAnswerEngines()} action={<PricingAction />} />
 
           <p className="text-center text-sm text-muted-foreground">
             Questions before you start? Write to{" "}

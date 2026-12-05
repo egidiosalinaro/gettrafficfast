@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { listPosts } from "@/lib/blog/posts";
+import { listAllPostListings } from "@/lib/blog/posts";
+import { loadGuides, type GuideSelection } from "@/lib/blog/guides";
 import { SOURCE_CODE_URL } from "@/lib/site";
 
 /**
@@ -9,18 +10,25 @@ import { SOURCE_CODE_URL } from "@/lib/site";
  * The previous version listed four invented titles pointing at "#". A visitor
  * who clicks an example and lands nowhere has learned something true about the
  * product, just not the thing the section intended.
+ *
+ * The posts are the guides (lib/blog/guides.ts): the ones Google showed most
+ * in the last 28 days, then the newest. Until 2026-12-05 they were the four
+ * newest, whatever they were about, and the posts that earned impressions
+ * had no link from the home page.
  */
-async function loadSafely() {
+async function loadSafely(): Promise<GuideSelection> {
   try {
-    return await listPosts(4);
+    return await loadGuides(await listAllPostListings());
   } catch (error) {
+    // The home page still renders; the blog's absence is said below.
     console.error("examples: could not load blog posts", error);
-    return [];
+    return { posts: [], rankedByImpressions: 0 };
   }
 }
 
 export async function Examples() {
-  const posts = await loadSafely();
+  const guides = await loadSafely();
+  const posts = guides.posts;
 
   return (
     <section id="examples" className="w-full max-w-[1200px] mx-auto px-5 py-20">
@@ -39,7 +47,13 @@ export async function Examples() {
 
       {posts.length > 0 ? (
         <>
-          <div className="grid md:grid-cols-2 gap-6 mb-8">
+          <h3 className="text-2xl font-semibold mb-2">Guides</h3>
+          <p className="text-sm text-muted-foreground mb-6">
+            {guides.rankedByImpressions > 0
+              ? "The posts Google Search showed most often in the last 28 days, then the newest."
+              : "The newest posts."}
+          </p>
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
             {posts.map((post) => (
               <Link
                 key={post.slug}
@@ -49,7 +63,7 @@ export async function Examples() {
                 {post.date && (
                   <time className="text-xs text-muted-foreground">{post.date}</time>
                 )}
-                <h3 className="text-xl font-semibold mb-2 mt-1">{post.title}</h3>
+                <h4 className="text-xl font-semibold mb-2 mt-1">{post.title}</h4>
                 <p className="text-sm text-foreground/70 line-clamp-3">{post.excerpt}</p>
               </Link>
             ))}

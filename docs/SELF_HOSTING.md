@@ -262,6 +262,17 @@ another host, make sure requests are not cut off sooner.
 `npm run build && npm start` runs the app on any Node 22 host. Put it
 behind a proxy that terminates TLS, and see the next section.
 
+### Cached public pages
+
+The public pages (home, `/pricing`, the docs, the blog and its posts, the
+sitemap) are static and regenerated at most hourly; a post your receiver
+stores marks the blog pages stale at once (docs/BLOG.md, "Caching"). On
+Vercel that needs nothing. On another host, `next start` keeps the cache on
+its own disk: one instance is fine, several instances each regenerate their
+own copy, and a CDN in front must honour `s-maxage` and must not cache the
+product's pages (they send `no-store`). A build without database access
+succeeds; the blog pages are rendered empty and filled within the hour.
+
 ## 5. Client IP behind a proxy
 
 Rate limits and abuse checks (for example the free check on the home page

@@ -50,6 +50,13 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+const revalidated = vi.hoisted(() => [] as Array<[string, string | undefined]>);
+vi.mock("next/cache", () => ({
+  revalidatePath: (path: string, type?: string) => {
+    revalidated.push([path, type]);
+  },
+}));
+
 import { POST } from "@/app/api/gettrafficfast/route";
 
 const SECRET = "blog-secret";
@@ -86,6 +93,7 @@ beforeEach(() => {
   m.missingColumns = false;
   m.missingDeliveries = false;
   m.upserts = [];
+  revalidated.length = 0;
 });
 
 describe("POST /api/gettrafficfast: the timestamped signature and replays", () => {
@@ -179,5 +187,27 @@ describe("POST /api/gettrafficfast with payload v5", () => {
   it("refuses a delivery signed with another secret before reading it", async () => {
     expect((await deliver(payload, "someone-else")).status).toBe(401);
     expect(m.upserts).toHaveLength(0);
+  });
+});
+
+describe("POST /api/gettrafficfast: the cached pages (2026-12-05)", () => {
+  it("marks the post, every post page, the index, the home page and the sitemap stale once it is stored", async () => {
+    expect((await deliver(payload)).status).toBe(200);
+    expect(revalidated).toEqual(
+      expect.arrayContaining([
+        ["/blog/how-answer-engines-pick-sources", undefined],
+        ["/blog/[slug]", "page"],
+        ["/blog/page/[page]", "page"],
+        ["/blog", undefined],
+        ["/", undefined],
+        ["/sitemap.xml", undefined],
+      ])
+    );
+  });
+
+  it("revalidates nothing for a refused delivery or the connection test", async () => {
+    expect((await deliver(payload, "someone-else")).status).toBe(401);
+    expect((await deliver({ event: "test" })).status).toBe(200);
+    expect(revalidated).toEqual([]);
   });
 });

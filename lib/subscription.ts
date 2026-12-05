@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { billingDisabled } from "@/lib/billing-mode";
+import { LIVE_STATUSES as LIVE, readLiveSubscription } from "@/lib/subscription-live";
 
 export type SubscriptionStatus =
   | "active"
@@ -35,7 +36,7 @@ export interface Subscription {
   updated_at: string;
 }
 
-const LIVE_STATUSES: SubscriptionStatus[] = ["active", "trialing"];
+const LIVE_STATUSES: SubscriptionStatus[] = [...LIVE];
 
 /**
  * Check if user has an active subscription.
@@ -44,7 +45,8 @@ const LIVE_STATUSES: SubscriptionStatus[] = ["active", "trialing"];
  * that replaced it, or two checkouts): `.single()` errored on that and read
  * as "not subscribed". Only active or trialing rows are read, the one whose
  * period runs latest first (no period end at all first: a trial can lack
- * one), and one row is enough.
+ * one), and one row is enough (lib/subscription-live.ts, shared with the
+ * middleware).
  */
 export async function hasActiveSubscription(
   userId: string,
@@ -59,32 +61,7 @@ export async function hasActiveSubscription(
   // every signed-in account has access, and nothing is read.
   if (billingDisabled()) return true;
 
-  const supabase = client ?? (await createClient());
-
-  const { data, error } = await supabase
-    .from("subscriptions")
-    .select("*")
-    .eq("user_id", userId)
-    .in("status", LIVE_STATUSES)
-    .order("current_period_end", { ascending: false, nullsFirst: true })
-    .limit(1)
-    .maybeSingle();
-
-  if (error || !data) {
-    return false;
-  }
-
-  // If status is "trialing" or "active", consider it active
-  // Only check period_end if it exists
-  if (data.current_period_end) {
-    const now = new Date();
-    const periodEnd = new Date(data.current_period_end);
-    return periodEnd > now;
-  }
-
-  // If no period_end but status is active/trialing, consider it active
-  // (subscriptions in trial might not have period_end set initially)
-  return true;
+  return readLiveSubscription(client ?? (await createClient()), userId);
 }
 
 /**

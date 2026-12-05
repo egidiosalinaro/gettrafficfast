@@ -51,12 +51,14 @@ export const metadata: Metadata = {
   },
   // Every page without its own openGraph inherits this card. It replaces the
   // starter template's artwork, which is what the site advertised until now.
+  // No og:url here: an inherited one named the home page as the URL of every
+  // page that did not set its own (/pricing did, until 2026-12-05). The
+  // public pages state their own (lib/seo/page-metadata.ts).
   openGraph: {
     title: TITLE,
     description: SOCIAL_DESCRIPTION,
     siteName: SITE_NAME,
     type: "website",
-    url: "/",
     images: [
       {
         url: "/og/home.png",

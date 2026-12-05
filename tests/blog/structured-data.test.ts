@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { BlogPost } from "@/lib/blog/posts";
 import {
+  BREADCRUMB_NAME_MAX,
   TITLE_MAX,
   articleJsonLd,
   blogJsonLd,
   breadcrumbJsonLd,
+  breadcrumbTrail,
   datasetJsonLd,
   faqJsonLd,
   jsonLdScript,
@@ -163,12 +165,36 @@ describe("BreadcrumbList and Blog", () => {
     expect(breadcrumbJsonLd(post)).toMatchObject({
       "@type": "BreadcrumbList",
       itemListElement: [
-        { "@type": "ListItem", position: 1, name: "Home", item: "https://gettrafficfa.st" },
-        { "@type": "ListItem", position: 2, name: "Blog", item: "https://gettrafficfa.st/blog" },
-        { "@type": "ListItem", position: 3, name: "How answer engines pick sources", item: "https://gettrafficfa.st/blog/how-answer-engines-pick-sources" },
+        { "@type": "ListItem", position: 1, name: "Home", item: { "@type": "WebPage", "@id": "https://gettrafficfa.st", name: "Home" } },
+        { "@type": "ListItem", position: 2, name: "Blog", item: { "@type": "WebPage", "@id": "https://gettrafficfa.st/blog", name: "Blog" } },
+        {
+          "@type": "ListItem",
+          position: 3,
+          name: "How answer engines pick sources",
+          item: { "@type": "WebPage", "@id": "https://gettrafficfa.st/blog/how-answer-engines-pick-sources", name: "How answer engines pick sources" },
+        },
       ],
     });
     expect((breadcrumbJsonLd().itemListElement as unknown[]).length).toBe(2);
+  });
+
+  it("names every item inside its item object, and cuts a long last name at a word (2026-12-05)", () => {
+    // Search Console showed "Unnamed item" with `item` as a bare URL string.
+    const long = {
+      slug: "a-long-fictional-post",
+      title: "How a fictional bakery in a small town learned to answer every question its customers asked online",
+    };
+    const items = breadcrumbJsonLd(long).itemListElement as Array<{ name: string; item: { name: string; "@id": string } }>;
+    for (const entry of items) {
+      expect(entry.item.name).toBe(entry.name);
+      expect(entry.item["@id"]).toMatch(/^https:\/\/gettrafficfa\.st/);
+    }
+    const last = items[2];
+    expect(last.name.length).toBeLessThanOrEqual(BREADCRUMB_NAME_MAX);
+    expect(long.title.startsWith(last.name)).toBe(true);
+    // The visible trail and the JSON-LD are one list.
+    expect(breadcrumbTrail(long).map((crumb) => crumb.name)).toEqual(items.map((entry) => entry.name));
+    expect(breadcrumbTrail(long).map((crumb) => crumb.path)).toEqual(["/", "/blog", "/blog/a-long-fictional-post"]);
   });
 
   it("lists the index's posts, and an empty blog as empty", () => {

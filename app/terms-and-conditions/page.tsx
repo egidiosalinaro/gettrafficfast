@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { pageMetadata } from "@/lib/seo/page-metadata";
 import { A, LegalPage, List, type LegalSection } from "@/components/legal/legal-page";
 import { LEGAL_OPERATOR, operatorAddressLine, vatNumberLine } from "@/lib/legal";
 import { CONTACT_EMAIL, SITE_URL } from "@/lib/site";
@@ -9,11 +10,12 @@ import { CONTACT_EMAIL, SITE_URL } from "@/lib/site";
  * them). Change the date with the text.
  */
 
-export const metadata = {
+export const metadata = pageMetadata({
+  path: "/terms-and-conditions",
   title: "Terms and Conditions - GetTrafficFast",
   description:
     "The terms for using GetTrafficFast: the service, accounts, billing, acceptable use, API and MCP access, AI output, liability and governing law.",
-};
+});
 
 function Mail() {
   return <A href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</A>;

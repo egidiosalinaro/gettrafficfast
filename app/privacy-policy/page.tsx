@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { pageMetadata } from "@/lib/seo/page-metadata";
 import { A, LegalPage, List, type LegalSection } from "@/components/legal/legal-page";
 import {
   DISABLED_INTEGRATIONS,
@@ -21,11 +22,12 @@ import { TOOL_CALLS_RETENTION_DAYS } from "@/lib/tools/retention";
  * the code enforces. Change the date with the text.
  */
 
-export const metadata = {
+export const metadata = pageMetadata({
+  path: "/privacy-policy",
   title: "Privacy Policy - GetTrafficFast",
   description:
     "How GetTrafficFast collects, uses, shares and keeps personal data, who processes it, and how to exercise your rights.",
-};
+});
 
 const ACCESS_TOKEN_MINUTES = ACCESS_TOKEN_TTL_MS / 60_000;
 const REFRESH_TOKEN_DAYS = REFRESH_TOKEN_TTL_MS / 86_400_000;

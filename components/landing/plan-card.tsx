@@ -14,9 +14,10 @@ import { engineNames, type AnswerEngine } from "@/components/landing/engines";
  * that is planned belongs in the roadmap, not on the price card.
  */
 
-export const PLAN_NAME = "Business";
-export const PLAN_PRICE_USD = 79;
-export const TRIAL_DAYS = 3;
+// The numbers live in lib/plan.ts, shared with the metadata and JSON-LD.
+import { PLAN_NAME, PLAN_PRICE_USD, TRIAL_DAYS } from "@/lib/plan";
+import { planTermsLine } from "@/lib/seo/json-ld";
+export { PLAN_NAME, PLAN_PRICE_USD, TRIAL_DAYS };
 
 export interface PlanGroup {
   title: string;
@@ -95,8 +96,8 @@ export function PlanCard({
           </div>
           <div className="mt-4">{action}</div>
           <p className="text-xs text-muted-foreground mt-2">
-            {TRIAL_DAYS} days free, card required. Then ${PLAN_PRICE_USD}/month,
-            cancel anytime.
+            {/* The same line the /pricing Offer JSON-LD states (lib/seo/json-ld.ts). */}
+            {planTermsLine()}
           </p>
         </div>
       </div>

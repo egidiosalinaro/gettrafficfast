@@ -1,14 +1,15 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Hero, heroSubtitle } from "@/components/landing/hero";
 import { Pillars } from "@/components/landing/pillars";
 import { PlanCard, planGroups } from "@/components/landing/plan-card";
 import { engineNames, engineSentence, toAnswerEngines } from "@/components/landing/engines";
+import { FAQ } from "@/components/landing/faq";
+import { faqItems } from "@/components/landing/faq-items";
 
-const source = (file: string) =>
-  readFileSync(path.resolve(__dirname, "../../components/landing", file), "utf8");
+/** The FAQ as the page renders it: every answer is in the HTML, closed ones included. */
+const faqHtml = () =>
+  renderToStaticMarkup(<FAQ items={faqItems({ engines: ["gemini"], operatorName: "", contactEmail: "support@example.com" })} />);
 
 const planText = (engines: Parameters<typeof planGroups>[0]) =>
   planGroups(engines).flatMap((group) => group.features).join(" ");
@@ -65,8 +66,7 @@ describe("posting", () => {
     const html = renderToStaticMarkup(<Pillars engines={["gemini"]} />);
     expect(html).toContain("You post it yourself");
     expect(html).toContain("one press posts it from your account, where X allows it");
-    const faq = source("faq.tsx");
-    expect(faq).toContain("GTF never posts on its own.");
+    expect(faqHtml()).toContain("GTF never posts on its own.");
   });
 });
 
@@ -99,16 +99,15 @@ describe("the plan card sells what ships", () => {
 });
 
 describe("FAQ", () => {
-  // The accordion does not render closed answers, so the copy is checked at
-  // the source.
+  // Closed answers are rendered too (forceMount), so the copy is checked in the HTML.
   it("does not promise an article editor", () => {
-    const faq = source("faq.tsx");
+    const faq = faqHtml();
     expect(faq).not.toContain("read, edit or drop any article");
-    expect(faq).toContain("can&rsquo;t be edited in the app yet");
+    expect(faq).toContain("can\u2019t be edited in the app yet");
   });
 
   it("says a failed article is repaired or skipped, not held for the owner (2026-11-30)", () => {
-    const faq = source("faq.tsx");
+    const faq = faqHtml();
     expect(faq).not.toContain("held back");
     expect(faq).toContain("repaired or skipped, never published broken");
   });

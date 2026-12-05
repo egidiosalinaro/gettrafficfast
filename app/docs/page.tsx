@@ -6,7 +6,7 @@ import { DocsContent, DocsToc } from "@/components/docs/docs-content";
 import { docToolGroups } from "@/components/docs/tool-groups";
 import { TOOLS } from "@/lib/tools/registry";
 import { docsLimits } from "@/components/docs/docs-limits";
-import { SITE_URL } from "@/lib/site";
+import { pageMetadata } from "@/lib/seo/page-metadata";
 
 /**
  * The public documentation, open to anyone and to crawlers
@@ -14,27 +14,19 @@ import { SITE_URL } from "@/lib/site";
  * Contact pages on 2026-11-14; their old paths redirect here
  * (lib/legacy-redirects.ts).
  *
- * Read per request, like the landing: the engines named are the ones the
- * server has switched on, and the header asks who is signed in.
+ * Served from the CDN and regenerated hourly, like the landing: the engines
+ * named are the ones the server has switched on, and the header asks who is
+ * signed in from the browser (docs/BLOG.md, "Caching").
  */
 
-export const dynamic = "force-dynamic";
+// Served from the CDN, regenerated hourly: nothing here reads the visitor's
+// session (docs/BLOG.md, "Caching"). The tools and engines are the deployed ones.
+export const revalidate = 3600;
 
 const DESCRIPTION =
   "How GetTrafficFast works, what its numbers mean and how they are measured, and how to run it from Claude through MCP.";
 
-export const metadata: Metadata = {
-  title: "Docs - GetTrafficFast",
-  description: DESCRIPTION,
-  alternates: { canonical: `${SITE_URL}/docs` },
-  openGraph: {
-    title: "Docs - GetTrafficFast",
-    description: DESCRIPTION,
-    siteName: "GetTrafficFast",
-    type: "website",
-    url: "/docs",
-  },
-};
+export const metadata: Metadata = pageMetadata({ path: "/docs", title: "Docs - GetTrafficFast", description: DESCRIPTION });
 
 export default function DocsPage() {
   return (

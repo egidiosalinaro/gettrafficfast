@@ -3,6 +3,12 @@ import { withSentryConfig } from "@sentry/nextjs/config";
 import { LEGACY_REDIRECTS } from "./lib/legacy-redirects";
 
 const nextConfig: NextConfig = {
+  // When this deployment was built, fixed into the bundle at build time: the
+  // sitemap's lastmod for the pages whose content ships with the code
+  // (app/sitemap.ts). Never the request time, which changed on every fetch.
+  env: {
+    SITE_BUILT_AT: new Date().toISOString(),
+  },
   // Pages that moved keep their old links working (lib/legacy-redirects.ts).
   async redirects() {
     return [...LEGACY_REDIRECTS];

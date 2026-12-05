@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { buildSitemap } from "@/lib/seo/sitemap";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DOC_SECTIONS, DocsContent, DocsToc } from "@/components/docs/docs-content";
 import { docToolGroups } from "@/components/docs/tool-groups";
@@ -199,7 +200,7 @@ describe("the public page", () => {
       return Array.isArray(body.rules) ? body.rules[0] : body.rules;
     })();
     expect(rule?.allow).toEqual(expect.arrayContaining(["/docs"]));
-    expect(source("app/sitemap.ts")).toContain("${baseUrl}/docs");
+    expect(buildSitemap({ baseUrl: "https://gettrafficfa.st", posts: [], builtAt: null }).map((entry) => entry.url)).toContain("https://gettrafficfa.st/docs");
   });
 
   it("is linked from the public header and footer", () => {

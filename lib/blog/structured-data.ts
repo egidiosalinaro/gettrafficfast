@@ -116,21 +116,46 @@ export function datasetJsonLd(post: Pick<BlogPost, "slug" | "dataset">): JsonLd 
   };
 }
 
-/** `BreadcrumbList`: Home, Blog, and the post when there is one. */
-export function breadcrumbJsonLd(post?: Pick<BlogPost, "slug" | "title">): JsonLd {
-  const items = [
-    { name: "Home", url: SITE_URL },
-    { name: "Blog", url: blogUrl() },
-    ...(post ? [{ name: post.title, url: postUrl(post.slug) }] : []),
+/** The breadcrumb's last name is cut to this many characters, at a word. */
+export const BREADCRUMB_NAME_MAX = 60;
+
+export interface Crumb {
+  name: string;
+  /** The path on this site, for the visible link. */
+  path: string;
+  /** The absolute URL, for the JSON-LD. */
+  url: string;
+}
+
+/**
+ * The trail the page shows and the JSON-LD states: Home, Blog, and the post
+ * (its headline cut at a word to about 60 characters) when there is one.
+ * One list for both, so the visible breadcrumb and the structured data
+ * cannot disagree.
+ */
+export function breadcrumbTrail(post?: Pick<BlogPost, "slug" | "title">): Crumb[] {
+  return [
+    { name: "Home", path: "/", url: SITE_URL },
+    { name: "Blog", path: "/blog", url: blogUrl() },
+    ...(post ? [{ name: truncateAtWord(post.title, BREADCRUMB_NAME_MAX), path: `/blog/${post.slug}`, url: postUrl(post.slug) }] : []),
   ];
+}
+
+/**
+ * `BreadcrumbList` for the trail. Each `item` is a `WebPage` object with its
+ * own `@id` and `name`, not a bare URL: with the URL alone, Search Console
+ * showed the posts' breadcrumb as "Unnamed item" (reported 2026-12-05). The
+ * ListItem keeps its `name` too, and the last name is short.
+ */
+export function breadcrumbJsonLd(post?: Pick<BlogPost, "slug" | "title">): JsonLd {
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
-    itemListElement: items.map((item, index) => ({
+    itemListElement: breadcrumbTrail(post).map((crumb, index) => ({
       "@type": "ListItem",
       position: index + 1,
-      name: item.name,
-      item: item.url,
+      name: crumb.name,
+      item: { "@type": "WebPage", "@id": crumb.url, name: crumb.name },
     })),
   };
 }
@@ -143,7 +168,7 @@ export function postJsonLd(post: BlogPost): JsonLd[] {
 }
 
 /** `Blog` for the index: the posts listed, each by its URL and headline. */
-export function blogJsonLd(posts: readonly BlogPostSummary[]): JsonLd {
+export function blogJsonLd(posts: ReadonlyArray<Pick<BlogPostSummary, "slug" | "title" | "date">>): JsonLd {
   return {
     "@context": "https://schema.org",
     "@type": "Blog",

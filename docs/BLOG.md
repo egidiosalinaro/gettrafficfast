@@ -29,11 +29,14 @@ breaks, this blog stops updating first.
 ```
 cron → produce-article → WebhookAdapter → POST /api/gettrafficfast (signed)
                                             → blog_posts (upsert by article id)
-app/blog/            the index and the post page (force-dynamic)
+app/blog/            the index (page 1), the post page, /blog/page/N (cached, see "Caching")
 app/blog/[slug]/opengraph-image.tsx   the post's social card, drawn in code
 lib/blog/receive.ts  signature check + payload → row (pure, tested)
-lib/blog/posts.ts    row → post (pure) + the two reads
-app/sitemap.ts       blog entries come from the same query, served at /sitemap.xml
+lib/blog/posts.ts    row → post (pure) + the reads (every post, uncapped)
+lib/blog/guides.ts   the guides: most Search Console impressions, then newest
+lib/blog/related.ts  the post template's Read next
+lib/blog/revalidate.ts  what a stored post makes stale
+app/sitemap.ts       every post and the public pages (lib/seo/sitemap.ts), at /sitemap.xml
 app/robots.ts        points crawlers at that sitemap, names the AI crawlers
 app/llms.txt/        the public site and the posts as text for models
 ```
@@ -43,6 +46,28 @@ through the sign-up redirect, so Google fetched the registration page and
 reported that the sitemap was HTML. `lib/public-paths.ts` is the list the
 middleware and `robots.txt` share.
 
+**Unknown paths answer 404 (2026-12-05).** The middleware used to send
+every path that was not public to sign-up, so `/ai.txt`, `/llms-full.txt`
+or a mistyped URL answered a 307 to an HTML form. Now only the signed-in
+product (`APP_PREFIXES`: the sections of `app/(app)`) redirects a
+signed-out visitor; every other path reaches the router, which serves the
+page or `app/not-found.tsx` with a 404. `tests/seo/middleware.test.ts` reads
+`app/` and fails when a new product section is not listed. Each product page
+still checks the session itself (`requireAppAccess`).
+
+**The sitemap lists every post (2026-12-05).** It read `listPosts()`,
+capped at 50, so the 51st post pushed the oldest out of the sitemap and off
+`/blog`, which had no second page. Both now read `listAllPostListings()`
+(no cap, paged past PostgREST's 1,000 rows). `/blog` shows 30 posts and
+links `/blog/page/2` and on, each its own canonical; `/blog/page/1`
+redirects to `/blog`. lastmod (`lib/seo/sitemap.ts`) is a date something
+changed, never the request time (it was, for the fixed pages): a post's
+`updated_at`, the newest of those for `/blog`, `LEGAL_LAST_UPDATED` for the
+legal pages, and the build time (`SITE_BUILT_AT`, set in `next.config.ts`)
+for the home page, `/pricing` and the docs. `updated_at` moves on every
+stored delivery, so a retried delivery that changed nothing moves a post's
+lastmod too; that is rare and errs on the side of a recrawl.
+
 `robots.txt` disallows `/` and allows the home page, the sitemap and the
 public sections. Since 2026-11-10 it also allows the files a crawler needs
 around them (`CRAWLABLE_ASSETS`): the favicon files, `/og/`, `/_next/static/`
@@ -50,6 +75,35 @@ and `/_next/image`. Before, they were covered by the disallow: Google does not
 show a favicon it may not crawl (in Search or through its favicon service,
 which the app's site switcher uses), X does not show a card image it may not
 fetch, and a page is rendered without the CSS and JS it may not load.
+
+**The removed Citation Index, temporarily allowed (2026-12-05).**
+`/citation-index` and `/citation-index/methodology` answer a permanent
+redirect to `/` since they were removed (2026-11-16,
+`lib/legacy-redirects.ts`), but `Disallow: /` hid that redirect, so Search
+Console reported them "blocked by robots.txt" and kept showing them. They are
+allowed (`CRAWLABLE_REDIRECTS`, `lib/public-paths.ts`) so Google reads the
+redirect and drops them. Take the two lines out once Search Console no longer
+reports impressions for them. No published post linked them on 2026-12-05.
+
+### The other public pages' metadata and structured data (2026-12-05)
+
+The home page, `/pricing`, `/docs`, `/docs/mcp` and the legal pages each set
+their own title, description, absolute canonical, `og:url` and card
+(`pageMetadata`, `lib/seo/page-metadata.ts`). `/pricing` had inherited the
+home page's title, description and `og:url`, and neither page had a
+canonical. The `/pricing` title is built from the plan's price
+(`PRICING_TITLE`, `lib/plan.ts`); the root layout no longer sets an `og:url`
+that every page without its own would inherit.
+
+Structured data (`lib/seo/json-ld.ts`), only what the page shows:
+
+- home: `Organization`, `WebSite`, and `FAQPage` built from the same items
+  the visible FAQ renders (`components/landing/faq-items.ts`); every answer
+  is in the HTML, closed ones included, and
+  `tests/seo/json-ld.test.tsx` compares the rendered text with the JSON-LD;
+- `/pricing`: `SoftwareApplication` with one `Offer` (the plan's name,
+  `PLAN_PRICE_USD` in USD per month, and the same trial line the price card
+  prints, from `TRIAL_DAYS`). No rating or review: there is none.
 
 ### AI crawlers in robots.txt
 
@@ -97,8 +151,8 @@ title cannot start a heading), a `(` `)` in a slug is percent-encoded, a
 description over 300 characters is cut at a word, and a row without a slug or
 a title is skipped. Nothing about GetTrafficFast's own results is stated.
 
-It is built per request (`force-dynamic`, like the sitemap: no database read
-at build time, a new post listed the day it lands) and cached on the CDN for
+It is built per request (`force-dynamic`: no database read at build time, a
+new post listed the day it lands) and cached on the CDN for
 an hour (`s-maxage=3600`); when the posts cannot be read the file is still
 served without them, cached five minutes. `/llms.txt` is public in the
 middleware and allowed in robots.txt (`LLMS_TXT_PATH`,
@@ -224,7 +278,7 @@ where that is fixed, pure and tested: a post in, plain objects out.
 | `Article` JSON-LD | `headline`, `description`, `datePublished`, `dateModified`, `author`, `publisher` (with the logo), `image` (the hero, when the article has one), `mainEntityOfPage`, `url`. |
 | `FAQPage` JSON-LD | Only when the article has an FAQ: one `Question` per pair with its `acceptedAnswer`. |
 | `Dataset` JSON-LD | Since 2026-11-15, only when the article has a "From our data" section (the owner's own measurements, docs/CONTENT_PIPELINE.md "The article's anatomy"): `name`, `description` (the section's text), `temporalCoverage` when the section names a period, `creator` the `Organization`, `url` the section's anchor, `isPartOf` the article. Read from the stored body (`extractDataset`), so no column is needed. |
-| `BreadcrumbList` JSON-LD | Home, Blog, the post. The index carries Home, Blog, and a `Blog` block listing its posts. |
+| `BreadcrumbList` JSON-LD | Home, Blog, the post, from the same trail as the visible breadcrumb above the title (`breadcrumbTrail`). Each `item` is a `WebPage` object with `@id` and `name` (with a bare URL, Search Console showed the trail as "Unnamed item", 2026-12-05); the post's name is its headline cut at a word to 60 characters. The index carries Home, Blog, and a `Blog` block listing its page's posts. |
 | "Updated <date>" | Shown beside the publish date only when the sender said the article changed (`modified_at`) on a later day than it was published. |
 | Byline | "By GetTrafficFast", linked to the home page (`rel="author"`). In JSON-LD the author and the publisher are the `Organization`. |
 
@@ -281,12 +335,65 @@ rendered as it was. The styles are in `app/globals.css`. The line under
 every post ("See what it would write for you") stays the post's call to
 action.
 
-## Why the pages are `force-dynamic`
+## Around the article: guides, Read next, pricing (2026-12-05)
 
-A new article must appear without a redeploy, and the pages read at request
-time — which is also why the receiver does not call `revalidatePath`. A
-customer on a statically generated blog does need it; the note is in the
-receiver document where it belongs.
+The template adds links around the body; the body itself is rendered as
+delivered (articles are content managed in GetTrafficFast, never edited
+from code).
+
+- **Guides.** The home page ("Guides") and page 1 of `/blog` ("Popular
+  guides") list five posts: this site's posts with the most Search Console
+  impressions over the last 28 days, then the newest (`lib/blog/guides.ts`).
+  Computed from `content_metrics` (source `search_console`) through
+  `blog_posts.gtf_article_id`, never a list of slugs. A post with no row is
+  "not measured" and only fills a place as one of the newest; with none
+  measured the heading says "Latest guides". No number is shown. A
+  deployment whose blog is delivered by another instance has no such rows,
+  and its guides are the newest posts.
+- **Read next.** Under the body, related posts (most title words in
+  common, then newest) until the page links four other posts; none the body
+  already links (`lib/blog/related.ts`). Titled "More guides" when the body
+  has its own Read next.
+- **Pricing.** A "see pricing" link in the byline line and in the closing
+  line, and the header and footer "Pricing" now go to `/pricing`, not the
+  home page's `#pricing` section.
+- **Breadcrumb.** Home › Blog › the post's short title, above the title.
+
+## Caching (2026-12-05)
+
+Until 2026-12-05 every public page was rendered per request with
+`Cache-Control: private, no-store`: the pages were `force-dynamic`, and the
+shared header asked the server who was signed in (`cookies()`), which alone
+makes a page dynamic. Measured from Asia the home page took over a second
+to its first byte.
+
+Now the home page, `/pricing`, `/docs`, `/docs/mcp`, `/blog`, its pages, the
+posts and the sitemap are static and regenerated (`revalidate = 3600`): the
+CDN serves a copy and Next.js rebuilds it in the background at most hourly.
+The legal pages and the 404 are fully static.
+
+- **Nothing on them reads the session on the server.** The header's Sign
+  In / account menu reads the browser's session after the page loads
+  (`components/landing/header-account.tsx`), and so does the `/pricing`
+  button (`components/pricing/pricing-action.tsx`). A subscriber who opens
+  `/pricing` is sent to the app by the middleware, which already reads the
+  session on every request (`lib/supabase/middleware.ts`,
+  `lib/subscription-live.ts`). The product's pages, the API and sign-in are
+  unchanged: still per request, still checked on the server.
+- **A stored post shows at once.** After storing a post the receiver calls
+  `revalidateBlog` (`lib/blog/revalidate.ts`): the post, every post page (their
+  Read next), `/blog` and its pages, the home page and the sitemap are marked
+  stale and rebuilt on their next request. It never fails a delivery.
+- **A failed read keeps the last good page.** At run time a blog read that
+  fails throws (`lib/blog/build-phase.ts`), so Next.js keeps serving the
+  previous copy instead of caching an empty blog, a sitemap with no posts or
+  a 404 for a live post. Only during `next build` does it render empty and
+  carry on, so a build without a database still succeeds.
+- **The guides change daily** with Search Console data; the hourly rebuild
+  picks that up.
+
+Customers' own static blogs need the same `revalidatePath` call; the note is
+in the receiver document (docs/NEXTJS_WEBHOOK_RECEIVER.md).
 
 ## What is deliberately not here
 

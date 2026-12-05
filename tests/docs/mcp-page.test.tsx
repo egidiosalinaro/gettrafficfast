@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { buildSitemap } from "@/lib/seo/sitemap";
 import { renderToStaticMarkup } from "react-dom/server";
 import { McpDocsContent } from "@/components/docs/mcp-content";
 import { MCP_DOC_SECTIONS } from "@/components/docs/mcp-sections";
@@ -30,8 +28,6 @@ import { DOC_SECTIONS } from "@/components/docs/sections";
  * page is public, in the sitemap and in /llms.txt, and linked from /docs.
  */
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const source = (relativePath: string) => readFileSync(path.join(root, relativePath), "utf8");
 
 const areas = toolAreas(TOOLS.list());
 const html = renderToStaticMarkup(<McpDocsContent areas={areas} limits={docsLimits()} />);
@@ -136,7 +132,7 @@ describe("/docs/mcp", () => {
 
   it("is public, in the sitemap and /llms.txt, and linked from /docs", () => {
     expect(isPublicPath("/docs/mcp")).toBe(true);
-    expect(source("app/sitemap.ts")).toContain("${baseUrl}/docs/mcp");
+    expect(buildSitemap({ baseUrl: "https://gettrafficfa.st", posts: [], builtAt: null }).map((entry) => entry.url)).toContain("https://gettrafficfa.st/docs/mcp");
     const llms = buildLlmsTxt({
       siteUrl: "https://gettrafficfa.st",
       siteName: "GetTrafficFast",
