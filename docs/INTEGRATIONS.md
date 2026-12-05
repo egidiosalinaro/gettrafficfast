@@ -105,8 +105,10 @@ client or a tool reads selects the token columns
 
 Webhook URLs, WordPress sites and the site analysed at onboarding are typed by
 the customer, so the server never fetches them with plain `fetch`.
-`lib/providers/safe-fetch.ts` (used by `lib/publishing/http.ts` and
-`lib/research/website.ts`):
+`lib/providers/safe-fetch.ts` (used by `lib/publishing/http.ts`,
+`lib/research/website.ts`, and `lib/providers/http-status.ts`, the redirect
+follower that checks published articles still answer, docs/ANALYTICS.md
+"Moved pages"):
 
 - http and https only;
 - every address the host resolves to must be public: private, loopback,

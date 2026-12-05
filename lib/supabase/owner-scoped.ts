@@ -43,6 +43,8 @@ export const OWNED_TABLES: ReadonlySet<string> = new Set([
   "api_keys",
   // Push page 3: the owner reads, the platform writes (lib/lifecycle/push-store.ts).
   "article_pushes",
+  // Every address an article has had, and the redirect follower's answer (lib/analytics/article-urls.ts); the owner reads.
+  "article_urls",
   "articles",
   "businesses",
   "competitors",

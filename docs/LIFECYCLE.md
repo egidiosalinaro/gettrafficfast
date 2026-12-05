@@ -113,6 +113,13 @@ landed exactly as this document predicted, as an ingestion function rather
 than a migration, because the table was source-tagged from day one. See
 `docs/ANALYTICS.md`.
 
+A published article keeps every address it has been live at
+(`article_urls`), and a daily redirect follower (`lib/lifecycle/url-check.ts`,
+`/api/cron/check-article-urls`) moves `published_url` when the page moved
+with a permanent redirect on the same site, and records a 404 or 410 on the
+article without deleting it. Search Console rows for any of an article's
+addresses count for it. See `docs/ANALYTICS.md`, "Moved pages".
+
 ## Growth: am I growing? (2026-11-14)
 
 The owner found the numbers spread over three screens (Overview, Results,

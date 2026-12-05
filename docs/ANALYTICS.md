@@ -82,8 +82,14 @@ badged. `/results` uses the same label for the traffic caption.
 Search Console reports per page and per day; the platform stores per article.
 `groupRowsByArticle` maps one to the other:
 
-- URLs are compared in normalised form (no scheme case, no `www.`, no trailing
-  slash, no query), so the same page reported three ways folds into one article.
+- URLs are compared in normalised form (no scheme, no port, no `www.`, no
+  trailing slash, no query, no fragment), so the same page reported three
+  ways folds into one article.
+- An article matches under **every address it has had** (`article_urls`),
+  and across a locale prefix on the same host (`/en/blog/x` and `/blog/x`):
+  one matcher, `articleUrlMatcher` in `lib/analytics/url.ts`, for the daily
+  rows, Push page 3's queries and the searches-per-page snapshot. See "Moved
+  pages" below.
 - Metrics for those variants are **summed**, and position is averaged
   **weighted by impressions**: a position seen by three people and one seen by
   three thousand are not worth the same, and a plain average would flatter the
@@ -389,6 +395,131 @@ cap, re-check interval, quota and 403 stopping a run, null vs not indexed,
 the alert dedupe), `tests/tools/index-status.test.ts` (tenancy, scopes,
 refusals), `tests/analytics/index-status-ui.test.tsx` (the line, the
 Results section, the migration).
+
+## Moved pages: URL aliases and redirects (2026-12-05)
+
+### Why
+
+A customer moved its blog from `/blog/<slug>` to `/en/blog/<slug>` (an i18n
+migration; the old paths answer 308). `articles.published_url` held one
+address, so Google's rows for the new paths matched no article; once the
+addresses were changed by hand, Google's rows for the days before the move
+matched none either, and Search Console mixes both for weeks. After the
+change, none of the site's `search_queries` rows matched an article. Both
+addresses have to count for the same article, for every customer.
+
+### What is stored
+
+`article_urls` (migration `20261205130000_article_urls.sql`): one row per
+`(article_id, url)`, with `business_id`, `user_id`, `normalized_url`,
+`source` (`published`, `redirect`, `canonical` reserved, `manual`),
+`first_seen`, `last_seen`, and the redirect follower's latest answer for
+that address (`checked_at`, `check_result`, `http_status`, `redirect_to`).
+RLS on: the owner selects, the service role writes; in `OWNED_TABLES`.
+
+- **A trigger keeps every `published_url`.** `articles_record_published_url`
+  (security definer, after insert and after update of `published_url`)
+  inserts the old and the new address whenever it changes, whoever changes
+  it: a publish, a republish, the redirect follower, an UPDATE by hand.
+- **Backfill.** The migration inserts every article's current address.
+- `normalized_url` is `public.normalize_article_url(url)`, the SQL twin of
+  `normalizeUrl`, for SQL lookups and one-off backfills. The app recomputes
+  it from `url`, so the two never have to agree to the byte.
+
+### How a page is matched (`articleUrlMatcher`, `lib/analytics/url.ts`)
+
+1. Exact, normalised: the article's current address, then its aliases. A
+   current address wins over another article's alias; an alias two
+   articles share matches neither.
+2. Locale fallback: a page `/<locale>/<rest>` matches an article known at
+   `/<rest>` on the same host, and `/<rest>` matches one known at
+   `/<locale>/<rest>`. The locale is an ISO 639-1 language, optionally with
+   a region (`en`, `pt-br`, `en_US`, `zh-hans`); a two-letter folder that is
+   not a language (`/go/`) is not a locale. Never one locale to another
+   (`/it/blog/x` is a translation, not `/en/blog/x`), and a fallback that
+   finds two articles matches neither.
+
+The loaders: `loadArticleUrlTargets` (`lib/analytics/article-urls.ts`)
+reads the published articles and their aliases for every ingest. Without
+the table (the migration not applied yet) it logs
+`article_urls.unreadable` and matches on the current addresses only, as
+before. What reads per article benefits by itself: Results and
+`get_results`, Growth → By article, the overlap fixes' strength ranking
+(which now also sums one search across an article's addresses,
+`loadPageQueries`), `get_search_queries`' `articleId`. AI answers' cited
+pages (`loadPromptHistory`, `lib/visibility/read.ts`) use the same matcher.
+
+### The redirect follower (`lib/lifecycle/url-check.ts`)
+
+For each published article's current address, one request at a time
+through `safeFetch` (HEAD; GET when HEAD answers 400 or more, so a 404 is
+never recorded on HEAD's word alone; `lib/providers/http-status.ts`, user
+agent `GetTrafficFast-LinkCheck/1.0`, 8 seconds per request), redirects
+walked by hand:
+
+| Answer | Recorded as | `published_url` |
+| --- | --- | --- |
+| 200 | `ok` | unchanged |
+| 301/308, at most 3 hops, same registrable domain, ending on 200 | `moved` (on the old row, `redirect_to` the final address) | becomes the final address; the new address is a `redirect` alias, the old one stays |
+| 302, 303 or 307 anywhere in the chain | `temporary_redirect` | unchanged |
+| a redirect to another registrable domain | `other_domain` | unchanged |
+| more than 3 hops | `too_many_redirects` | unchanged |
+| 404 / 410 | `not_found` / `gone`, shown on the article | unchanged; the article is never deleted or unpublished |
+| 5xx, timeout, refused address | `error` (asked again another day; never shown as broken) | unchanged |
+
+The alias row for the new address is written before `published_url`
+changes, and the change only applies if `published_url` is still the
+address that was checked: a failed write never loses the old address. The
+registrable domain is approximated without a public-suffix list (last two
+labels; three under a ccTLD's second level like `co.uk`, or under shared
+hosting like `github.io`); it errs toward "another site", which only means
+a move is recorded and not followed.
+
+**Bounded and scheduled.** Free (requests to the customer's own site, no
+paid provider), on for every site. Daily cron `/api/cron/check-article-urls`
+at 06:50 UTC (before the 07:00 Search Console pull, so an overnight move is
+matched the same morning), every site with a published article, Search
+Console or not: at most **25 addresses per site per UTC day**
+(`URL_CHECK_DAILY_CAP`, the sweep and the ingest together), each address at
+most every **7 days** (`URL_RECHECK_DAYS`), the never-checked first, then
+the oldest check. Sites start in a rotating order each day, inside a
+270-second budget; one site's failure never stops the others.
+
+**On each Search Console ingest.** When Google reports pages that match no
+article while some published articles got no row, the ingest checks up to
+**10** of those articles (`INGEST_URL_CHECKS`, inside the same daily cap,
+re-checked after 3 days), and if one moved, reloads the aliases and matches
+the rows again before storing them.
+
+### Where it shows
+
+- **Article view** (`components/dashboard/article-url-line.tsx`, from
+  `GET /api/articles/[id]/url`): one line only when there is something to
+  say: "This page answered 404 Not Found (checked Dec 5). The article is
+  kept here; check the post on your site.", a temporary redirect or one to
+  another site ("The live link is unchanged"), or the earlier addresses
+  Google data is also counted from. The wording is `liveUrlNote`.
+- **`get_article`**: `liveUrl` (`check`, `previousUrls`, `note`), the same
+  function.
+- **`get_business`**: `liveUrls` (`checked`, `movedRecently`, `notFound`,
+  `redirecting`, `suggestions`). A suggestion is a setting that looks out
+  of date after the moves (the blog address when at least two moved
+  articles agree on a new prefix and are the majority, or the website's
+  host): reported, **never applied**; the person decides, then
+  `update_business`.
+
+### Tests
+
+`tests/analytics/url.test.ts` (normalisation, locale segments, the matcher:
+aliases, both fallbacks, no locale to locale, ambiguity),
+`tests/lifecycle/url-check.test.ts` (301/308 switch and alias, 302 and
+cross-domain not followed, 404 recorded, too many hops, errors, the daily
+cap and rotation, an unreadable alias table changes nothing),
+`tests/analytics/article-urls.test.ts` (old and new paths folded onto one
+article in `content_metrics`, `content_queries` and `search_queries`; the
+article's note; the suggestions), `tests/analytics/search-console-moved.test.ts`
+(the ingest asks about silent articles and matches again),
+`tests/analytics/article-urls-ui.test.tsx` (the line, the migration).
 
 ## Not in this slice
 

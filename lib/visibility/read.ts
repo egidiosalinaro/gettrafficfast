@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { loadArticleUrlRows } from "@/lib/analytics/article-urls";
+import { articleUrlMatcher } from "@/lib/analytics/url";
 import { getCitationProviders } from "@/lib/providers/citations/registry";
 import { parseAiCitation } from "@/lib/placements/ai-citation";
 import { OPEN_STATUSES } from "@/lib/placements/workflow";
@@ -352,14 +354,25 @@ export async function loadQueryDetail(
     .in("status", ["published", "generated", "needs_review"])
     .limit(200);
 
-  const normalizeUrl = (url: string) => url.replace(/\/+$/, "").toLowerCase();
-  const wanted = new Set(citedUrls.map(normalizeUrl));
+  // A cited page is matched to an article the way Search Console pages are
+  // (lib/analytics/url.ts articleUrlMatcher): any address the article has
+  // had, scheme, www, slash and query aside.
+  const rows = (articleRows ?? []) as Row[];
+  const aliasRead = citedUrls.length ? await loadArticleUrlRows(supabase, businessId, rows.map((row) => row.id as string)) : null;
+  const aliases = new Map<string, string[]>();
+  for (const alias of aliasRead?.ok ? aliasRead.rows : []) aliases.set(alias.articleId, [...(aliases.get(alias.articleId) ?? []), alias.url]);
+  const match = articleUrlMatcher(
+    rows
+      .filter((row) => typeof row.published_url === "string" && row.published_url)
+      .map((row) => ({ id: row.id as string, publishedUrl: row.published_url as string, aliases: aliases.get(row.id as string) }))
+  );
+  const citedIds = new Set(citedUrls.map(match).filter((id): id is string => Boolean(id)));
   const articles: RelatedArticle[] = [];
-  for (const row of (articleRows ?? []) as Row[]) {
+  for (const row of rows) {
     const kw = row.keywords as { keyword?: string } | { keyword?: string }[] | null;
     const keyword = (Array.isArray(kw) ? kw[0]?.keyword : kw?.keyword) ?? "";
     const publishedUrl = (row.published_url as string | null) ?? null;
-    const cited = publishedUrl ? wanted.has(normalizeUrl(publishedUrl)) : false;
+    const cited = publishedUrl ? citedIds.has(row.id as string) : false;
     const byKeyword = keyword.trim().toLowerCase() === query.query.trim().toLowerCase();
     if (!cited && !byKeyword) continue;
     articles.push({

@@ -443,6 +443,15 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
               guessed.
             </li>
             <li>
+              An article keeps every address it has had. If your site moves a post with a permanent redirect (301 or
+              308) on the same domain, GTF follows it within a few days, updates the live link, and keeps counting
+              Google&apos;s numbers for the old address too. If you add a language prefix (from /blog/post to
+              /en/blog/post), both addresses count for the same article. A temporary redirect or one to another site
+              is noted and the link is left alone; a page that answers 404 is shown on the article, which is kept.
+              Your blog address in Settings is never changed for you: get_business suggests it when the moves agree.
+              From MCP, get_article answers liveUrl.
+            </li>
+            <li>
               Google settles each day over about three days, so the newest days arrive late. A day not settled yet is
               missing, not zero.
             </li>

@@ -4,6 +4,7 @@ import { exportArticle } from "@/lib/content/export";
 import { ARTICLE_STATES } from "@/lib/domain/lifecycle";
 import { readSkipNotes } from "@/lib/media/skips";
 import { listDeliveries, MAX_DELIVERIES } from "@/lib/integrations/deliveries";
+import { loadArticleLiveUrl, URL_CHECK_RESULTS, ARTICLE_URL_SOURCES } from "@/lib/analytics/article-urls";
 import { defineTool, ToolError } from "./tool";
 
 /**
@@ -78,6 +79,26 @@ const QualityReportView = z
 
 const ARTICLE_FORMATS = ["canonical", "html", "markdown"] as const;
 
+const LiveUrlView = z.object({
+  check: z
+    .object({
+      checkedAt: z.string(),
+      result: z
+        .enum(URL_CHECK_RESULTS)
+        .describe(
+          "ok: answers 200; moved: a permanent redirect (301/308) on the same site, so publishedUrl now holds the new address; temporary_redirect (302/303/307) and other_domain: recorded, the link left unchanged; not_found (404) and gone (410): the page is missing on the site, the article is kept; too_many_redirects; error: no answer (asked again another day)."
+        ),
+      httpStatus: z.number().nullable(),
+      redirectTo: z.string().nullable(),
+    })
+    .nullable()
+    .describe("The latest check of publishedUrl (daily, at most every 7 days per address); null when not checked yet."),
+  previousUrls: z
+    .array(z.object({ url: z.string(), source: z.enum(ARTICLE_URL_SOURCES), lastSeen: z.string().nullable() }))
+    .describe("Earlier addresses of this article, newest first: Search Console rows for them count for this article."),
+  note: z.string().nullable().describe("The sentence the article view shows; null when there is nothing to say."),
+});
+
 export const getArticle = defineTool({
   name: "get_article",
   title: "Get an article",
@@ -110,6 +131,7 @@ export const getArticle = defineTool({
         })
       )
       .describe("Images or videos the article was meant to get and did not, and why, in any format; empty when nothing was left out."),
+    liveUrl: LiveUrlView.nullable().describe("Published articles: whether the live address still answers, and the earlier addresses Search Console data is also counted from. Null when not published."),
   }),
   scope: "read",
   paid: false,
@@ -126,6 +148,10 @@ export const getArticle = defineTool({
       body,
       qualityReport: (qualityReport as unknown as z.input<typeof QualityReportView>) ?? null,
       mediaSkipped: readSkipNotes(canonical),
+      liveUrl:
+        article.status === "published"
+          ? await loadArticleLiveUrl(ctx.client, ctx.businessId, { id: article.id, publishedUrl: article.publishedUrl })
+          : null,
     };
   },
 });

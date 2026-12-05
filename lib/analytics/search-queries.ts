@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AnalyticsQueryRow } from "@/lib/providers/analytics/types";
-import { normalizeUrl } from "./url";
+import { articleUrlMatcher, type ArticleUrlTarget } from "./url";
 
 /**
  * Which Google searches showed the site, and on which page: the per-query
@@ -51,18 +51,15 @@ export interface QuerySnapshotRow {
  * Google's (page, query) rows as the snapshot stores them: one row per page
  * and query (the query trimmed, lowercased, spaces collapsed; duplicates
  * that this makes are summed, the position weighted by impressions), the
- * article id when the page is a published article of the site, the CTR
+ * article id when the page is a published article of the site (any address
+ * it has had, `articleUrlMatcher`), the CTR
  * computed from the counts. Pure. Largest first.
  */
 export function buildQuerySnapshot(
   rows: AnalyticsQueryRow[],
-  articles: Array<{ id: string; publishedUrl: string }>
+  articles: ArticleUrlTarget[]
 ): QuerySnapshotRow[] {
-  const byUrl = new Map<string, string>();
-  for (const article of articles) {
-    const key = normalizeUrl(article.publishedUrl);
-    if (key) byUrl.set(key, article.id);
-  }
+  const match = articleUrlMatcher(articles);
   const buckets = new Map<string, { page: string; query: string; impressions: number; clicks: number; weighted: number }>();
   for (const row of rows) {
     const page = row.page.trim();
@@ -79,7 +76,7 @@ export function buildQuerySnapshot(
     .map((b) => ({
       page: b.page,
       query: b.query,
-      articleId: byUrl.get(normalizeUrl(b.page)) ?? null,
+      articleId: match(b.page),
       impressions: b.impressions,
       clicks: b.clicks,
       ctr: b.impressions > 0 ? b.clicks / b.impressions : null,

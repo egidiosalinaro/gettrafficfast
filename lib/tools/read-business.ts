@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AutomationSettings } from "@/lib/automation/settings";
 import { businessProfile, loadBusiness } from "@/lib/business/read";
+import { loadSiteUrlHealth } from "@/lib/analytics/article-urls";
 import { loadHomeSnapshot } from "@/lib/home-snapshot";
 import { MediaSettings } from "@/lib/media/settings";
 import { ONBOARDING_STEPS, nextOnboardingStep, onboardingSteps } from "@/lib/onboarding";
@@ -78,6 +79,26 @@ export const getBusiness = defineTool({
       automation: AutomationSettings,
       media: MediaSettings,
     }),
+    liveUrls: z
+      .object({
+        checked: z.number().describe("Published articles whose live address has been checked at least once (daily, at most every 7 days each)."),
+        movedRecently: z.number().describe("Addresses that moved with a permanent redirect (301/308) in the last 30 days; their articles now carry the new address."),
+        notFound: z.number().describe("Live addresses that answered 404 or 410 at their last check."),
+        redirecting: z.number().describe("Live addresses that redirect temporarily or to another site (the link is left unchanged)."),
+        suggestions: z
+          .array(
+            z.object({
+              field: z.enum(["blogUrl", "websiteUrl"]),
+              current: z.string(),
+              suggested: z.string(),
+              basedOn: z.number(),
+              reason: z.string(),
+            })
+          )
+          .describe("Settings that look out of date after those moves. Never applied on their own: ask the person, then update_business."),
+      })
+      .nullable()
+      .describe("Whether the published articles still answer at their addresses; null when not available yet."),
   }),
   scope: "read",
   paid: false,
@@ -85,7 +106,9 @@ export const getBusiness = defineTool({
     const read = await loadBusiness(ctx.client, ctx.userId, ctx.businessId);
     if (!read.ok) throw new Error(`business: ${String((read.error as { message?: string })?.message ?? read.error)}`);
     if (!read.business) throw new ToolError("not_found", "This site is no longer part of the account.", 404);
-    return { business: businessProfile(read.business) };
+    const business = businessProfile(read.business);
+    const liveUrls = await loadSiteUrlHealth(ctx.client, ctx.businessId, { blogUrl: business.blogUrl, websiteUrl: business.websiteUrl }).catch(() => null);
+    return { business, liveUrls };
   },
 });
 

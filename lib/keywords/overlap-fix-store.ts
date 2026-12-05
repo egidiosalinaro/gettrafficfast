@@ -105,15 +105,35 @@ export async function loadPageQueries(supabase: SupabaseClient, businessId: stri
     .gt("impressions", 0)
     .order("impressions", { ascending: false })
     .limit(QUERY_ROWS);
-  const byArticle = new Map<string, PageQuery[]>();
+  // One article can have rows under several addresses (before and after a
+  // move, lib/analytics/url.ts articleUrlMatcher): one search is summed
+  // across them, the position weighted by impressions.
+  const sums = new Map<string, Map<string, { impressions: number; clicks: number; weighted: number; weight: number }>>();
   for (const row of (data ?? []) as Array<Record<string, unknown>>) {
     const id = str(row.article_id);
     const query = str(row.query);
     if (!id || !query) continue;
-    byArticle.set(id, [
-      ...(byArticle.get(id) ?? []),
-      { query, impressions: num(row.impressions) ?? 0, clicks: num(row.clicks) ?? 0, position: num(row.position) },
-    ]);
+    const impressions = num(row.impressions) ?? 0;
+    const position = num(row.position);
+    const perArticle = sums.get(id) ?? new Map();
+    const sum = perArticle.get(query) ?? { impressions: 0, clicks: 0, weighted: 0, weight: 0 };
+    sum.impressions += impressions;
+    sum.clicks += num(row.clicks) ?? 0;
+    if (position !== null) {
+      sum.weighted += position * impressions;
+      sum.weight += impressions;
+    }
+    perArticle.set(query, sum);
+    sums.set(id, perArticle);
+  }
+  const byArticle = new Map<string, PageQuery[]>();
+  for (const [id, perArticle] of sums) {
+    byArticle.set(
+      id,
+      [...perArticle.entries()]
+        .map(([query, sum]) => ({ query, impressions: sum.impressions, clicks: sum.clicks, position: sum.weight > 0 ? sum.weighted / sum.weight : null }))
+        .sort((a, b) => b.impressions - a.impressions)
+    );
   }
   return byArticle;
 }

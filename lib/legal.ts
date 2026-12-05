@@ -269,6 +269,8 @@ const INTERNAL: ModuleDisclosure = { kind: "internal" };
 export const PROVIDER_MODULES: Record<string, ModuleDisclosure> = {
   "lib/providers/failure.ts": INTERNAL,
   "lib/providers/http.ts": INTERNAL,
+  // Asks the customer's own site whether a published page still answers: no vendor.
+  "lib/providers/http-status.ts": INTERNAL,
   "lib/providers/safe-fetch.ts": INTERNAL,
   "lib/providers/switch.ts": INTERNAL,
   "lib/providers/analytics/search-console.ts": { kind: "provider", ids: ["google-search-console"] },

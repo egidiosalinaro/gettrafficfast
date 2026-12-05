@@ -2,8 +2,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { decryptSecret, encryptSecret } from "@/lib/integrations/crypto";
 import type { AnalyticsQueryRow, AnalyticsRow } from "@/lib/providers/analytics/types";
 import { refreshAccessToken, SearchConsoleProvider } from "@/lib/providers/analytics/search-console";
-import { normalizeUrl } from "./url";
+import { articleUrlMatcher, normalizeUrl, type ArticleUrlTarget } from "./url";
+import { loadArticleUrlTargets } from "./article-urls";
+import { checkSiteArticleUrls } from "@/lib/lifecycle/url-check";
 import { buildQuerySnapshot, QUERY_WINDOWS, replaceQuerySnapshot, settledWindow } from "./search-queries";
+
+/** Addresses an ingest checks at most for articles Google reported nothing for. */
+export const INGEST_URL_CHECKS = 10;
+/** An address the ingest checks again only after this many days. */
+export const INGEST_RECHECK_DAYS = 3;
 
 export { normalizeUrl };
 
@@ -135,20 +142,17 @@ export interface DailyArticleMetrics {
  * Folds Google's rows onto our articles.
  *
  * Several URLs can map to one article (a trailing slash, a tracking parameter,
- * http and https). Their metrics are SUMMED, and the position is averaged
+ * http and https, an address it had before it moved: `articleUrlMatcher`,
+ * lib/analytics/url.ts). Their metrics are SUMMED, and the position is averaged
  * weighted by impressions, because a position seen by three people and one
  * seen by three thousand are not worth the same. Rows we cannot attribute are
  * dropped: a metric on the wrong article is worse than a missing one.
  */
 export function groupRowsByArticle(
   rows: AnalyticsRow[],
-  articles: Array<{ id: string; publishedUrl: string }>
+  articles: ArticleUrlTarget[]
 ): DailyArticleMetrics[] {
-  const byUrl = new Map<string, string>();
-  for (const article of articles) {
-    const key = normalizeUrl(article.publishedUrl);
-    if (key) byUrl.set(key, article.id);
-  }
+  const match = articleUrlMatcher(articles);
 
   const buckets = new Map<
     string,
@@ -156,7 +160,7 @@ export function groupRowsByArticle(
   >();
 
   for (const row of rows) {
-    const articleId = byUrl.get(normalizeUrl(row.page));
+    const articleId = match(row.page);
     if (!articleId) continue;
 
     const key = `${articleId}|${row.date}`;
@@ -204,16 +208,12 @@ export interface ArticleQueryMetrics {
  */
 export function groupQueriesByArticle(
   rows: AnalyticsQueryRow[],
-  articles: Array<{ id: string; publishedUrl: string }>
+  articles: ArticleUrlTarget[]
 ): ArticleQueryMetrics[] {
-  const byUrl = new Map<string, string>();
-  for (const article of articles) {
-    const key = normalizeUrl(article.publishedUrl);
-    if (key) byUrl.set(key, article.id);
-  }
+  const match = articleUrlMatcher(articles);
   const buckets = new Map<string, { articleId: string; query: string; impressions: number; clicks: number; weighted: number }>();
   for (const row of rows) {
-    const articleId = byUrl.get(normalizeUrl(row.page));
+    const articleId = match(row.page);
     const query = row.query.trim().toLowerCase().replace(/\s+/g, " ");
     if (!articleId || !query) continue;
     const key = `${articleId}|${query}`;
@@ -267,7 +267,7 @@ export async function ingestSearchConsoleQueries(params: {
   supabase: SupabaseClient;
   connection: AnalyticsConnection;
   provider: Pick<SearchConsoleProvider, "queries">;
-  articles: Array<{ id: string; publishedUrl: string }>;
+  articles: ArticleUrlTarget[];
   endDate: string;
 }): Promise<QueryIngestResult> {
   const { supabase, connection, articles } = params;
@@ -355,15 +355,23 @@ export function nextSyncWindow(
 export async function ingestSearchConsole(params: {
   supabase: SupabaseClient;
   connection: AnalyticsConnection;
-  articles: Array<{ id: string; publishedUrl: string }>;
+  articles: ArticleUrlTarget[];
   today?: Date;
+  /**
+   * Called when Google reported pages that match no article while some
+   * articles got no row: a chance to find out they moved
+   * (lib/lifecycle/url-check.ts). Answers the refreshed articles when an
+   * address changed, so the rows are matched again; null otherwise.
+   */
+  onUnmatched?: (articleIds: string[]) => Promise<ArticleUrlTarget[] | null>;
 }): Promise<{
   rows: number;
   matched: number;
   window: { startDate: string; endDate: string };
   queries?: Awaited<ReturnType<typeof ingestSearchConsoleQueries>>;
 }> {
-  const { supabase, connection, articles } = params;
+  const { supabase, connection } = params;
+  let articles = params.articles;
   if (!connection.siteUrl) {
     throw new Error("no Search Console property selected for this connection");
   }
@@ -378,7 +386,21 @@ export async function ingestSearchConsole(params: {
     endDate: window.endDate,
   });
 
-  const grouped = groupRowsByArticle(rows, articles);
+  let grouped = groupRowsByArticle(rows, articles);
+
+  if (params.onUnmatched) {
+    const match = articleUrlMatcher(articles);
+    const strays = rows.some((row) => match(row.page) === null);
+    const seen = new Set(grouped.map((metric) => metric.articleId));
+    const silent = articles.filter((article) => !seen.has(article.id)).map((article) => article.id);
+    if (strays && silent.length > 0) {
+      const refreshed = await params.onUnmatched(silent).catch(() => null);
+      if (refreshed) {
+        articles = refreshed;
+        grouped = groupRowsByArticle(rows, articles);
+      }
+    }
+  }
 
   if (grouped.length > 0) {
     const { error } = await supabase.from("content_metrics").upsert(
@@ -470,18 +492,9 @@ export async function ingestBusinessSearchConsole(params: {
   if (!connection) return { status: "skipped", reason: "no_connection" };
   if (!connection.siteUrl) return { status: "skipped", reason: "no_property" };
 
-  const { data: articles } = await params.supabase
-    .from("articles")
-    .select("id, published_url")
-    .eq("business_id", params.businessId)
-    .eq("status", "published");
-
-  const published = (articles ?? [])
-    .map((row) => ({
-      id: row.id as string,
-      publishedUrl: (row.published_url as string | null)?.trim() ?? "",
-    }))
-    .filter((row) => row.publishedUrl);
+  // Every address each article has had, so Google's rows for an old one
+  // (before a move) and a new one land on the same article.
+  const published = await loadArticleUrlTargets(params.supabase, params.businessId);
 
   if (published.length === 0) {
     return { status: "skipped", reason: "no_published_articles" };
@@ -493,6 +506,17 @@ export async function ingestBusinessSearchConsole(params: {
       connection,
       articles: published,
       today: params.today,
+      // Articles with no row while Google reports pages we cannot place:
+      // ask whether they moved (a few per ingest, within the day's cap).
+      onUnmatched: async (articleIds) => {
+        const check = await checkSiteArticleUrls({
+          admin: params.supabase,
+          businessId: params.businessId,
+          articleIds: articleIds.slice(0, INGEST_URL_CHECKS),
+          recheckDays: INGEST_RECHECK_DAYS,
+        });
+        return check.moved > 0 ? loadArticleUrlTargets(params.supabase, params.businessId) : null;
+      },
     });
     return { status: "ingested", ...result };
   } catch (err) {

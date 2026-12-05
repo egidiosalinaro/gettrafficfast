@@ -31,6 +31,7 @@ import { readSkipNotes } from "@/lib/media/skips";
 import { ARTICLE_STATUS_LABEL, Article, regenerateQuestion } from "./article-card";
 import { articleDateLine } from "./calendar-model";
 import { IndexStatusLine } from "./index-status-line";
+import { ArticleUrlLine } from "./article-url-line";
 import { ArticlePushPanel } from "./article-push-panel";
 import { ArticleSearches } from "./article-searches";
 import { ArticleEditPanel } from "./article-edit-panel";
@@ -302,6 +303,9 @@ export function ArticleModal({
 
         {article.status === "published" && article.publishedUrl && (
           <IndexStatusLine key={`index-${article.id}`} articleId={article.id} />
+        )}
+        {article.status === "published" && article.publishedUrl && (
+          <ArticleUrlLine key={`url-${article.id}`} articleId={article.id} />
         )}
         {article.status === "published" && article.publishedUrl && (
           <ArticleSearches key={`searches-${article.id}`} articleId={article.id} />
