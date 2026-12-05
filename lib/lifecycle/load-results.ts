@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hasActiveSearchConsoleIngest } from "@/lib/analytics/runs";
-import { SEARCH_CONSOLE, searchConsoleNeedsPull } from "@/lib/analytics/search-console";
+import { SEARCH_CONSOLE, missingQuerySnapshot, searchConsoleNeedsPull } from "@/lib/analytics/search-console";
 import type { CitationPoint } from "./citations";
 import type { RankPoint } from "./rank";
 import { latestPushes } from "./push-store";
@@ -68,7 +68,11 @@ export async function loadSearchConsoleStatus(supabase: SupabaseClient, business
     siteUrl: (connectionRow.site_url as string | null) ?? null,
     lastSyncedOn: (connectionRow.last_synced_on as string | null) ?? null,
     pulledAt: (connectionRow.updated_at as string | null) ?? null,
-    stale: searchConsoleNeedsPull((connectionRow.last_synced_on as string | null) ?? null),
+    stale:
+      searchConsoleNeedsPull((connectionRow.last_synced_on as string | null) ?? null) ||
+      (connectionRow.status !== "error" &&
+        Boolean(connectionRow.site_url) &&
+        (await missingQuerySnapshot(supabase, businessId))),
     lastError: connectionRow.status === "error" ? ((connectionRow.last_error as string | null) ?? null) : null,
     syncing,
   };

@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { enqueueJob, hasActiveBusinessJob } from "@/lib/jobs/queue";
 import { runJobNow, type JobOutcome } from "@/lib/jobs/worker";
 import { SEARCH_CONSOLE_INGEST } from "@/lib/jobs/workflows/search-console-ingest";
-import { loadConnection, searchConsoleNeedsPull } from "@/lib/analytics/search-console";
+import { loadConnection, missingQuerySnapshot, searchConsoleNeedsPull } from "@/lib/analytics/search-console";
 
 /**
  * Starting a Search Console ingest. The daily sweep and the first-connect
@@ -78,7 +78,10 @@ export async function kickFirstSearchConsoleSync(params: {
       syncing: false,
     };
   }
-  if (!searchConsoleNeedsPull(connection.lastSyncedOn)) {
+  if (
+    !searchConsoleNeedsPull(connection.lastSyncedOn) &&
+    !(await missingQuerySnapshot(params.supabase, params.businessId))
+  ) {
     return {
       jobId: null,
       alreadyRunning: false,

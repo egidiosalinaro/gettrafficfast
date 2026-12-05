@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hasActiveSearchConsoleIngest } from "@/lib/analytics/runs";
-import { loadConnection, searchConsoleNeedsPull } from "@/lib/analytics/search-console";
+import { loadConnection, missingQuerySnapshot, searchConsoleNeedsPull } from "@/lib/analytics/search-console";
 import { listSites, refreshAccessToken, type SearchConsoleSite } from "@/lib/providers/analytics/search-console";
 
 /**
@@ -50,7 +50,9 @@ export async function loadSearchConsoleProperties(
     websiteUrl: business.website_url,
     lastSyncedOn: connection.lastSyncedOn,
     pulledAt: connection.pulledAt,
-    stale: searchConsoleNeedsPull(connection.lastSyncedOn),
+    stale:
+      searchConsoleNeedsPull(connection.lastSyncedOn) ||
+      (Boolean(connection.siteUrl) && (await missingQuerySnapshot(admin, business.id))),
     syncing,
     sites: await listSites(accessToken),
   };

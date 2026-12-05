@@ -243,7 +243,9 @@ query)`; RLS on, the owner selects, the service role writes; in
 
 **How often, what it costs.** With every ingest (the daily cron at 07:00
 UTC, the first-connect job, `sync_search_console`, Growth opened with a
-stale watermark): `ingestSearchConsoleQueries` now makes at most two
+stale watermark; a site with no snapshot yet counts as stale too,
+`missingQuerySnapshot`, so its first list does not wait for Google's next
+settled day): `ingestSearchConsoleQueries` now makes at most two
 `["page", "query"]` requests per site, the 28-day one (which also feeds
 `content_queries`, unchanged) and a 7-day one. Free, each one page of at
 most 25,000 rows, the largest first. `replaceQuerySnapshot` upserts the

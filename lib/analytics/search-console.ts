@@ -77,6 +77,24 @@ export async function loadConnection(params: {
  * A watermark already equal to the newest settled day is not due: opening
  * Results again the same day must not spend another query on the same window.
  */
+/**
+ * True when the site has no stored searches-per-page snapshot yet
+ * (search_queries). A site whose daily numbers were already up to date when
+ * the snapshot was added (2026-12-05) would otherwise wait for Google's next
+ * settled day before its first list of searches: the pull is free, so a
+ * missing snapshot makes it due. A failed read counts as present, so an
+ * unreadable table never triggers a pull on every visit.
+ */
+export async function missingQuerySnapshot(supabase: SupabaseClient, businessId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("search_queries")
+    .select("business_id")
+    .eq("business_id", businessId)
+    .limit(1);
+  if (error) return false;
+  return (data ?? []).length === 0;
+}
+
 export function searchConsoleNeedsPull(lastSyncedOn: string | null, today = new Date()): boolean {
   if (!lastSyncedOn) return true;
   return lastSyncedOn < nextSyncWindow(lastSyncedOn, today).endDate;

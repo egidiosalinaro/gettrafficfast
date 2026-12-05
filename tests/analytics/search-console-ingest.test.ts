@@ -123,12 +123,31 @@ describe("kickFirstSearchConsoleSync", () => {
     else process.env.INTEGRATIONS_ENCRYPTION_KEY = previous;
   });
 
+  it("enqueues when the watermark is current but no searches-per-page snapshot exists yet", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-08T12:00:00.000Z"));
+    const db = new FakeSupabase({
+      analytics_connections: [connection({ last_synced_on: "2026-10-06" })],
+      jobs: [],
+      search_queries: [],
+    });
+    const result = await kickFirstSearchConsoleSync({
+      supabase: db as unknown as SupabaseClient,
+      userId: "user-1",
+      businessId: "biz-1",
+    });
+    expect(result.skipped).toBeUndefined();
+    expect(db.tables.jobs).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
   it("does not enqueue when the watermark is already the newest settled day", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-08T12:00:00.000Z"));
     const db = new FakeSupabase({
       analytics_connections: [connection({ last_synced_on: "2026-10-06" })],
       jobs: [],
+      search_queries: [{ business_id: "biz-1", window_days: 28, page: "https://acme.test/a", query: "acme" }],
     });
     const result = await kickFirstSearchConsoleSync({
       supabase: db as unknown as SupabaseClient,
