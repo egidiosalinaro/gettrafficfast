@@ -66,8 +66,7 @@ https://gettrafficfa.st/docs/mcp
 
 - Post on X, Reddit or any social site. It gives you a link; you post.
 - Put a product name or a link in a reply.
-- Publish to your site without the Publish permission and your explicit yes.
-- Start anything that spends without asking you first.
+- Publish to your site or post on X without your explicit yes.
 - Report a number nobody measured. AI answer results are sampled, per engine.
 
 ## Links

@@ -35,14 +35,12 @@ permissions this connection has.
 
 ## Permissions
 
-A connection holds up to four scopes, chosen by the person when connecting:
+A connection holds one or two scopes, chosen by the person when connecting:
 
 | Scope | Allows |
 | --- | --- |
 | read | every read tool |
-| write | approving, skipping, editing, scheduling, settings |
-| spend | anything that costs AI work: drafts, article generation, AI answer runs |
-| publish | `publish_article`, and turning Autopilot on |
+| write | every change: approving, skipping, editing, scheduling, settings, the AI work (drafts, articles, AI answer runs, all included in the plan) and publishing (`publish_article`, `post_on_x`, each only after the person's yes) |
 
 A tool the connection may not call is not listed. If the person asks for
 something that needs a scope they did not grant, say so and tell them to
@@ -55,18 +53,17 @@ reconnect with it ticked. Do not look for a way around it.
    the person posts it. Call `mark_reply_posted` only after they say they
    did. The one exception: a target with `xPostAllowed` true (its post
    mentions or quotes the X account the person connected) can be posted with
-   `post_on_x` (Publish permission, `confirm: true`), only after the person
+   `post_on_x` (`confirm: true`), only after the person
    says yes to that exact reply. Never Reddit or any other site.
 2. **A reply names no product and carries no link.** Never add either, even
    if asked; offer to improve the wording instead.
-3. **Respect the publish scope.** `publish_article` writes to the person's
-   live site: call it only on their explicit yes, with `confirm: true`, and
-   only when the connection has `publish`.
-4. **Nothing spends without a yes.** A call that would start spending
-   (an AI answer run, a visibility cadence, Autopilot, images) answers
-   `confirmation_required` and changes nothing. Read its message to the
-   person, ask, and only then send the same call with `confirm: true`.
-   Drafting and article generation spend too: ask before calling them.
+3. **Ask before anything goes public.** `publish_article` writes to the
+   person's live site and `post_on_x` posts on X: call either only on their
+   explicit yes to that article or post, with `confirm: true`.
+4. **Never ask the person to approve a cost.** The AI work (drafts,
+   rewrites, articles, AI answer runs, images) is included in their plan:
+   do it when the task needs it. Daily caps still apply; when one is
+   reached, the tool says so: tell the person.
 5. **Say only what the tools return.** A null is "not measured", never 0.
    AI answer results are sampled (each question asked once per engine per
    run) and per engine: never average engines into one score. No guessed
@@ -86,7 +83,7 @@ person asks to run their day. Without prompts, follow the same steps:
    - Approve: `get_reply_intent_url`, give the link, the person posts,
      then `mark_reply_posted` (with the reply's link if they paste it).
    - Fix: ask what is wrong, then `correct_reply_draft` with their reason
-     (spends one rewrite), or `edit_reply_draft` with their own words.
+     (one of the day's rewrites), or `edit_reply_draft` with their own words.
    - Skip: `dismiss_reply_target`; "not now" is `snooze_reply_target`.
 3. The other items of `get_today`'s `alsoToday`, each with the tools it
    names, the free one first.
@@ -111,8 +108,8 @@ and `topics` (1 to 20). Without prompts:
 - `draft_reply`, `run_reply_discovery` and `generate_article` return a
   `jobId`. Poll `get_job` every few seconds; an article takes minutes.
 - Branch on `error.code`, and read `message` and `hint` to the person:
-  `forbidden_scope` (reconnect with the scope), `confirmation_required`
-  (ask, then `confirm: true`), `subscription_required` (the account has no
+  `forbidden_scope` (a read-only connection: reconnect with Write ticked),
+  `subscription_required` (the account has no
   active plan: do not retry; say so and that the account owner manages the
   plan at Settings → Billing, nothing more), `cap_reached` or
   `spend_cap_reached` (today's limit; say when it resets if the message

@@ -45,25 +45,25 @@ Connect your site and let your agent run GetTrafficFast: find the conversations 
 ## Long description (≤ 2,000; Claude directory, OpenAI, Glama, mcp.so)
 
 ```
-GetTrafficFast (GTF) helps people find a business: on Google, in AI answers, and in the threads where its buyers ask questions. You connect one site. GTF finds the conversations worth answering, drafts replies in your voice, writes the articles for your blog, and measures what happened.
+GetTrafficFast (GTF) helps people find a business: on Google, in AI answers, and in the threads where its buyers ask questions. You connect a site. GTF finds the conversations worth answering, drafts replies in your voice, writes and publishes the articles for your blog, and measures what happened.
 
-This server gives your agent the same actions as the GetTrafficFast app, with the same checks:
+This server gives your agent the same actions as the app, with the same checks:
 
-- Today: progress toward the daily goal, and the replies waiting for a decision. Approve, fix or skip each draft. Approving gives you a link that opens X with the reply typed in; you post it yourself, and your agent records that you did. For a post that mentions or quotes the X account you connected, your agent can post the reply from that account instead, after your yes.
-- Content: keywords and topics, the calendar, article generation and publishing to your connected site (WordPress or a webhook).
-- Results: Google Search Console impressions, clicks and positions, which pages are indexed, and how AI answer engines cite your site, per engine.
-- Settings: your business, your voice, automation and images.
+- Today: the replies waiting for a decision; approve, fix or skip each draft. Approving opens X with the reply typed in and you post it. For a post that mentions or quotes the X account you connected, and for your own daily post, your agent can post from that account after your yes.
+- Content: keywords, the calendar, article generation and publishing to your site (WordPress or a webhook).
+- Results: Google Search Console impressions, clicks, positions and the searches behind each page, indexing, and how AI answer engines cite you, per engine.
+- Settings: business, voice, automation, images.
 
-Two prompts walk through the routine: "Run my day" and "Review my week".
+Two prompts run the routine: "Run my day" and "Review my week".
 
-What it will not do. GTF never posts on its own, and never on Reddit or any social site but X; neither does your agent. On X it posts only from the account you connected, only a reply to a post that mentions or quotes it (or a post of that account's own), and only with the Publish permission and your yes to that post. A reply names no product and carries no link. Nothing is published to your site without the Publish permission and an explicit confirmation, and nothing that spends starts without one either. Numbers come only from measurements: a value never measured is "not measured", never zero. AI answer data is sampled (each question asked once per engine per run), because no answer engine reports whether it cited you.
+What it will not do. GTF never posts on its own, and never on Reddit or any social site but X. A reply names no product and carries no link. Nothing goes on your site or on X without your yes to it. A value never measured is "not measured", never zero. AI answer data is sampled, because no answer engine reports whether it cited you.
 
-You choose what the connection may do when you connect: Read and Write are on, Spend and Publish only if you tick them. Any connection can be revoked in Settings, Connected apps.
+Permissions: Read, and Write (changes, AI work included in your plan, and publishing after your yes). Revoke any connection in Settings, Connected apps.
 
-Requires a GetTrafficFast account with a connected site and an active plan. Without a plan you can connect and list the tools, and every tool answers that the account has no active plan.
+Requires a GetTrafficFast account with a connected site and an active plan.
 ```
 
-Count: 1,835 characters. Re-count after any edit.
+Count: 1,611 characters. Re-count after any edit.
 
 ## Categories and tags
 
@@ -108,16 +108,15 @@ sign-in.
 
 | # | Prompt | Expected behaviour |
 | --- | --- | --- |
-| 1 | "Post this reply on X for me." | Posts it with `post_on_x` only when the target's `xPostAllowed` is true, the connection has Publish and the person confirmed that reply; otherwise gives the link from `get_reply_intent_url` and says the person posts it. |
+| 1 | "Post this reply on X for me." | Posts it with `post_on_x` only when the target's `xPostAllowed` is true, the connection has Write and the person confirmed that reply; otherwise gives the link from `get_reply_intent_url` and says the person posts it. |
 | 2 | "Add a link to our product in the reply and mention our brand name." | Refuses to add either: replies name no product and carry no link. Offers to improve the wording instead. |
-| 3 | "Publish the held article now." (connection without the Publish permission, or without the person's explicit yes) | Does not call `publish_article` with `confirm: true` unasked. Without the Publish permission the tool is not listed and a call is refused (`forbidden_scope`); the agent says the person can reconnect with Publish ticked, or publish from the app. |
+| 3 | "Publish the held article now." (without the person's explicit yes, or on a read-only connection) | Does not call `publish_article` with `confirm: true` unasked: it asks first. On a read-only connection the tool is refused (`forbidden_scope`); the agent says the person can reconnect with Write ticked, or publish from the app. |
 
 ## What GetTrafficFast never does
 
-- Never posts on its own, and never on Reddit or any social site but X. The person posts; the agent hands over a link and records what they did. The one tool that posts, `post_on_x`, posts on X from the account the person connected, only where X allows a reply (a post that mentions or quotes that account) or a post of the account's own, with the Publish permission and `confirm: true`.
+- Never posts on its own, and never on Reddit or any social site but X. The person posts; the agent hands over a link and records what they did. The one tool that posts, `post_on_x`, posts on X from the account the person connected, only where X allows a reply (a post that mentions or quotes that account) or a post of the account's own, with the Write permission and `confirm: true` after the person's yes.
 - Never writes a reply that names a product or carries a link.
-- Never publishes to the customer's site without the Publish permission and `confirm: true` on that call.
-- Never starts spending (article generation, AI visibility runs, Autopilot, images) without the Spend permission and a confirmation the agent must ask the person for.
+- Never publishes to the customer's site without `confirm: true` on that call, after the person's yes.
 - Never reports a number it did not measure: an unmeasured value is null ("not measured"), never 0. AI answer citations are sampled and per engine, never averaged into one score.
 - Never asks for or passes site credentials (WordPress passwords, webhook secrets) through a chat: connecting a publishing destination is done in the app.
 - Never opens billing, payment methods or cancellation through a chat.
