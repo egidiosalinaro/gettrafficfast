@@ -34,6 +34,7 @@ import { IndexStatusLine } from "./index-status-line";
 import { ArticlePushPanel } from "./article-push-panel";
 import { ArticleSearches } from "./article-searches";
 import { ArticleEditPanel } from "./article-edit-panel";
+import { ArticleVersionsPanel } from "./article-versions-panel";
 
 /**
  * Why a publish did not happen. Publishing can refuse for reasons that have
@@ -50,8 +51,12 @@ interface ArticleModalProps {
   hasIntegration: boolean;
   onClose: () => void;
   onRequeue?: (articleId: string) => void;
-  /** Rewrites the article from scratch (same path as Generate now). */
-  onRegenerate?: (articleId: string) => void;
+  /**
+   * Rewrites the article (same path as Generate now), with the person's
+   * instructions when they gave any. A published article's rewrite waits as
+   * a new version in the modal; the live page does not change.
+   */
+  onRegenerate?: (articleId: string, instructions?: string) => void;
   /** Publishes/republishes the article, resolving with what happened. */
   onPublish?: (articleId: string) => Promise<PublishOutcome>;
   /** The title, search title or description was edited: reload the article. */
@@ -99,6 +104,8 @@ export function ArticleModal({
   onEdited,
 }: ArticleModalProps) {
   const [copied, setCopied] = useState<"html" | "markdown" | null>(null);
+  const [instructions, setInstructions] = useState("");
+  const [showInstructions, setShowInstructions] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publishResult, setPublishResult] = useState<{
     ok: boolean;
@@ -114,6 +121,8 @@ export function ArticleModal({
     setShownArticleId(articleId);
     setPublishing(false);
     setPublishResult(null);
+    setInstructions("");
+    setShowInstructions(false);
   }
 
   if (!article) return null;
@@ -145,26 +154,53 @@ export function ArticleModal({
 
   function runRegenerate() {
     if (!article || !onRegenerate) return;
-    onRegenerate(article.id);
+    const guidance = instructions.trim();
+    onRegenerate(article.id, guidance || undefined);
     onClose();
   }
 
-  // A rewrite replaces what was written, and on a live article the post on
-  // the site: a second tap, never one.
+  // A rewrite replaces what was written (on a live article it becomes a new
+  // version to review, never the live page): a second tap, never one, with
+  // an optional text box for what to change and what to keep.
   const regenerate = onRegenerate ? (
-    <InlineConfirm
-      key={`regenerate-${article.id}`}
-      question={regenerateQuestion(article.status)}
-      confirmLabel="Rewrite it"
-      onConfirm={runRegenerate}
-      buttonClassName={CONFIRM_BUTTON}
-      trigger={(ask) => (
-        <Button variant="outline" size="sm" className={TOUCH} onClick={ask}>
-          <RotateCcw className="h-4 w-4 mr-1.5" />
-          Regenerate
-        </Button>
+    <div className="flex flex-col gap-2">
+      {showInstructions && (
+        <label className="block space-y-1 text-sm">
+          <span className="font-medium">Instructions (optional)</span>
+          <span className="block text-xs text-muted-foreground">
+            What to change, what to keep. Facts still come only from Facts for articles and your business profile.
+          </span>
+          <textarea
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+            maxLength={2000}
+            rows={3}
+            data-testid="regenerate-instructions"
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          />
+        </label>
       )}
-    />
+      <div className="flex flex-wrap items-center gap-2">
+        <InlineConfirm
+          key={`regenerate-${article.id}`}
+          question={regenerateQuestion(article.status)}
+          confirmLabel="Rewrite it"
+          onConfirm={runRegenerate}
+          buttonClassName={CONFIRM_BUTTON}
+          trigger={(ask) => (
+            <Button variant="outline" size="sm" className={TOUCH} onClick={ask}>
+              <RotateCcw className="h-4 w-4 mr-1.5" />
+              Regenerate
+            </Button>
+          )}
+        />
+        {!showInstructions && (
+          <button type="button" className="inline-flex h-11 md:h-8 items-center text-xs text-primary hover:underline" onClick={() => setShowInstructions(true)}>
+            Add instructions
+          </button>
+        )}
+      </div>
+    </div>
   ) : null;
 
   const badge = STATUS_BADGE[article.status];
@@ -272,6 +308,10 @@ export function ArticleModal({
         )}
         {article.status === "published" && article.publishedUrl && (
           <ArticlePushPanel key={`push-${article.id}`} articleId={article.id} />
+        )}
+
+        {(article.status === "published" || article.status === "generated" || article.status === "needs_review") && (
+          <ArticleVersionsPanel key={`versions-${article.id}`} articleId={article.id} live={view} onChanged={onEdited} />
         )}
 
         {view && (article.status === "published" || article.status === "generated" || article.status === "needs_review") && (

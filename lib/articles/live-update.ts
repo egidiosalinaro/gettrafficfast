@@ -3,6 +3,8 @@ import { publishArticle } from "@/lib/content/service";
 import type { CanonicalArticle } from "@/lib/content/types";
 import type { IntegrationRow } from "@/lib/integrations/types";
 import { renderFullHtml } from "@/lib/publishing/types";
+import type { GateContext } from "@/lib/content/quality/claims";
+import { factIssuesLine, newFactIssues } from "./fact-gate";
 
 /**
  * The one path that changes an article already written, and, when it is
@@ -17,6 +19,11 @@ import { renderFullHtml } from "@/lib/publishing/types";
  * deliver  through the site's destination, as an update of the same post
  *          (the webhook upserts on article_id; WordPress with the post id)
  * ```
+ *
+ * The automatic callers pass `gate`: a change that adds a claim the
+ * business never made, or a company no source names, is not stored
+ * (2026-12-05). A regenerated article never comes here by itself: it waits
+ * as a revision (lib/articles/revisions.ts) until the person publishes it.
  *
  * The archive comes first: a document that could not be archived is not
  * replaced (AGENTS §23). A destination that refuses the update leaves the
@@ -77,6 +84,8 @@ export interface LiveUpdateOutcome {
   delivered: boolean;
   /** Why it was not stored or not delivered, in words. */
   error?: string;
+  /** True when the fact gate refused the change (`gate` given): nothing was stored. */
+  heldByFactGate?: boolean;
 }
 
 /** Archives the current document as a new version and stores `next`. Nothing is delivered. */
@@ -121,8 +130,27 @@ export async function archiveAndStore(
  */
 export async function updateLiveArticle(
   supabase: SupabaseClient,
-  params: { row: LiveArticleRow; next: CanonicalArticle; integration: IntegrationRow | null; reason: string; jobId?: string }
+  params: {
+    row: LiveArticleRow;
+    next: CanonicalArticle;
+    integration: IntegrationRow | null;
+    reason: string;
+    jobId?: string;
+    /**
+     * The site's sources (lib/articles/fact-gate.ts `siteGateContext`): the
+     * automatic updates pass it, and a change that ADDS a claim the
+     * business never made or a company no source names is refused, nothing
+     * stored. A person's own change does not: it is theirs.
+     */
+    gate?: GateContext;
+  }
 ): Promise<LiveUpdateOutcome> {
+  if (params.gate) {
+    const issues = newFactIssues(params.next, params.row.canonical, params.gate);
+    if (issues.length > 0) {
+      return { stored: false, delivered: false, heldByFactGate: true, error: `held by the fact gate: ${factIssuesLine(issues)}` };
+    }
+  }
   const stored = await archiveAndStore(supabase, params);
   if (!stored.stored) return stored;
   const { row, next, integration } = params;

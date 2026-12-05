@@ -5,6 +5,7 @@ import { ensureCanonical, publishArticle } from "@/lib/content/service";
 import { enqueueBacklinkPass } from "@/lib/jobs/workflows/backlink-article";
 import { hasActiveJob } from "@/lib/jobs/queue";
 import { PRODUCE_ARTICLE } from "@/lib/jobs/workflows/produce-article";
+import { articlesBeingRevised } from "./revisions";
 import { integrationErrorEmail, sendNotificationEmail } from "@/lib/notifications/email";
 
 /**
@@ -184,7 +185,17 @@ export async function publishReadyArticles(
   const integrationCache = new Map<string, IntegrationRow | null>();
   const topicsCache = new Map<string, SiteTopics | null>();
 
+  // A rewrite of a published article is never delivered by this run: it
+  // waits as a revision for the person (lib/articles/revisions.ts). The job
+  // puts the live document back when it ends; between a failed job and that
+  // hand-back, this keeps the rewrite off the site.
+  const revising = await articlesBeingRevised(supabase, rows.map((row) => row.id));
+
   for (const row of rows) {
+    if (revising.has(row.id)) {
+      counts.still_producing++;
+      continue;
+    }
     // `generated` is reached at the validate step, but enrichment (media) runs
     // after it. Publishing while the production job is still live would ship
     // the article without the media it is about to get — wait for the job.

@@ -8,6 +8,8 @@ import { FIX_OVERLAP } from "@/lib/keywords/overlap-fixes";
 import { PUSH_ARTICLE } from "@/lib/lifecycle/push-store";
 import { canonicalMetaDescription, canonicalMetaTitle, withDateModified } from "@/lib/publishing/seo";
 import { canUpdate, canUpdateMeta, LIVE_ARTICLE_COLUMNS, siteDestination, updateLiveArticle, type LiveArticleRow } from "./live-update";
+import { runContentPipeline } from "@/lib/content/pipeline";
+import { siteGateContext } from "./fact-gate";
 
 /**
  * A person's edit of an article's title (the headline, the H1), its meta
@@ -32,9 +34,9 @@ import { canUpdate, canUpdateMeta, LIVE_ARTICLE_COLUMNS, siteDestination, update
  * stated in each: the user and the site.
  */
 
-import { META_DESCRIPTION_MAX, META_DESCRIPTION_MIN, META_TITLE_MAX, META_TITLE_MIN, TITLE_MAX, TITLE_MIN } from "./edit-limits";
+import { BODY_MAX, BODY_MIN, META_DESCRIPTION_MAX, META_DESCRIPTION_MIN, META_TITLE_MAX, META_TITLE_MIN, TITLE_MAX, TITLE_MIN } from "./edit-limits";
 
-export { META_DESCRIPTION_MAX, META_DESCRIPTION_MIN, META_TITLE_MAX, META_TITLE_MIN, TITLE_MAX, TITLE_MIN };
+export { BODY_MAX, BODY_MIN, META_DESCRIPTION_MAX, META_DESCRIPTION_MIN, META_TITLE_MAX, META_TITLE_MIN, TITLE_MAX, TITLE_MIN };
 
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -63,6 +65,15 @@ export const ArticleEdit = z
     metaDescription: text("The description", META_DESCRIPTION_MIN, META_DESCRIPTION_MAX)
       .optional()
       .describe(`The description search results show, ${META_DESCRIPTION_MIN} to ${META_DESCRIPTION_MAX} characters.`),
+    bodyMarkdown: z
+      .string()
+      .trim()
+      .min(BODY_MIN, `The body needs at least ${BODY_MIN} characters.`)
+      .max(BODY_MAX, `The body is at most ${BODY_MAX} characters.`)
+      .optional()
+      .describe(
+        `The whole article body, as the person wrote or corrected it: Markdown (headings ##, lists, links) or HTML, ${BODY_MIN} to ${BODY_MAX} characters. A first line "# Title" or <h1> sets the headline too. It replaces the body as written, after the same cleaning every article gets (unsafe markup removed); the checks' findings come back as warnings.`
+      ),
   })
   .strict();
 export type ArticleEdit = z.output<typeof ArticleEdit>;
@@ -81,7 +92,7 @@ export type EditDestination = "updated" | "not_delivered" | "cannot_update" | "n
 
 export interface EditedArticle {
   articleId: string;
-  changed: Array<"title" | "metaTitle" | "metaDescription">;
+  changed: Array<"title" | "metaTitle" | "metaDescription" | "body">;
   title: string;
   metaTitle: string | null;
   metaDescription: string | null;
@@ -90,6 +101,13 @@ export interface EditedArticle {
   destinationType: string | null;
   /** The answer in words, as the modal shows it. */
   message: string;
+  /**
+   * What the checks found in a pasted body (the fact gate among them: a
+   * feature the business's own sources do not state, a company no source
+   * names), in words. The body is applied as written all the same: it is
+   * the person's own text; these are for them to read. Empty otherwise.
+   */
+  warnings: string[];
 }
 
 export type EditArticleResult =
@@ -125,6 +143,47 @@ export function applyEdit(canonical: CanonicalArticle, edit: ArticleEdit, now: D
   return { next: live && changed.length > 0 ? withDateModified(next, now) : next, changed };
 }
 
+/**
+ * A pasted body as a document: the same pipeline every article goes through
+ * (Markdown or HTML normalised, unsafe markup removed, headings anchored,
+ * every gate run), on the article's own keyword, slug and language. The
+ * rest of the document (media, search title and description, slug) is kept.
+ * Null when what was pasted is not an article at all. Pure.
+ */
+export function bodyDocument(
+  canonical: CanonicalArticle,
+  body: string,
+  context: Parameters<typeof runContentPipeline>[0]["gateContext"]
+): { next: CanonicalArticle; warnings: string[] } | { error: string } {
+  const trimmed = body.trim();
+  const raw = /^(?:<h1(?:[\s>])|#\s)/i.test(trimmed) ? trimmed : `# ${canonical.title}\n\n${trimmed}`;
+  const result = runContentPipeline({
+    raw,
+    articleId: canonical.articleId,
+    keyword: canonical.keyword,
+    slug: canonical.slug,
+    language: canonical.language,
+    scheduledDate: canonical.scheduledDate,
+    gateContext: context,
+    verbose: false,
+  });
+  if (!result.article || !result.article.bodyHtml.trim()) {
+    const why = result.issues.filter((i) => i.action !== "warn").map((i) => i.message);
+    return { error: `The body could not be read as an article${why.length ? `: ${why.join(" ")}` : "."}` };
+  }
+  const a = result.article;
+  const next: CanonicalArticle = {
+    ...canonical,
+    title: a.title || canonical.title,
+    bodyHtml: a.bodyHtml,
+    headings: a.headings,
+    excerpt: a.excerpt,
+    wordCount: a.wordCount,
+  };
+  const warnings = result.issues.filter((i) => i.action !== "warn").map((i) => i.message);
+  return { next, warnings };
+}
+
 /** The sentence for where the change went. Pure. */
 export function editMessage(destination: EditDestination, params: { type: string | null; error?: string; metaTitleChanged: boolean }): string {
   switch (destination) {
@@ -156,8 +215,8 @@ export async function editArticle(params: {
     return { ok: false, status: 400, code: "invalid_input", error: parsed.error.issues.map((i) => i.message).join(" ") };
   }
   const edit = parsed.data;
-  if (edit.title === undefined && edit.metaTitle === undefined && edit.metaDescription === undefined) {
-    return { ok: false, status: 400, code: "invalid_input", error: "Say what changes: title, metaTitle or metaDescription." };
+  if (edit.title === undefined && edit.metaTitle === undefined && edit.metaDescription === undefined && edit.bodyMarkdown === undefined) {
+    return { ok: false, status: 400, code: "invalid_input", error: "Say what changes: title, metaTitle, metaDescription or bodyMarkdown." };
   }
 
   const { admin, userId, businessId, articleId } = params;
@@ -180,7 +239,25 @@ export async function editArticle(params: {
   }
 
   const live = row.status === "published" && Boolean(row.published_url);
-  const { next, changed } = applyEdit(row.canonical, edit, params.now ?? new Date(), live);
+  let base = row.canonical;
+  let warnings: string[] = [];
+  let bodyChanged = false;
+  if (edit.bodyMarkdown !== undefined) {
+    const doc = bodyDocument(row.canonical, edit.bodyMarkdown, await siteGateContext(admin, businessId, row.canonical.keyword));
+    if ("error" in doc) return { ok: false, status: 400, code: "invalid_input", error: doc.error };
+    warnings = doc.warnings;
+    bodyChanged = doc.next.bodyHtml !== row.canonical.bodyHtml;
+    // A headline from the pasted text counts as a title edit unless one was given.
+    base = { ...doc.next, title: row.canonical.title };
+    if (edit.title === undefined && doc.next.title !== row.canonical.title) edit.title = doc.next.title;
+  }
+  const applied = applyEdit(base, edit, params.now ?? new Date(), live);
+  let next = applied.next;
+  const changed: EditedArticle["changed"] = [...applied.changed];
+  if (bodyChanged) {
+    changed.push("body");
+    if (live && applied.changed.length === 0) next = withDateModified(next, params.now ?? new Date());
+  }
   if (changed.length === 0) {
     return { ok: false, status: 400, code: "invalid_input", error: "Nothing changed: the article already says that." };
   }
@@ -190,7 +267,7 @@ export async function editArticle(params: {
     row,
     next,
     integration,
-    reason: `edit by the owner: ${changed.join(", ")}`,
+    reason: bodyChanged ? `body pasted by the owner: ${changed.join(", ")}` : `edit by the owner: ${changed.join(", ")}`,
   });
   if (!outcome.stored) return { ok: false, status: 500, code: "failed", error: outcome.error ?? "The edit could not be saved." };
 
@@ -218,5 +295,6 @@ export async function editArticle(params: {
       error: outcome.error,
       metaTitleChanged: changed.includes("metaTitle") && !canUpdateMeta(integration),
     }),
+    warnings,
   };
 }

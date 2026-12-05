@@ -10,3 +10,6 @@ export const META_TITLE_MIN = 10;
 export const META_TITLE_MAX = 70;
 export const META_DESCRIPTION_MIN = 50;
 export const META_DESCRIPTION_MAX = 170;
+/** A pasted body (`bodyMarkdown`): long enough to be an article, short enough to be one. */
+export const BODY_MIN = 200;
+export const BODY_MAX = 60_000;

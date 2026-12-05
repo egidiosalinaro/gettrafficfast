@@ -17,9 +17,9 @@ import { NO_BUSINESS_RESPONSE, selectedBusinessId } from "@/lib/tenancy";
  *
  * Which statuses may start (or restart) production, one job per article, and
  * the enqueue are `requestArticleGeneration` (lib/articles/generate-now.ts),
- * which the `generate_article` tool calls too. A published article is
- * rewritten; `published_url` stays so the next deliver updates the existing
- * post instead of opening a second one.
+ * which the `generate_article` tool calls too. A published article is never
+ * rewritten in place: the rewrite waits as a new version the person
+ * publishes or discards in the article modal (lib/articles/revisions.ts).
  */
 export const maxDuration = 60;
 
@@ -54,12 +54,14 @@ export async function POST(request: NextRequest) {
 
   // Jobs are service-role owned; ownership is checked first, on the user's client.
   const admin = createAdminClient();
-  const started = await requestArticleGeneration({ supabase, admin, userId: user.id, businessId, articleId });
+  // Regenerate's text box: guidance for the rewrite, never a source of facts.
+  const instructions = typeof body.instructions === "string" ? body.instructions : undefined;
+  const started = await requestArticleGeneration({ supabase, admin, userId: user.id, businessId, articleId, instructions });
   if (!started.ok) {
     return NextResponse.json({ error: started.error }, { status: started.status });
   }
   if (started.alreadyRunning) {
-    return NextResponse.json({ success: true, status: "generating", alreadyRunning: true });
+    return NextResponse.json({ success: true, status: "generating", alreadyRunning: true, revision: started.revision });
   }
   const jobId = started.jobId;
 
@@ -84,5 +86,6 @@ export async function POST(request: NextRequest) {
     jobId,
     outcome,
     status: updated?.status ?? "generating",
+    revision: started.revision,
   });
 }

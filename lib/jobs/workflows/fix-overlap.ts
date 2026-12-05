@@ -3,6 +3,7 @@ import { createBudget, type AgentContext } from "@/lib/agents/contract";
 import { retargetPageAgent, type RetargetPageOutput } from "@/lib/agents/retarget-page";
 import { runAgent, supabaseRecorder } from "@/lib/agents/runner";
 import { canUpdate, LIVE_ARTICLE_COLUMNS, siteDestination, updateLiveArticle, type LiveArticleRow } from "@/lib/articles/live-update";
+import { siteGateContext } from "@/lib/articles/fact-gate";
 import type { CanonicalArticle } from "@/lib/content/types";
 import { addConsolidationLink } from "@/lib/knowledge/consolidation-link";
 import { linkableBodyText } from "@/lib/knowledge/linking";
@@ -262,6 +263,7 @@ async function applyRetarget(ctx: StepContext, fix: FixRow, suggestion: Retarget
     integration,
     reason: `overlap: retargeted on "${query}" (was competing with "${fix.keeper_keyword ?? "the article kept"}")`,
     jobId: ctx.job.id,
+    gate: await siteGateContext(ctx.supabase, fix.business_id, query),
   });
   if (!outcome.stored) {
     await finish(ctx.supabase, fix, { status: "failed", detail: outcome.error ?? "not stored" });
@@ -364,6 +366,7 @@ async function applyConsolidate(ctx: StepContext, fix: FixRow): Promise<Outcome>
     integration,
     reason: `overlap: merged into ${keeper.id} ("${fix.keeper_keyword ?? keeper.canonical.title}")`,
     jobId: ctx.job.id,
+    gate: await siteGateContext(ctx.supabase, fix.business_id),
   });
   if (!outcome.stored) {
     await finish(ctx.supabase, fix, { status: "failed", detail: outcome.error ?? "not stored" });

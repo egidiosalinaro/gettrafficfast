@@ -166,7 +166,7 @@ export function CalendarView() {
   );
 
   const handleGenerateNow = useCallback(
-    async (articleId: string) => {
+    async (articleId: string, instructions?: string) => {
       // Flip to "generating" right away so the shimmer shows during the request.
       setArticles((prev) =>
         prev.map((a) =>
@@ -174,7 +174,7 @@ export function CalendarView() {
         )
       );
       try {
-        await generateArticleNow(articleId);
+        await generateArticleNow(articleId, instructions);
       } catch (e) {
         console.error(e);
         alert(e instanceof Error ? e.message : "Failed to generate article");

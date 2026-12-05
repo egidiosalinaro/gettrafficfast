@@ -10,6 +10,7 @@ import {
   undeliveredTitlePromise,
   unsupportedNumbers,
 } from "./claims";
+import { unknownCompanies, unsupportedOfferings } from "./facts";
 import { MAX_TITLE_LENGTH, articleTells, bannedTitleWord } from "./tells";
 import { anatomyProblems } from "./anatomy";
 import { withoutReadNext } from "../anatomy";
@@ -308,6 +309,12 @@ export function runQualityGates(article: CanonicalArticle, context: GateContext 
     );
   }
 
+  // The fact gate (2026-12-05): what the business is said to offer, and who
+  // the article names, against what the writer was given.
+  for (const issue of factGateIssues(written, context, article.keyword)) {
+    push(issue.code, issue.action, issue.message, issue.evidence);
+  }
+
   // The anatomy (2026-11-15): the answer first, headings that are
   // questions, a data section only with the owner's data. Each sends the
   // draft to the revision; only a figure in "From our data" that the owner
@@ -316,5 +323,42 @@ export function runQualityGates(article: CanonicalArticle, context: GateContext 
     push(problem.code, problem.action, problem.message, problem.evidence);
   }
 
+  return issues;
+}
+
+/**
+ * The fact gate's two checks as issues (lib/content/quality/facts.ts), both
+ * "review": an offering the business's own sources do not state, and a
+ * company named in no source. Shared by the gates and by a person's own
+ * pasted body (`update_article`), where they come back as warnings.
+ */
+export function factGateIssues(bodyHtml: string, context: GateContext, keyword = ""): PipelineIssue[] {
+  const issues: PipelineIssue[] = [];
+  const offerings = unsupportedOfferings(bodyHtml, context);
+  if (offerings.length > 0) {
+    issues.push({
+      code: IssueCode.UNSUPPORTED_CLAIM,
+      stage: "quality",
+      action: "review",
+      message: `The article says ${context.businessName ?? "the business"} offers what its Facts for articles, About you and business profile do not state: ${offerings
+        .slice(0, 6)
+        .map((o) => `${o.claim} ("${o.sentence}")`)
+        .join(" | ")}`,
+      evidence: offerings.map((o) => o.claim).join(", ").slice(0, 300),
+    });
+  }
+  const names = unknownCompanies(bodyHtml, context, keyword);
+  if (names.length > 0) {
+    issues.push({
+      code: IssueCode.UNKNOWN_COMPANY,
+      stage: "quality",
+      action: "review",
+      message: `The article names ${names.length === 1 ? "a company or product" : "companies or products"} found in no source it was written from${names.some((n) => n.kind === "lookalike") ? " (some with a name close to the business's own)" : ""}: ${names
+        .slice(0, 6)
+        .map((n) => `${n.name} ("${n.sentence}")`)
+        .join(" | ")}`,
+      evidence: names.map((n) => n.name).join(", ").slice(0, 300),
+    });
+  }
   return issues;
 }

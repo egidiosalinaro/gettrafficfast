@@ -51,10 +51,14 @@ for the architecture, the Canonical Article and the quality gates.
 - **Regenerate** — generated, published and needs_review cards (and the article
   modal) re-run production via `POST /api/generate-now`, the same route as
   **Generate now** on a queued card. The lifecycle decides which states may
-  start (`canStartProduction` → `generating`). A published article is rewritten
-  in place: `published_url` / `external_post_id` stay, so the next deliver
-  updates the live post instead of opening a second copy. Already-live pages
-  keep the old body until that publish (or **Publish now** / **Republish**).
+  start (`canStartProduction` → `generating`). A published article is never
+  rewritten in place (2026-12-05): the rewrite waits as a new version
+  (**New version ready** in the modal) until the person presses **Publish
+  this version** (or `apply_article_revision`), which updates the live post
+  through the shared update path, or **Discard**. The live page keeps its
+  text meanwhile, and the automatic publishing never delivers it
+  (docs/LIFECYCLE.md, "Regenerating a live article"). An optional
+  instructions box guides the rewrite.
 
 ## Retry semantics
 

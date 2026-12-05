@@ -464,6 +464,31 @@ Regenerate and `resettle_article` work as before, and Today no longer lists
 them. Tests: `tests/jobs/produce-article-revision.test.ts`,
 `tests/content/repair.test.ts`.
 
+## The fact gate (2026-12-05)
+
+**Why.** A regenerated article told readers that a business had SMS and web
+push live (it has neither) and named companies with names close to the
+business's own that appeared in nothing the writer was given. The number
+gates read figures only, and the audit let it through.
+
+Two deterministic checks (`lib/content/quality/facts.ts`), both `review`
+grade (they hold the draft, the revision is told to fix them, the repair
+trims the blocks that carry them):
+
+| Code | What it reads | Sources it is checked against |
+| --- | --- | --- |
+| `UNSUPPORTED_CLAIM` | a sentence about the business (its name, or "we offer", "our platform supports") that says it has a channel or feature (SMS, web push, WhatsApp, live chat, a mobile app, an API, a free trial, 24/7 support, GDPR, …, each under its usual names), an integration with a named product, or a price, percentage or rating. Negated sentences are not claims | Facts for articles, About you, the business profile (not the research: a result about another company says nothing about this one) |
+| `UNKNOWN_COMPANY` | a name close to the business's own (edit distance 1 or 2, or the name plus a few letters), a brand-shaped name (internal capitals like "PostHarbor"), a name followed by Inc, Ltd, Labs… A word the article also writes in lower case is a common word, not a name; a short list of everyday platforms (Google, WordPress, ChatGPT…) is always allowed | the facts, About you, the profile, the research, the keyword, the business's name and site |
+
+Plain capitalised words are not read (they would hold every article that
+names a city or a holiday): the audit is told the wider rule. The audit
+(`aeo-audit` v6) now gets the business profile, and an offering neither the
+profile nor the facts state, or a company named in no source, is a critical
+`invented_fact`. The writer (v5), the outline (v7) and the revision (v5) are
+told the same rules. `factGateIssues` is shared by the gates, a person's
+pasted body (warnings, lib/articles/edit.ts) and the automatic updates of a
+live article (lib/articles/fact-gate.ts, docs/LIFECYCLE.md).
+
 ## What may hold an article (2026-11-12)
 
 The case: on 12 November 2026 "AI SEO Content Writer: A Workflow From

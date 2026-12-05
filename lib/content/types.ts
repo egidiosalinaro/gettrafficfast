@@ -190,6 +190,11 @@ export const IssueCode = {
   SHORT_VERSION: "SHORT_VERSION",
   QUESTION_HEADINGS: "QUESTION_HEADINGS",
   DATA_SECTION: "DATA_SECTION",
+  // 2026-12-05, the fact gate (lib/content/quality/facts.ts): a channel,
+  // feature, integration, price or rating the business's own sources do not
+  // state, and a company named in no source the writer was given. Both block.
+  UNSUPPORTED_CLAIM: "UNSUPPORTED_CLAIM",
+  UNKNOWN_COMPANY: "UNKNOWN_COMPANY",
 } as const;
 
 /**
@@ -211,6 +216,8 @@ export const REVISABLE_ISSUES: ReadonlySet<string> = new Set([
   "SHORT_VERSION",
   "QUESTION_HEADINGS",
   "DATA_SECTION",
+  "UNSUPPORTED_CLAIM",
+  "UNKNOWN_COMPANY",
 ]);
 
 export type IssueCodeValue = (typeof IssueCode)[keyof typeof IssueCode];

@@ -456,8 +456,11 @@ export function McpDocsContent({ areas, limits }: McpDocsProps) {
           <Bullets>
             <li>Never posts on its own, and never on Reddit or any social site but X. The agent hands you the link that opens X with the reply typed in; you post it.</li>
             <li>
-              Never publishes without your yes. <Code>publish_article</Code> and <Code>update_article</Code> (a
-              title, search title or description of an article) are the only tools that write to your own site,
+              Never publishes without your yes. <Code>publish_article</Code>, <Code>update_article</Code> (a
+              title, search title, description or the whole text of an article), <Code>apply_article_revision</Code>{" "}
+              (a regenerated version you reviewed) and <Code>restore_article_version</Code> (an earlier version) are
+              the only tools that write to your own site; <Code>generate_article</Code> on a published article only
+              prepares a new version for you to review,
               and <Code>post_on_x</Code> the only one that posts on X (from the X account you
               connected for the site, to a post that mentions or quotes it, or a post of the account&apos;s own, such as the
               post of the day GTF drafts for it, <Code>postDraftId</Code>); both

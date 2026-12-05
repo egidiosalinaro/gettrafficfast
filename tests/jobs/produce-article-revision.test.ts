@@ -253,6 +253,7 @@ describe("produce-article: research, revision and settling", () => {
       "resolve",
       "enrich",
       "knowledge",
+      "revision",
     ]);
   });
 

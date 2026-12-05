@@ -44,6 +44,8 @@ export interface GateContext {
    * of the options compared (`productMentionProblems`).
    */
   comparison?: boolean;
+  /** The article's keyword: a name in it is a name the writer was given (facts.ts). */
+  keyword?: string;
 }
 
 function squash(value: string): string {

@@ -357,7 +357,7 @@ refuses the update keeps the change stored; the next delivery carries it.
 `publishArticle` never turns a keyword folded by the overlap fixes back to
 "published".
 
-**The edit** (`lib/articles/edit.ts`): the article modal's **Edit title**
+**The edit** (`lib/articles/edit.ts`): the article modal's **Edit**
 (`POST /api/articles/:id/edit`) and the `update_article` tool (write,
 `confirm: true` on every call: it changes the live site). A written
 (generated, needs_review) or published article; not while a production,
@@ -389,6 +389,83 @@ their own hosting, not an edit here.
 | Not published yet | stored, goes out when published | | | `not_live` |
 
 Free: no model is asked. Behind the paywall like Publish.
+
+**The body** (`bodyMarkdown`, later on 2026-12-05): the person's own text,
+Markdown or HTML, 200 to 60,000 characters, pasted in Edit's **Text** box
+(prefilled with the stored text as Markdown) or sent by their agent. It goes
+through the same pipeline every article does (normalised, unsafe markup
+removed, headings anchored, every gate run, the fact gate included) on the
+article's own keyword and slug; a first line `# …` sets the headline too.
+It is applied **as written**: what the checks found comes back as
+`warnings`, in words, for the person to read, and never stops it, since the
+text is theirs. Only something that is not an article at all (no text left
+after cleaning) is refused. The reason archived with the old version is
+`body pasted by the owner`.
+
+## Regenerating a live article (2026-12-05)
+
+**Why.** A paying owner's agent regenerated a published "reviews" article as
+a test. The rewrite became `generated`, and the publishing tick delivered it
+as an update of the live post within minutes, with nobody asked. It
+presented SMS and web push as live channels (the business has neither) and
+named companies with names close to the business's own that were in no
+source. The agent had a correct text ready and no tool to apply it, and no
+way to put the old version back.
+
+**Now a rewrite of a published article never reaches the site by itself**
+(`lib/articles/revisions.ts`, table `article_revisions`, migration
+`20261205140000_article_revisions.sql`):
+
+```
+open     generate_article / Regenerate on a published article: the job
+         carries revision: true and a revision row (writing) keeps the live
+         document. The workflow's outline step opens one too, whatever
+         started the job, for any published article.
+write    the production job runs as for any article (research, writing,
+         gates, audit, revision, repair, images). The article reads
+         generating meanwhile: nothing publishes an article whose job is
+         live, nor one with a revision being written (publish-ready,
+         publish_article).
+finish   the job's last step (revision), its onFailure and its onPause move
+         what it wrote to the revision, pending, with the checks it failed
+         as hold_reasons ("not every check ran" when it stopped early), or
+         failed with the reason when it wrote nothing; the article gets its
+         live document and quality report back, published. The site is
+         never called. A paused rewrite is stopped (cancelled), not resumed
+         later on a live article.
+decide   New version ready in the article modal: the live text and the new
+         one side by side, the checks, Publish this version
+         (apply_article_revision: the shared update path, the live version
+         archived with "regenerated version published by the owner"; a
+         held version needs the checks acknowledged) or Discard
+         (discard_article_revision). A newer Regenerate replaces a pending
+         version.
+```
+
+Regenerate takes **instructions** (the modal's "Add instructions" box,
+`generate_article`'s `instructions`, at most 2,000 characters): what to
+change and what to keep. They reach the outline, the writer and both
+revision passes as guidance (`instructionsBlock`, lib/agents/article-brief.ts),
+never as a source: a feature, figure or company they mention is written only
+when Facts for articles, the business profile or the evidence state it. An
+article not yet published keeps the old flow (the rewrite replaces the draft,
+the daily run publishes it on its date), with the instructions too.
+
+**Versions and Restore.** Every replaced document is in `article_versions`
+with its reason. `list_article_versions` (and the modal's **Versions**)
+lists them newest first with the kind of change that replaced each
+(regenerate, edit, push, overlap_fix, refresh, restore, back_link) and its
+headline; `restore_article_version` (`confirm: true`) puts one back through
+the shared update path, the current version archived first, the slug kept.
+
+**The automatic updates and the fact gate.** Push page 3, the overlap fixes
+and the scheduled refresh still change live articles on their own, but a
+change that ADDS a claim the business never made or a company no source
+names is refused (`updateLiveArticle`'s `gate`, `newFactIssues` in
+lib/articles/fact-gate.ts; the refresh records "refresh rejected by the fact
+gate" and keeps the live version). What the page already said is not the
+change's doing and does not stop it. A person's own edit, restore or
+published revision passes no gate: it is their decision.
 
 ## Overlapping articles (2026-12-05)
 

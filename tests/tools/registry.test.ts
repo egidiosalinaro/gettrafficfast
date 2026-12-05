@@ -153,9 +153,10 @@ describe("TOOLS", () => {
     expect(describeTool(TOOLS.get("post_on_x")!)).toMatchObject({ scopes: ["write"] });
   });
 
-  it("has three tools that reach outside (post on X, publish, change a live article), each needing write and confirm, and nothing else that posts", () => {
-    expect(TOOLS.list().filter((t) => t.publishes).map((t) => t.name).sort()).toEqual(["post_on_x", "publish_article", "update_article"]);
-    for (const name of ["post_on_x", "publish_article", "update_article"]) {
+  it("has five tools that reach outside (post on X, publish, change a live article, publish a new version, restore one), each needing write and confirm, and nothing else that posts", () => {
+    const outside = ["apply_article_revision", "post_on_x", "publish_article", "restore_article_version", "update_article"];
+    expect(TOOLS.list().filter((t) => t.publishes).map((t) => t.name).sort()).toEqual(outside);
+    for (const name of outside) {
       const input = TOOLS.get(name)!.input as unknown as z.ZodObject;
       expect(input.safeParse({ confirm: false }).success, name).toBe(false);
     }

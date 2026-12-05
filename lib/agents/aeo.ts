@@ -38,6 +38,12 @@ export const AeoInput = z.object({
    * (2026-11-12). Never About you, which articles do not read.
    */
   firstHandFacts: z.string().optional(),
+  /**
+   * The business profile (Settings → Business: niche and description): with
+   * the first-hand facts, the only source of what the business offers
+   * (2026-12-05, the fact gate).
+   */
+  businessProfile: z.string().optional(),
   /** The search results the article was written from: what "invented" and "factual error" are judged against. */
   evidence: ArticleEvidence.optional(),
 });
@@ -125,7 +131,7 @@ export const META_TITLE_LENGTH = 60;
 
 export const aeoAgent: Agent<AeoInput, AeoOutput> = {
   name: "aeo-audit",
-  version: 5,
+  version: 6,
   inputSchema: AeoInput,
   outputSchema: AeoOutput,
 
@@ -140,6 +146,7 @@ export const aeoAgent: Agent<AeoInput, AeoOutput> = {
       own
         ? `The author's own verified first-hand data, in their words (their Facts for articles):\n"""\n${own}\n"""\nA figure or fact that matches this is first-hand, from the author: never an E-E-A-T problem and never critical. The most it earns is an "info" suggestion to state its source and period in the sentence (e.g. "in my own Search Console, Sep–Nov 2026") if the article does not already.`
         : "The author has declared no first-hand data: a result or a number the article presents as the author's own experience is invented.",
+      input.businessProfile?.trim() ? `What the publisher says about itself (its business profile):\n"""\n${input.businessProfile.trim()}\n"""` : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -173,7 +180,7 @@ Audit these areas and report only real problems:
 - metadata: does the title/description pair earn the click and state the answer? Does the body deliver exactly what the title promises (a title that says "ranked", "compared" or "7 ways" needs the ranking, the comparison or the seven)?
 
 Give every finding a category:
-- "invented_fact": a fact or number found neither in the search evidence nor in the author's first-hand data above.
+- "invented_fact": a fact or number found neither in the search evidence nor in the author's first-hand data above. Two cases are always critical invented_fact: the article says the publisher offers, supports or integrates with something (a channel such as SMS, WhatsApp or push notifications, a feature, an integration, a plan, a price, a rating) that neither its business profile nor its first-hand data states; and the article names a company or product that appears neither in the keyword, nor in the search evidence, nor in the publisher's own data (a name resembling the publisher's is the worst case).
 - "wrong_link": a link or address that is wrong for who it names, or broken.
 - "factual_error": a statement the search evidence or the author's data contradicts.
 - "unsafe": content that could harm a reader (dangerous advice, harassment, illegal instructions).

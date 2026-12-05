@@ -315,13 +315,29 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             Content says so.
           </li>
           <li>
-            <Strong>Edit an article&apos;s title.</Strong> Open any written or published article on Content and press{" "}
-            <Place>Edit</Place> to change its title (the headline), its search title and its description. The old
+            <Strong>Regenerate never changes a live page by itself.</Strong> On a published article,{" "}
+            <Place>Regenerate</Place> writes a new version and keeps it for you: the article shows{" "}
+            <Place>New version ready</Place> with the live text and the new one side by side and what the checks
+            found. <Place>Publish this version</Place> puts it on your site, <Place>Discard</Place> drops it. Add
+            instructions (what to change, what to keep) before you regenerate; they guide the writer, but facts still
+            come only from Facts for articles, About you and your business profile. An article is never allowed to
+            say your business offers a feature, channel, integration, price or rating those do not state, or to name a
+            company no source names: such a version is held with the reason in words. <Place>Versions</Place> lists
+            every earlier version, and <Place>Restore</Place> puts one back (the current one is kept). From MCP:{" "}
+            <Code>generate_article</Code> with <Code>instructions</Code>, <Code>apply_article_revision</Code>,{" "}
+            <Code>discard_article_revision</Code>, <Code>list_article_versions</Code>,{" "}
+            <Code>restore_article_version</Code>.
+          </li>
+          <li>
+            <Strong>Edit an article&apos;s title or text.</Strong> Open any written or published article on Content and press{" "}
+            <Place>Edit</Place> to change its title (the headline), its search title, its description and its text
+            (Markdown: paste your own corrected version; it is published as you wrote it, and anything the checks
+            notice is shown to you). The old
             version is kept; a published article is updated on your site through your connection. With the webhook all
             three change; with WordPress the headline and the description change, and WordPress shows the headline as
             the search title unless an SEO plugin sets its own. The address (slug) never changes: a new address would be
-            a new page, losing its Search Console history and every link to it. From MCP: <Code>update_article</Code>,
-            with your yes.
+            a new page, losing its Search Console history and every link to it. From MCP: <Code>update_article</Code>
+            (<Code>bodyMarkdown</Code> for the text), with your yes.
           </li>
           <li>
             <Strong>Autopilot</Strong> is on for every site, with nothing to turn on. It keeps the calendar filled

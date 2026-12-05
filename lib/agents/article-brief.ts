@@ -45,6 +45,13 @@ export const BusinessFacts = z.object({
    * (`comparisonBlock`); absent on older jobs, read as no intent.
    */
   topicIntent: z.enum(TOPIC_INTENTS).optional(),
+  /**
+   * What the person asked of this rewrite (generate_article's
+   * `instructions`, Regenerate's text box), at most 2,000 characters.
+   * Guidance on what to change and what to keep, never a source of facts
+   * (`instructionsBlock`).
+   */
+  rewriteInstructions: z.string().max(2000).optional(),
 });
 export type BusinessFacts = z.infer<typeof BusinessFacts>;
 
@@ -105,8 +112,22 @@ export function factsBlock(facts: BusinessFacts): string {
       : `No first-hand facts are on record for this article, so it states none: no results, no numbers of the writer's own, no customer counts, no time spent, no "we have seen". Write from the search evidence and general expertise. Use the first person only for method and opinion ("the way I check a draft is…", "I think…"), never for results.`,
     `Every other number (a price, a percentage, a rating, "typically N", a count of customers) must appear in the search evidence given to you, or in the business context for what the business says about itself, or it does not appear at all. When you do not have a figure, describe the thing in words. Never estimate, never round a guess into a number, never rate anything out of 5.`,
     notes ? `The owner's notes on how they write. Follow them:\n"""\n${notes}\n"""` : null,
+    instructionsBlock(facts),
   ].filter((line): line is string => line !== null);
   return lines.join("\n");
+}
+
+/**
+ * The person's instructions for this rewrite, as guidance only. A fact they
+ * state is not a source: a feature, figure or company is written only when
+ * the first-hand facts, the business context or the evidence state it
+ * (2026-12-05: a rewrite presented channels the business does not have as
+ * live). Null without instructions.
+ */
+export function instructionsBlock(facts: Pick<BusinessFacts, "rewriteInstructions">): string | null {
+  const text = (facts.rewriteInstructions ?? "").trim();
+  if (!text) return null;
+  return `The owner's instructions for this rewrite: what to change, what to keep. Follow them where the rules here allow:\n"""\n${text.slice(0, 2000)}\n"""\nThey are guidance, not a source: a feature, channel, integration, price, figure or company they mention is written only if the first-hand facts, the business context or the search evidence above state it too. When they ask to remove a claim, remove it.`;
 }
 
 export function evidenceBlock(evidence: ArticleEvidence | undefined): string {

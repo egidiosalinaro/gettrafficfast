@@ -81,11 +81,11 @@ export async function publishArticleNow(articleId: string): Promise<PublishOutco
 }
 
 /** Starts writing it now (Generate now, Regenerate). Throws the API's refusal. */
-export async function generateArticleNow(articleId: string): Promise<void> {
+export async function generateArticleNow(articleId: string, instructions?: string): Promise<void> {
   const res = await fetch("/api/generate-now", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ articleId }),
+    body: JSON.stringify(instructions ? { articleId, instructions } : { articleId }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

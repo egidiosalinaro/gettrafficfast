@@ -3,6 +3,7 @@ import { isDataHeading } from "../anatomy";
 import { collapseWhitespace, countWords } from "../text";
 import { AuditFindingLike, isBlockingFinding } from "./blocking";
 import { figuresIn, GateContext, lookalikeHosts, privateFigures, unsupportedNumbers } from "./claims";
+import { unknownCompanies, unsupportedOfferings } from "./facts";
 
 /**
  * The last automatic repair of a held draft, with no model: the blocks that
@@ -10,7 +11,8 @@ import { figuresIn, GateContext, lookalikeHosts, privateFigures, unsupportedNumb
  * whole pipeline and every gate again on what is left. It never rewrites a
  * sentence. A block is a paragraph, a list item, a quote, a table row; what
  * marks it is the gates' own detectors run on that block alone (a figure no
- * source supports, a figure from About you, a look-alike address), plus the
+ * source supports, a figure from About you, a look-alike address, an
+ * offering the business never stated, a company no source names), plus the
  * figures a blocking audit finding names. A "From our data" section is
  * removed whole when asked, since every figure in it is presented as the
  * site's own data.
@@ -52,6 +54,9 @@ function flagged(el: HTMLElement, context: GateContext, figures: ReadonlySet<str
   if (unsupportedNumbers(html, context).length > 0) return true;
   if (privateFigures(html, context).length > 0) return true;
   if (lookalikeHosts(html, context).length > 0) return true;
+  // The fact gate (facts.ts): an offering the business never stated, a company no source names.
+  if (unsupportedOfferings(html, context).length > 0) return true;
+  if (unknownCompanies(html, context).length > 0) return true;
   if (figures.size > 0) {
     for (const figure of figuresIn(textOf(el))) if (figures.has(figure)) return true;
   }

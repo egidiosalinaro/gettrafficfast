@@ -1,3 +1,4 @@
+import { factIssuesLine, newFactIssues, siteGateContext } from "@/lib/articles/fact-gate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { agentBudgetUsd, createBudget, AgentContext } from "@/lib/agents/contract";
 import { runAgent, supabaseRecorder } from "@/lib/agents/runner";
@@ -388,6 +389,18 @@ export const refreshArticleWorkflow: Workflow = {
             (ctx.outputs.plan as PlanOutput)?.metaDescription || result.article.metaDescription,
           media: previous.media,
         });
+
+        // The fact gate (2026-12-05): a refresh that adds a claim the business
+        // never made, or a company no source names, keeps the live version.
+        const factIssues = newFactIssues(next, previous, await siteGateContext(ctx.supabase, refresh.businessId, refresh.keyword));
+        if (factIssues.length > 0) {
+          const reason = factIssuesLine(factIssues);
+          await recordDecision(ctx, refresh, `refresh rejected by the fact gate: ${reason}`.slice(0, 2000), {
+            decision: "rejected",
+            issues: factIssues.map((i) => i.code),
+          });
+          return { skipped: `refresh rejected by the fact gate, live version kept: ${reason}` };
+        }
 
         const guard = assessRefresh(previous, next);
         if (!guard.safe) {

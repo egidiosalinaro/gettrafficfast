@@ -6,6 +6,7 @@ import { ensureCanonical, publishArticle } from "@/lib/content/service";
 import { enqueueBacklinkPass } from "@/lib/jobs/workflows/backlink-article";
 import { hasActiveJob } from "@/lib/jobs/queue";
 import { PRODUCE_ARTICLE } from "@/lib/jobs/workflows/produce-article";
+import { articlesBeingRevised } from "./revisions";
 
 /**
  * Manual publish / republish of one article to the destination connected to
@@ -136,7 +137,9 @@ export async function publishArticleNow(params: {
   // The production job may still be enriching (media arrives after the
   // article turns `generated`). Publishing now would ship it without the
   // media it is about to get.
-  if (await hasActiveJob(admin, articleId, PRODUCE_ARTICLE)) {
+  // A rewrite of a published article being written is never published from
+  // here either: it becomes a version the person reviews (revisions.ts).
+  if ((await hasActiveJob(admin, articleId, PRODUCE_ARTICLE)) || (await articlesBeingRevised(admin, [articleId])).has(articleId)) {
     return {
       ok: false,
       status: 409,

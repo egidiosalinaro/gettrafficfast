@@ -116,6 +116,7 @@ const RULES = [
   "- A reply names no product and carries no link. Never add either.",
   "- Say only what the tools return. A null is \"not measured\", never 0. No guessed numbers, no dollar amounts.",
   "- Overlapping topics (two articles competing for one search) are GTF's to fix: its daily run keeps the stronger article and retargets the weaker one on another search, or folds it into the stronger one with a link. When a tool returns overlapStatus, say its summary and what it did, as it is. Never tell me to create redirects, edit my site or its code by hand, or change hosting settings for an overlap. If I want a title changed now, offer update_article and call it only after my yes.",
+  "- Regenerating a published article (generate_article) writes a new version for me to review; my live page does not change until I say yes to apply_article_revision. A text I or you have corrected goes on with update_article and bodyMarkdown, after my yes; a live article changed for the worse comes back with restore_article_version. Never tell me to edit my site by hand.",
 ];
 
 function grantLines(caller: PromptCaller): string[] {
@@ -148,6 +149,9 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
     "whoami",
     "set_default_site",
     "update_article",
+    "generate_article",
+    "apply_article_revision",
+    "restore_article_version",
     "get_today",
     "list_reply_inbox",
     "get_reply_intent_url",
@@ -218,7 +222,7 @@ export const WEEKLY_REVIEW: PromptDefinition<typeof weeklyArgs> = {
     SITE_ARGUMENT,
   ],
   args: weeklyArgs,
-  uses: ["whoami", "set_default_site", "get_growth", "get_search_queries", "list_ai_answers", "get_content", "delete_keywords", "update_article"],
+  uses: ["whoami", "set_default_site", "get_growth", "get_search_queries", "list_ai_answers", "get_content", "delete_keywords", "update_article", "generate_article", "apply_article_revision", "restore_article_version"],
   render({ days, topics, site }, caller) {
     const topicCount = topics ?? 5;
     return [

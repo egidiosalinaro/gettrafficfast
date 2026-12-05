@@ -93,7 +93,7 @@ function formatVolume(v: number | null | undefined): string {
  */
 export function regenerateQuestion(status: ArticleStatus): string {
   return status === "published"
-    ? "This rewrites the published article. Continue?"
+    ? "This writes a new version for you to review. Your live page does not change until you publish it. Continue?"
     : "This rewrites the article from scratch. Continue?";
 }
 

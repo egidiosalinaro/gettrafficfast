@@ -225,10 +225,10 @@ describe("the article's anatomy (2026-11-15)", () => {
   });
 
   it("bumps the versions of the agents whose prompts changed", () => {
-    expect(writingAgent.version).toBe(4);
-    expect(revisionAgent.version).toBe(4);
-    expect(outlineAgent.version).toBe(6);
-    expect(aeoAgent.version).toBe(5);
+    expect(writingAgent.version).toBe(5);
+    expect(revisionAgent.version).toBe(5);
+    expect(outlineAgent.version).toBe(7);
+    expect(aeoAgent.version).toBe(6);
   });
 });
 

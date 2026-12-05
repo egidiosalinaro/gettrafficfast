@@ -79,7 +79,7 @@ describe("the tools", () => {
 
   it("puts each tool in the group of what it can do", () => {
     const byGroup = Object.fromEntries(groups.map((group) => [group.id, group.tools.map((tool) => tool.name)]));
-    expect([...byGroup.publish].sort()).toEqual(["post_on_x", "publish_article", "update_article"]);
+    expect([...byGroup.publish].sort()).toEqual(["apply_article_revision", "post_on_x", "publish_article", "restore_article_version", "update_article"]);
     for (const tool of TOOLS.list()) {
       const expected = tool.publishes ? "publish" : tool.paid ? "ai" : tool.scope;
       expect(byGroup[expected], tool.name).toContain(tool.name);

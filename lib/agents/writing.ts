@@ -115,6 +115,8 @@ ${STOCK_PHRASE_RULES}
 Facts and numbers:
 ${factsBlock(input)}
 - Do NOT invent statistics, quotes, prices, plan names, ratings or product features, for this business or for any competitor.
+- Never say ${name ?? "the business"} offers, supports, sends or integrates with anything (a channel such as SMS, WhatsApp or push notifications, a feature, an integration, a plan, a price, a rating) unless the business context or the first-hand facts above state it. Present nothing as already live that they do not state as live.
+- Never name a company, product or brand that appears neither in the keyword, nor in the search evidence, nor in the business context or facts above. Never name a company whose name resembles ${name ?? "the business"}'s.
 
 Links:
 - ${
@@ -143,7 +145,7 @@ Formatting (critical):
 
 export const writingAgent: Agent<WritingInput, WritingOutput> = {
   name: "writing",
-  version: 4,
+  version: 5,
   inputSchema: WritingInput,
   outputSchema: WritingOutput,
 
@@ -240,7 +242,7 @@ export function productRule(facts: BusinessFacts): string {
  */
 export const revisionAgent: Agent<RevisionInput, WritingOutput> = {
   name: "article-revision",
-  version: 4,
+  version: 5,
   inputSchema: RevisionInput,
   outputSchema: WritingOutput,
 
@@ -266,6 +268,8 @@ How to fix them:
 - No short version, or a long one: write it, or cut it to the answer, as the rules below say.
 - Headings that are not questions: rephrase them as the questions their sections answer, and open each section with the answer. The sections themselves stay.
 - A figure in the data section that the owner did not give, or a weak early one: delete it; with no figure left, delete the section.
+- A claim that the business offers something its facts and context do not state (a channel, a feature, an integration, a price, a rating): delete the claim. Do not soften it into "coming soon" or "may offer".
+- A company or product named in no source: delete the name and what is said about it, or replace it with a general description ("other email tools").
 - A first-hand figure from the owner's facts above is not a figure with no source: keep it, and attribute it in the same sentence with whose it is and its period, from the owner's wording.
 
 ${productRule(input)}

@@ -4,6 +4,7 @@ import { pushPageAgent, type PushPageOutput } from "@/lib/agents/push-page";
 import { runAgent, supabaseRecorder } from "@/lib/agents/runner";
 import { parseAutomationSettings } from "@/lib/automation/settings";
 import { canUpdate, canUpdateMeta, siteDestination, updateLiveArticle } from "@/lib/articles/live-update";
+import { siteGateContext } from "@/lib/articles/fact-gate";
 import type { CanonicalArticle } from "@/lib/content/types";
 import type { IntegrationRow } from "@/lib/integrations/types";
 import { linkableBodyText, linkedHrefs } from "@/lib/knowledge/linking";
@@ -278,7 +279,10 @@ async function storeAndDeliver(
   ctx: StepContext,
   params: { row: ArticleRow; next: CanonicalArticle; integration: IntegrationRow; reason: string }
 ): Promise<{ delivered: boolean; error?: string }> {
-  const outcome = await updateLiveArticle(ctx.supabase, { ...params, jobId: ctx.job.id });
+  // The fact gate (2026-12-05): a link sentence or a title that adds a claim
+  // the business never made, or a company no source names, is not applied.
+  const gate = await siteGateContext(ctx.supabase, params.row.business_id);
+  const outcome = await updateLiveArticle(ctx.supabase, { ...params, jobId: ctx.job.id, gate });
   return { delivered: outcome.delivered, ...(outcome.error ? { error: outcome.error } : {}) };
 }
 

@@ -133,3 +133,48 @@ describe("editArticle", () => {
     expect(mocks.publishArticle).not.toHaveBeenCalled();
   });
 });
+
+describe("editArticle with a pasted body (bodyMarkdown)", () => {
+  const BODY = [
+    "Wall reels keep a small yard tidy and the hose off the path. A good one mounts on a fence post or a wall and winds without kinks.",
+    "",
+    "## Which reel fits a small yard?",
+    "",
+    "A wall reel suits a yard under fifty feet long. Bayhollow also sends SMS reminders when it is time to drain the hose for winter.",
+    "",
+    "## How do you keep it working?",
+    "",
+    "Drain it before the first frost and store the nozzle indoors. Compared with Gardenfixx, it is easier to mount.",
+  ].join("\n");
+
+  function withBusiness() {
+    const db = seed();
+    db.tables.businesses = [
+      { id: SITE, name: "Bayhollow", niche: "Garden hose reels", description: "Wall-mounted hose reels for small yards", website_url: "https://garden.test", voice_settings: { articleFacts: "We make wall-mounted hose reels." } },
+    ];
+    return db;
+  }
+
+  it("applies the person's text as written, archives the old one, updates the live post, and returns what the checks found as warnings", async () => {
+    const db = withBusiness();
+    const result = await edit(db, { bodyMarkdown: BODY });
+    expect(result).toMatchObject({ ok: true, destination: "updated", changed: ["body"] });
+    const stored = db.tables.articles.find((a) => a.id === "art-1")!;
+    const body = (stored.canonical as { bodyHtml: string; slug: string; title: string });
+    expect(body.bodyHtml).toContain("Which reel fits a small yard?");
+    expect(body.bodyHtml).toContain("SMS reminders");
+    expect(body.slug).toBe("best-hose-reel");
+    expect(body.title).toBe(CANONICAL.title);
+    expect(db.tables.article_versions.at(-1)).toMatchObject({ canonical: CANONICAL, reason: "body pasted by the owner: body" });
+    const warnings = result.ok ? result.warnings.join(" ") : "";
+    expect(warnings).toMatch(/Bayhollow offers what its Facts for articles, About you and business profile do not state: SMS/);
+    expect(mocks.publishArticle).toHaveBeenCalled();
+  });
+
+  it("takes the headline from a first line '# …' and refuses what is not an article", async () => {
+    const db = withBusiness();
+    const result = await edit(db, { bodyMarkdown: `# Wall Hose Reels for Small Yards\n\n${BODY}` });
+    expect(result).toMatchObject({ ok: true, changed: ["title", "body"], title: "Wall Hose Reels for Small Yards" });
+    expect(await edit(withBusiness(), { bodyMarkdown: "too short" })).toMatchObject({ ok: false, status: 400 });
+  });
+});

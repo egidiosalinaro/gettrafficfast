@@ -70,12 +70,18 @@ import { escapeHtml, renderFullHtml } from "@/lib/publishing/types";
 import { transitionArticle, ArticleState } from "@/lib/domain/lifecycle";
 import { articleFailedEmail, sendNotificationEmail } from "@/lib/notifications/email";
 import { parseVoiceSettings } from "@/lib/voice/settings";
+import { finishRevision, openRevision } from "@/lib/articles/revisions";
 import { StepContext, StepIncomplete, TerminalStepError, Workflow, isSubscriptionInactive } from "../types";
 
 /**
  * Article production: arm → research → outline → writing → validation →
  * SEO/AEO audit → one revision when something was found → settle →
- * enrichment → knowledge.
+ * enrichment → knowledge → revision.
+ *
+ * On a published article (`input.revision`, lib/articles/revisions.ts) the
+ * last step moves the rewrite to a version waiting for the person and puts
+ * the live document back: a rewrite never reaches the site by itself
+ * (2026-12-05). `onFailure` and `onPause` do the same when the job stops.
  *
  * `arm` makes no call: it asks the provider registry which provider this
  * job's agents ask first (the article rotation, docs/AGENT_RUNTIME.md) and
@@ -132,11 +138,18 @@ interface ProductionContext {
   ownerNotes: string;
   lastError: string | null;
   mediaSettings: MediaSettings;
+  /**
+   * What the person asked of this rewrite (`generate_article`'s
+   * `instructions`, Regenerate's text box): guidance for the outline, the
+   * writer and the revisions, never a source of facts.
+   */
+  rewriteInstructions?: string;
 }
 
 async function loadContext(
   supabase: SupabaseClient,
-  articleId: string
+  articleId: string,
+  input?: Record<string, unknown>
 ): Promise<ProductionContext> {
   const { data: article } = await supabase
     .from("articles")
@@ -186,7 +199,14 @@ async function loadContext(
     ownerNotes: voice.instructions.trim(),
     lastError: (article.last_error as string | null) ?? null,
     mediaSettings: parseMediaSettings(business?.media_settings),
+    rewriteInstructions: instructionsOf(input),
   };
+}
+
+/** The person's instructions for this job, when it carries any. */
+export function instructionsOf(input: Record<string, unknown> | undefined): string | undefined {
+  const value = typeof input?.instructions === "string" ? input.instructions.trim() : "";
+  return value ? value.slice(0, 2000) : undefined;
 }
 
 /**
@@ -252,7 +272,7 @@ export const produceArticleWorkflow: Workflow = {
     {
       name: "research",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
 
         // Not having research configured is a setting, and the article is
         // written without it, as before. Research that is configured and
@@ -382,7 +402,28 @@ export const produceArticleWorkflow: Workflow = {
     {
       name: "outline",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
+        // A published article is never rewritten in place: whatever started
+        // this job, the live document is kept on a revision first, and the
+        // job's end hands the rewrite to the person (lib/articles/revisions.ts).
+        if (production.status === "published") {
+          const open = await ctx.supabase
+            .from("article_revisions")
+            .select("id")
+            .eq("job_id", ctx.job.id)
+            .eq("status", "writing")
+            .maybeSingle();
+          if (!open.data) {
+            const opened = await openRevision(ctx.supabase, {
+              articleId: production.articleId,
+              userId: production.userId,
+              businessId: production.businessId,
+              jobId: ctx.job.id,
+              instructions: production.rewriteInstructions,
+            });
+            if (!opened.ok) throw new TerminalStepError(`The live article was left unchanged: ${opened.error}`);
+          }
+        }
         await transitionArticle({
           supabase: ctx.supabase,
           articleId: production.articleId,
@@ -417,7 +458,7 @@ export const produceArticleWorkflow: Workflow = {
     {
       name: "write",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
         const outline = OutlineOutput.parse(ctx.outputs.outline);
 
         const written = await runAgent(
@@ -449,7 +490,7 @@ export const produceArticleWorkflow: Workflow = {
     {
       name: "validate",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
         const raw = String((ctx.outputs.write as { html?: string })?.html ?? "");
 
         const result = runContentPipeline({
@@ -521,7 +562,7 @@ export const produceArticleWorkflow: Workflow = {
     {
       name: "audit",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
         const validated = ctx.outputs.validate as ValidateOutput | undefined;
         const canonical = validated?.canonical;
         if (!canonical) return { skipped: "no canonical document" };
@@ -577,7 +618,7 @@ export const produceArticleWorkflow: Workflow = {
       // being checked does not pay for the rewrite twice.
       name: "revise",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
         const validated = ctx.outputs.validate as ValidateOutput | undefined;
         if (!validated?.canonical) return { revised: false, skipped: "no canonical document" };
         // Settled already: by a hold or a failure between the steps, or by a
@@ -649,7 +690,7 @@ export const produceArticleWorkflow: Workflow = {
       // article's state.
       name: "settle",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
         const validated = ctx.outputs.validate as ValidateOutput | undefined;
         if (!validated?.canonical) return { skipped: "no canonical document" };
         if (production.status !== "generating") {
@@ -797,7 +838,7 @@ export const produceArticleWorkflow: Workflow = {
       // it twice.
       name: "repair",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
         if (production.status !== "generating") {
           return { repaired: false, skipped: `article already ${production.status}` };
         }
@@ -856,7 +897,7 @@ export const produceArticleWorkflow: Workflow = {
       // `needs_review` (owner's rule, 2026-12-01).
       name: "resolve",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
         if (production.status !== "generating") {
           return { skipped: `article already ${production.status}` };
         }
@@ -939,7 +980,7 @@ export const produceArticleWorkflow: Workflow = {
     {
       name: "enrich",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
         // A skipped article is not published: no image is paid for it.
         if (production.status === "failed") return { skipped: "article skipped" };
         const settings = production.mediaSettings;
@@ -1248,7 +1289,7 @@ export const produceArticleWorkflow: Workflow = {
     {
       name: "knowledge",
       async run(ctx) {
-        const production = await loadContext(ctx.supabase, String(ctx.input.articleId));
+        const production = await loadContext(ctx.supabase, String(ctx.input.articleId), ctx.input);
         if (production.status === "failed") return { skipped: "article skipped" };
 
         // Read the CURRENT canonical — audit metadata and media enrichment
@@ -1416,6 +1457,16 @@ export const produceArticleWorkflow: Workflow = {
         };
       },
     },
+    {
+      // A rewrite of a published article (lib/articles/revisions.ts) ends
+      // here: the rewrite becomes a version waiting for the person, and the
+      // article gets its live document back. Nothing is delivered.
+      name: "revision",
+      async run(ctx) {
+        const done = await finishRevision(ctx.supabase, { jobId: ctx.job.id, articleId: String(ctx.input.articleId) });
+        return done ?? { skipped: "no revision open for this job" };
+      },
+    },
   ],
 
   /**
@@ -1427,6 +1478,19 @@ export const produceArticleWorkflow: Workflow = {
   async onPause({ job, supabase, outputs, reason }) {
     const articleId = String(job.input?.articleId ?? job.article_id ?? "");
     if (!articleId) return;
+    // A rewrite of a published article is not left half-done on a live
+    // article for as long as the hold lasts: what it has becomes the
+    // version (held: not every check ran), the live document comes back,
+    // and the job stops. Regenerate starts a new one.
+    if (await finishRevision(supabase, { jobId: job.id, articleId, error: REVISION_PAUSED })) {
+      await supabase
+        .from("jobs")
+        .update({ status: "cancelled", last_error: REVISION_PAUSED, finished_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("id", job.id);
+      void outputs;
+      void reason;
+      return;
+    }
     const production = await loadContext(supabase, articleId).catch(() => null);
     if (!production) return;
     if (outputs.validate) {
@@ -1442,6 +1506,10 @@ export const produceArticleWorkflow: Workflow = {
   async onFailure({ job, supabase, error, outputs }) {
     const articleId = String(job.input?.articleId ?? job.article_id ?? "");
     if (!articleId) return;
+
+    // A rewrite of a published article: the live article is put back as it
+    // was, whatever stopped the job; no failure email, nothing was lost.
+    if (await finishRevision(supabase, { jobId: job.id, articleId, error: customerReason(error) })) return;
 
     // If validation completed, the article exists and is usable — a failure in
     // a later step (audit, enrich) must not dead-letter it or alarm the owner.
@@ -1529,6 +1597,10 @@ export const produceArticleWorkflow: Workflow = {
     );
   },
 };
+
+/** Why a rewrite of a published article stopped on a pause. */
+export const REVISION_PAUSED =
+  "The rewrite was stopped before it finished because AI work is on hold for now. Your live article is unchanged; Regenerate again later.";
 
 const LLM_DELAY_CAUSE = "generation delayed: the AI provider account cannot pay (credits are depleted)";
 
@@ -1634,6 +1706,7 @@ function businessFacts(production: ProductionContext): BusinessFacts {
     firstHandFacts: production.firstHandFacts || undefined,
     ownerNotes: production.ownerNotes || undefined,
     topicIntent: production.topicIntent,
+    rewriteInstructions: production.rewriteInstructions,
   };
 }
 
@@ -1644,7 +1717,7 @@ function businessFacts(production: ProductionContext): BusinessFacts {
  */
 export function gateContextFor(
   production: Pick<ProductionContext, "businessName" | "websiteUrl" | "firstHandFacts" | "privateFacts" | "topicIntent"> &
-    Partial<Pick<ProductionContext, "businessNiche" | "businessDescription">>,
+    Partial<Pick<ProductionContext, "businessNiche" | "businessDescription" | "keyword">>,
   evidence: ArticleEvidence | undefined
 ): GateContext {
   return {
@@ -1663,6 +1736,7 @@ export function gateContextFor(
         ].join("\n")
       : "",
     comparison: production.topicIntent === "comparison",
+    keyword: production.keyword,
   };
 }
 
@@ -1778,6 +1852,7 @@ async function auditArticle(
       businessName: production.businessName,
       websiteUrl: production.websiteUrl,
       firstHandFacts: production.firstHandFacts || undefined,
+      businessProfile: [production.businessNiche, production.businessDescription].filter(Boolean).join("\n") || undefined,
       evidence: researchOf(ctx.outputs).evidence,
     },
     agentCtx,

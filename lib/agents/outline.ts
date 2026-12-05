@@ -122,7 +122,7 @@ function serpSection(serp: OutlineSerpContext): string {
 
 export const outlineAgent: Agent<OutlineInput, OutlineOutput> = {
   name: "outline",
-  version: 6,
+  version: 7,
   inputSchema: OutlineInput,
   outputSchema: OutlineOutput,
 

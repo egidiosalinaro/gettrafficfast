@@ -20,6 +20,7 @@ import { BUSINESS_READ_TOOLS } from "./read-business";
 import { INTEGRATION_READ_TOOLS } from "./read-integrations";
 import { BILLING_READ_TOOLS } from "./read-billing";
 import { ARTICLE_PRODUCE_TOOLS } from "./articles-produce";
+import { ARTICLE_VERSION_TOOLS } from "./article-versions";
 import { PROVIDER_COMPARISON_TOOLS } from "./read-provider-comparison";
 import { INDEX_STATUS_TOOLS } from "./index-status";
 import { ARTICLE_PUSH_TOOLS } from "./article-pushes";
@@ -79,6 +80,7 @@ export const TOOLS: ToolRegistry = createRegistry([
   ...INTEGRATION_READ_TOOLS,
   ...BILLING_READ_TOOLS,
   ...ARTICLE_PRODUCE_TOOLS,
+  ...ARTICLE_VERSION_TOOLS,
   ...PROVIDER_COMPARISON_TOOLS,
   ...INDEX_STATUS_TOOLS,
   ...ARTICLE_PUSH_TOOLS,

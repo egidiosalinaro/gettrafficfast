@@ -62,7 +62,7 @@ describe("confirm before a rewrite", () => {
   });
 
   it("says what a rewrite of a live article does", () => {
-    expect(regenerateQuestion("published")).toBe("This rewrites the published article. Continue?");
+    expect(regenerateQuestion("published")).toBe("This writes a new version for you to review. Your live page does not change until you publish it. Continue?");
     expect(regenerateQuestion("generated")).toMatch(/rewrites the article from scratch/);
   });
 
@@ -79,7 +79,7 @@ describe("confirm before a rewrite", () => {
     expect(idle).not.toContain("Continue?");
 
     const asking = renderToStaticMarkup(<InlineConfirmView step="confirming" {...props} />);
-    expect(asking).toContain("This rewrites the published article. Continue?");
+    expect(asking).toContain("This writes a new version for you to review. Your live page does not change until you publish it. Continue?");
     expect(asking).toContain("Rewrite it");
     expect(asking).toContain("Cancel");
     expect(asking).not.toContain(">Regenerate<");

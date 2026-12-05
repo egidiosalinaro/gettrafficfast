@@ -4,6 +4,8 @@ import { requestArticleGeneration } from "@/lib/articles/generate-now";
 import { publishArticleNow, type PublishIssue, type PublishNowResult } from "@/lib/articles/publish-now";
 import { resettleArticle } from "@/lib/articles/resettle";
 import { ArticleEdit, editArticle } from "@/lib/articles/edit";
+import { latestRevisionOf, revisionView } from "@/lib/articles/revisions";
+import { RevisionViewSchema } from "./article-versions";
 import { JobView, WaitSeconds, readJob, runJobWithin } from "./jobs";
 import { defineTool, ToolError } from "./tool";
 import { reportJobCost } from "./usage";
@@ -38,8 +40,17 @@ export const generateArticle = defineTool({
   name: "generate_article",
   title: "Generate an article",
   description:
-    "Writes one article on the calendar now, as Generate now / Regenerate does: research, outline, writing, the quality gates, then images (a durable job, several model calls). If a production job for it is already queued or running, reports that one instead of starting another. Answers with the job after waiting up to waitSeconds; it keeps running after that, and get_job says how it ended. Generating publishes nothing itself: the daily run publishes a generated article on its date (a published article's post is updated in place), and publish_article publishes it now.",
-  input: z.object({ articleId: ArticleId, waitSeconds: WaitSeconds }),
+    "Writes one article on the calendar now, as Generate now / Regenerate does: research, outline, writing, the quality gates (the fact gate among them), then images (a durable job, several model calls). instructions (optional, up to 2,000 characters) tell the writer what to change, what to keep and which facts to respect; they are guidance, never a source: a feature or figure is written only when Facts for articles, About you or the business profile state it. On a PUBLISHED article it never touches the live page: the rewrite becomes a new version waiting for the person (pendingRevision, with the checks it failed in holdReasons), shown in the article's modal as New version ready; apply_article_revision publishes it after the person's yes, discard_article_revision throws it away. If a production job for it is already queued or running, reports that one instead of starting another. Answers with the job after waiting up to waitSeconds; it keeps running after that, and get_job says how it ended (list_article_versions then shows the pending version). On an article not yet published, generating publishes nothing itself: the daily run publishes a generated article on its date, and publish_article publishes it now.",
+  input: z.object({
+    articleId: ArticleId,
+    instructions: z
+      .string()
+      .trim()
+      .max(2000, "instructions are at most 2,000 characters.")
+      .optional()
+      .describe("What the person wants from this rewrite: what to change, what to keep, facts to respect. Guidance for the writer, never a source of facts."),
+    waitSeconds: WaitSeconds,
+  }),
   output: z.object({
     jobId: z.string().nullable(),
     status: z.string().describe("The job's status: pending, running, completed or failed."),
@@ -48,7 +59,11 @@ export const generateArticle = defineTool({
     articleStatus: z
       .string()
       .nullable()
-      .describe("The article's status now: generating, generated, needs_review (the gates want a look), failed, …"),
+      .describe("The article's status now: generating, generated, needs_review (the gates want a look), failed, …; a published article being rewritten reads generating, then published again."),
+    revision: z.boolean().describe("True when the article is published: the rewrite becomes a version waiting for the person, the live page is unchanged."),
+    pendingRevision: RevisionViewSchema.nullable().describe(
+      "The new version once it is written (status pending; holdReasons are the checks it failed), or still being written (status writing); a failed one says why in error. Null for an article not published."
+    ),
   }),
   scope: "write",
   paid: true,
@@ -61,8 +76,11 @@ export const generateArticle = defineTool({
       userId: ctx.userId,
       businessId: ctx.businessId,
       articleId: input.articleId,
+      instructions: input.instructions,
     });
     if (!started.ok) {
+      if (started.code === "invalid_input") throw new ToolError("invalid_input", started.error, 400);
+      if (started.code === "failed") throw new Error(started.error);
       if (started.code === "overlapping") {
         throw new ToolError(
           "invalid_state",
@@ -94,12 +112,18 @@ export const generateArticle = defineTool({
       .eq("business_id", ctx.businessId)
       .maybeSingle();
 
+    const revision = started.revision
+      ? await latestRevisionOf(admin, { userId: ctx.userId, businessId: ctx.businessId, articleId: input.articleId })
+      : null;
+
     return {
       jobId: started.jobId,
       status: job?.status ?? "running",
       alreadyRunning: started.alreadyRunning,
       job,
       articleStatus: (article?.status as string | undefined) ?? null,
+      revision: started.revision,
+      pendingRevision: revision ? revisionView(revision) : null,
     };
   },
 });
@@ -156,7 +180,7 @@ export const publishArticle = defineTool({
   name: "publish_article",
   title: "Publish an article",
   description:
-    "Publishes one generated article to the site's connected destination (WordPress, the webhook) now, as Publish does on the calendar; a published article is republished, updating its post. It writes to the customer's live site (as update_article does for a title): it needs the write scope and confirm: true, the person's yes to this publication. An article that fails the quality checks is moved to needs_review instead of being published; publishing one from needs_review overrides the checks and needs acknowledgeQualityIssues: true. Answers with the live URL.",
+    "Publishes one generated article to the site's connected destination (WordPress, the webhook) now, as Publish does on the calendar; a published article is republished, updating its post. It writes to the customer's live site (as update_article does for a title): it needs the write scope and confirm: true, the person's yes to this publication. An article that fails the quality checks is moved to needs_review instead of being published; publishing one from needs_review overrides the checks and needs acknowledgeQualityIssues: true. Republishing a published article sends its current version again; a rewritten version waiting for review is published with apply_article_revision instead. Answers with the live URL.",
   input: z.object({
     articleId: ArticleId,
     confirm: z
@@ -232,21 +256,22 @@ export const resettleArticleTool = defineTool({
 
 export const updateArticle = defineTool({
   name: "update_article",
-  title: "Edit an article's title and description",
+  title: "Edit an article's text, title and description",
   description:
-    "Changes a written or published article's title (the headline, the page's H1), its search title (the <title> search results show) and its meta description, as the article modal's Edit does. The current version is archived first (article_versions), the new one stored, and a published article's post is updated on the site's connected destination (the webhook: all three; WordPress with the post id: the headline and the description, WordPress building the search title from the headline unless an SEO plugin sets one). Where the destination cannot update the post (none connected, or a WordPress post without its id) the change is kept here and the answer says so in `destination` and `message`. The address (slug) never changes: it is the page's identity. It changes the customer's live site, so it needs the write scope and confirm: true, the person's yes to this change: ask them first. Use it when the person wants a title fixed now; overlapping articles are fixed by GetTrafficFast's own daily run and need no edit.",
+    "Changes a written or published article's title (the headline, the page's H1), its search title (the <title> search results show), its meta description and, with bodyMarkdown, its whole body (the person's own corrected text, pasted as Markdown or HTML), as the article modal's Edit does. A pasted body is applied as written after the same cleaning every article gets; the checks run on it (the fact gate among them: a feature, channel, integration, price or rating the site's Facts for articles, About you and business profile do not state, a company no source names) and their findings come back in warnings, for you to tell the person: they do not stop it. The current version is archived first (article_versions), the new one stored, and a published article's post is updated on the site's connected destination (the webhook: all three; WordPress with the post id: the headline and the description, WordPress building the search title from the headline unless an SEO plugin sets one). Where the destination cannot update the post (none connected, or a WordPress post without its id) the change is kept here and the answer says so in `destination` and `message`. The address (slug) never changes: it is the page's identity. It changes the customer's live site, so it needs the write scope and confirm: true, the person's yes to this change: ask them first. Use it when the person wants a title fixed now, or has a corrected text ready (theirs, or one you drafted with them from their facts): never tell them to edit their site by hand. restore_article_version puts back an earlier version instead; overlapping articles are fixed by GetTrafficFast's own daily run and need no edit.",
   input: z.object({
     articleId: ArticleId,
     title: ArticleEdit.shape.title,
     metaTitle: ArticleEdit.shape.metaTitle,
     metaDescription: ArticleEdit.shape.metaDescription,
+    bodyMarkdown: ArticleEdit.shape.bodyMarkdown,
     confirm: z
       .literal(true, { error: "confirm must be true: this changes the article on the live site." })
       .describe("Must be true: the person's yes to changing this article on their live site."),
   }),
   output: z.object({
     articleId: z.string(),
-    changed: z.array(z.enum(["title", "metaTitle", "metaDescription"])).describe("The fields that changed."),
+    changed: z.array(z.enum(["title", "metaTitle", "metaDescription", "body"])).describe("The fields that changed."),
     title: z.string(),
     metaTitle: z.string().nullable(),
     metaDescription: z.string().nullable(),
@@ -257,6 +282,9 @@ export const updateArticle = defineTool({
       ),
     destinationType: z.string().nullable(),
     message: z.string().describe("What happened, in the words the screen uses."),
+    warnings: z
+      .array(z.string())
+      .describe("What the checks found in a pasted body, in words (applied all the same: it is the person's text). Tell the person; empty when nothing was found or no body was given."),
   }),
   scope: "write",
   publishes: true,
