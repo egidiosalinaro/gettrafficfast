@@ -183,6 +183,7 @@ describe("GET /api/results", () => {
             "traffic": {
               "clicks": null,
               "impressions": null,
+              "position": null,
               "windowDays": 28,
             },
           },
@@ -214,6 +215,7 @@ describe("GET /api/results", () => {
             "traffic": {
               "clicks": null,
               "impressions": null,
+              "position": null,
               "windowDays": 28,
             },
           },
@@ -250,6 +252,7 @@ describe("GET /api/results", () => {
             "traffic": {
               "clicks": 13,
               "impressions": 320,
+              "position": 8.1,
               "windowDays": 28,
             },
           },

@@ -390,6 +390,11 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
           Growth puts this week next to the week before: your replies on X, Google, and AI answers. Each number says
           where it comes from.
         </P>
+        <P>
+          Under Google, <Strong>Top searches on Google</Strong> lists what people typed when Google showed your site:
+          each search with its impressions, clicks and position, and the article or page it lands on. Open an article
+          to see the searches that show it. An agent reads the same list with get_search_queries.
+        </P>
       </Section>
 
       <Section id="how-we-measure" title="How we measure">
@@ -409,6 +414,11 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
               Positions are Google&apos;s average from Search Console, weighted by impressions, to one decimal. Without
               Search Console, a position GTF read from a results page itself, marked as such. The two are never mixed
               in one line.
+            </li>
+            <li>
+              Searches come from Search Console too, read with the daily sync for the last 7 and 28 settled days.
+              Google does not list rare searches, to protect privacy, so the searches add up to fewer impressions and
+              clicks than the page totals. Before the first sync, the list says so; it never shows zero searches.
             </li>
             <li>
               Pages on Google come from Google&apos;s URL Inspection, in Google&apos;s own words. A page never checked

@@ -6,6 +6,7 @@ import { ChevronDown, ExternalLink } from "lucide-react";
 import { ArticleResults } from "@/components/results/article-results";
 import { TrafficChart } from "@/components/results/traffic-chart";
 import { PeriodSwitch } from "@/components/growth/period-switch";
+import { TopSearches } from "@/components/growth/top-searches";
 import { PlacesLine } from "@/components/visibility/places-line";
 import { NotMeasured } from "@/components/visibility/primitives";
 import { engineLabel } from "@/lib/domain/operating-loop";
@@ -473,6 +474,7 @@ export function GrowthView({ growth, results }: { growth: GrowthSummary; results
         <GoogleBlock google={growth.google} days={days} />
         <AiBlock ai={growth.ai} days={days} />
       </div>
+      {growth.google.connection.status !== "absent" && <TopSearches days={days} />}
       {results && <ByArticle results={results} />}
       <div className="flex justify-center">
         <Link href={HOW_WE_MEASURE_HREF} className="inline-flex min-h-11 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">

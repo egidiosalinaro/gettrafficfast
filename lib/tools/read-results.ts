@@ -50,9 +50,10 @@ const ArticleResultView = z.object({
   }),
   rankSource: z.enum(["search_console", "serp"]).nullable().describe("search_console: Google's average position; serp: one scraped results page."),
   traffic: z.object({
-    impressions: z.number().nullable().describe("Counted by Search Console; null when it is not connected, never 0 for that."),
+    impressions: z.number().nullable().describe("This article's page, counted by Search Console over the window (every search, anonymised ones included); null when it is not connected, never 0 for that."),
     clicks: z.number().nullable(),
-    windowDays: z.number(),
+    position: z.number().nullable().describe("Google's average position for this page over the window, weighted by impressions; null with no impression or not connected."),
+    windowDays: z.number().describe("The settled days ending on searchConsole.lastSyncedOn: 28, or 7 when asked."),
   }),
   citations: z.object({
     probes: z.number(),
@@ -66,8 +67,13 @@ export const getResults = defineTool({
   name: "get_results",
   title: "Get results",
   description:
-    "What the site's published articles achieved, as the Results screen shows it: each article's position (Search Console's average when connected, else a scraped results page; null = not ranking or never measured), its Search Console clicks and impressions over 28 days (null = not connected), and its AI citations per engine, plus the totals, the per-day traffic series and the Search Console connection. Citations are sampled and per engine, never averaged.",
-  input: z.object({}),
+    "What the site's published articles achieved, per article (not only totals), as the Results screen shows it: each article's position (Search Console's average when connected, else a scraped results page; null = not ranking or never measured), its own Search Console impressions, clicks and impression-weighted average position over the last 28 (default) or 7 settled days (`days`; null = not connected), and its AI citations per engine, plus the totals, the per-day traffic series and the Search Console connection. Which searches bring those impressions, per article and per page, is get_search_queries. Citations are sampled and per engine, never averaged.",
+  input: z.object({
+    days: z
+      .union([z.literal(7), z.literal(28)])
+      .default(28)
+      .describe("Each article's traffic window: the last 28 settled days (default, as the screen) or 7."),
+  }),
   output: z.object({
     articles: z.array(ArticleResultView),
     totals: z.object({
@@ -92,13 +98,14 @@ export const getResults = defineTool({
   }),
   scope: "read",
   paid: false,
-  async handler(ctx) {
-    const view = await loadResults(ctx.client, ctx.businessId);
+  async handler(ctx, input) {
+    const view = await loadResults(ctx.client, ctx.businessId, { trafficDays: input.days });
     const t = view.totals;
     // Per engine only: the pooled rates (per article and in totals) are not copied.
     return {
       articles: view.articles.map((article) => ({
         ...article,
+        traffic: { ...article.traffic, position: article.traffic.position ?? null },
         citations: {
           probes: article.citations.probes,
           cited: article.citations.cited,

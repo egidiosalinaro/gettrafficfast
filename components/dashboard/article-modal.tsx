@@ -32,6 +32,7 @@ import { ARTICLE_STATUS_LABEL, Article, regenerateQuestion } from "./article-car
 import { articleDateLine } from "./calendar-model";
 import { IndexStatusLine } from "./index-status-line";
 import { ArticlePushPanel } from "./article-push-panel";
+import { ArticleSearches } from "./article-searches";
 
 /**
  * Why a publish did not happen. Publishing can refuse for reasons that have
@@ -261,6 +262,9 @@ export function ArticleModal({
 
         {article.status === "published" && article.publishedUrl && (
           <IndexStatusLine key={`index-${article.id}`} articleId={article.id} />
+        )}
+        {article.status === "published" && article.publishedUrl && (
+          <ArticleSearches key={`searches-${article.id}`} articleId={article.id} />
         )}
         {article.status === "published" && article.publishedUrl && (
           <ArticlePushPanel key={`push-${article.id}`} articleId={article.id} />

@@ -14,6 +14,7 @@ import { CONTENT_READ_TOOLS } from "./read-content";
 import { KEYWORD_READ_TOOLS } from "./read-keywords";
 import { VISIBILITY_READ_TOOLS } from "./read-visibility";
 import { RESULTS_READ_TOOLS } from "./read-results";
+import { SEARCH_QUERY_TOOLS } from "./read-search-queries";
 import { GROWTH_READ_TOOLS } from "./read-growth";
 import { BUSINESS_READ_TOOLS } from "./read-business";
 import { INTEGRATION_READ_TOOLS } from "./read-integrations";
@@ -73,6 +74,7 @@ export const TOOLS: ToolRegistry = createRegistry([
   ...VISIBILITY_READ_TOOLS,
   ...GROWTH_READ_TOOLS,
   ...RESULTS_READ_TOOLS,
+  ...SEARCH_QUERY_TOOLS,
   ...BUSINESS_READ_TOOLS,
   ...INTEGRATION_READ_TOOLS,
   ...BILLING_READ_TOOLS,

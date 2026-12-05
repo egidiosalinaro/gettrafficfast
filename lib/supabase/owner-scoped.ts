@@ -63,6 +63,8 @@ export const OWNED_TABLES: ReadonlySet<string> = new Set([
   "placement_targets",
   "placements",
   "publish_attempts",
+  // Google's searches per page, 7 and 28 days (lib/analytics/search-queries.ts).
+  "search_queries",
   // Read for the second near-duplicate signal (lib/keywords/overlap.ts).
   "serp_snapshots",
   "subscriptions",

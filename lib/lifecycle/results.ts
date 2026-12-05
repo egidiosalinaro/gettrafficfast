@@ -121,12 +121,20 @@ export interface TrafficPoint {
   capturedOn: string;
   impressions: number;
   clicks: number;
+  /** Google's average position that day; absent when not read. */
+  position?: number | null;
 }
 
 export interface TrafficSummary {
   /** Null when Search Console is not connected, never 0: they differ. */
   impressions: number | null;
   clicks: number | null;
+  /**
+   * Google's average position over the window, weighted by each day's
+   * impressions; null with no impression (or not connected). Absent where a
+   * caller built the summary by hand.
+   */
+  position?: number | null;
   windowDays: number;
 }
 
@@ -138,16 +146,27 @@ export interface TrafficSummary {
 export function summarizeTraffic(
   points: TrafficPoint[],
   windowDays = TREND_WINDOW_DAYS,
-  today = new Date()
+  today = new Date(),
+  settledThrough: string | null = null
 ): TrafficSummary {
   if (points.length === 0) {
-    return { impressions: null, clicks: null, windowDays };
+    return { impressions: null, clicks: null, position: null, windowDays };
   }
-  const cutoff = new Date(today.getTime() - windowDays * 86_400_000).toISOString().slice(0, 10);
+  // With the newest settled day known, the window is the `windowDays` days
+  // ending on it (Google's last two or three days are not in yet, and
+  // counting them would shrink a 7-day window to four). Without it, the
+  // days back from today.
+  const cutoff = settledThrough
+    ? new Date(new Date(`${settledThrough}T00:00:00Z`).getTime() - (windowDays - 1) * 86_400_000).toISOString().slice(0, 10)
+    : new Date(today.getTime() - windowDays * 86_400_000).toISOString().slice(0, 10);
   const inWindow = points.filter((p) => p.capturedOn >= cutoff);
+  const impressions = inWindow.reduce((sum, p) => sum + p.impressions, 0);
+  const weighted = inWindow.reduce((sum, p) => sum + (typeof p.position === "number" ? p.position * p.impressions : 0), 0);
+  const positioned = inWindow.reduce((sum, p) => sum + (typeof p.position === "number" ? p.impressions : 0), 0);
   return {
-    impressions: inWindow.reduce((sum, p) => sum + p.impressions, 0),
+    impressions,
     clicks: inWindow.reduce((sum, p) => sum + p.clicks, 0),
+    position: positioned > 0 ? Math.round((weighted / positioned) * 10) / 10 : null,
     windowDays,
   };
 }

@@ -70,7 +70,7 @@ const AREAS: ReadonlyArray<{ id: string; title: string; note: string; match: Reg
     id: "google",
     title: "Google and results",
     note: "Search Console, indexing, and the week's numbers.",
-    match: /search_console|index_status|inspect_url|^get_growth$|^get_results$/,
+    match: /search_console|search_queries|index_status|inspect_url|^get_growth$|^get_results$/,
   },
   {
     id: "integrations",

@@ -17,7 +17,9 @@ UI: **Settings → Connections** (`/settings/integrations`; the path is kept
 because Google's consent screen and the emails return to it) →
 `/settings/integrations/wordpress`, `/settings/integrations/webhook`, and
 `/settings/integrations/search-console`, each with "‹ Connections" at the top.
-Since 2026-11-14 the page is three groups: **Google** (Search Console),
+Since 2026-11-14 the page is three groups: **Google** (Search Console;
+what it is read for, pages, articles and searches per page, is
+`docs/ANALYTICS.md`),
 **X** (since 2026-11-24 no switch: the X features run for every site when
 the platform has the X API on; the card says so and holds the site's X
 account, `voice_settings.xHandle`, saved through the partial

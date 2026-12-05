@@ -215,14 +215,14 @@ export const WEEKLY_REVIEW: PromptDefinition<typeof weeklyArgs> = {
   name: "weekly_review",
   title: "Review my week",
   description:
-    "Growth and Content, on Sunday: replies on X, Google and AI answers (per engine, sampled) against the period before, then the next topics to keep or remove.",
+    "Growth and Content, on Sunday: replies on X, Google (with the searches behind it) and AI answers (per engine, sampled) against the period before, then the next topics to keep or remove.",
   arguments: [
     { name: "days", description: "The period: 7 (default) or 28 days, compared with the same length before.", required: false },
     { name: "topics", description: "How many next topics to go through, 1 to 20 (default 5).", required: false },
     SITE_ARGUMENT,
   ],
   args: weeklyArgs,
-  uses: ["whoami", "set_default_site", "get_growth", "list_ai_answers", "get_content", "delete_keywords"],
+  uses: ["whoami", "set_default_site", "get_growth", "get_search_queries", "list_ai_answers", "get_content", "delete_keywords"],
   render({ days, topics, site }, caller) {
     const topicCount = topics ?? 5;
     return [
@@ -242,11 +242,13 @@ export const WEEKLY_REVIEW: PromptDefinition<typeof weeklyArgs> = {
       "   - Google: impressions, clicks and average position (lower is better; a positive change moved up the page), and the day the data is settled through. If previous is null, say there is no comparison yet. Pages on Google: indexed of checked, never \"not indexed\" for a page not checked.",
       "   - AI answers: one line per engine, cited of readable answers this period and the period before (e.g. \"perplexity: 2 of 9, before 1 of 8\"). With no readable answer, \"not measured\". Unreadable answers are left out, not \"not cited\".",
       "",
-      `2. Call list_ai_answers with days ${days}. Quote at most three answers worth seeing: where the site was cited, or where other pages were cited instead (name them). Give the engine, the question and the day.`,
+      `2. If Search Console is connected, call get_search_queries with days ${days}. Name the searches that bring the most impressions and clicks, each with its position and the page or article it lands on, and one or two searches with many impressions but few clicks or a position past 10 (room to grow). If its state is not ready, say why in its words (not connected, no report yet), never \"no searches\". Google's data: 2 to 3 days late, rare searches not listed.`,
       "",
-      `3. Call get_content with topics ${topicCount}. One line per article of the week, its status in the tool's words (a waiting one says why). Then the next topics, in the order Autopilot picks them, each with its source. For each topic ask me: keep or remove. Remove is delete_keywords with its id, only after my yes (it deletes the topic); keep needs nothing.`,
+      `3. Call list_ai_answers with days ${days}. Quote at most three answers worth seeing: where the site was cited, or where other pages were cited instead (name them). Give the engine, the question and the day.`,
       "",
-      "4. End with three lines: what grew, what did not, one thing for next week. No causes the numbers do not show.",
+      `4. Call get_content with topics ${topicCount}. One line per article of the week, its status in the tool's words (a waiting one says why). Then the next topics, in the order Autopilot picks them, each with its source. For each topic ask me: keep or remove. Remove is delete_keywords with its id, only after my yes (it deletes the topic); keep needs nothing.`,
+      "",
+      "5. End with three lines: what grew, what did not, one thing for next week. No causes the numbers do not show.",
     ].join("\n");
   },
 };

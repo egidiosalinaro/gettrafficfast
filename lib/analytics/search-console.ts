@@ -2,6 +2,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { decryptSecret, encryptSecret } from "@/lib/integrations/crypto";
 import type { AnalyticsQueryRow, AnalyticsRow } from "@/lib/providers/analytics/types";
 import { refreshAccessToken, SearchConsoleProvider } from "@/lib/providers/analytics/search-console";
+import { normalizeUrl } from "./url";
+import { buildQuerySnapshot, QUERY_WINDOWS, replaceQuerySnapshot, settledWindow } from "./search-queries";
+
+export { normalizeUrl };
 
 /**
  * Search Console ingestion.
@@ -99,19 +103,6 @@ export async function saveConnection(params: {
     { onConflict: "business_id,provider" }
   );
   if (error) throw new Error(`analytics connection upsert failed: ${error.message}`);
-}
-
-/** Comparable form of a URL: no scheme case, no trailing slash, no query. */
-export function normalizeUrl(url: string): string {
-  const trimmed = url.trim();
-  if (!trimmed) return "";
-  try {
-    const parsed = new URL(trimmed);
-    const path = parsed.pathname.replace(/\/+$/, "");
-    return `${parsed.hostname.toLowerCase().replace(/^www\./, "")}${path}`.toLowerCase();
-  } catch {
-    return trimmed.replace(/\/+$/, "").toLowerCase();
-  }
 }
 
 export interface DailyArticleMetrics {
@@ -225,16 +216,34 @@ export function groupQueriesByArticle(
 
 /** The 28 settled days ending on `endDate`, inclusive. */
 export function queryWindow(endDate: string): { startDate: string; endDate: string } {
-  const start = new Date(new Date(`${endDate}T00:00:00Z`).getTime() - (QUERY_WINDOW_DAYS - 1) * 86_400_000);
-  return { startDate: start.toISOString().slice(0, 10), endDate };
+  return settledWindow(endDate, QUERY_WINDOW_DAYS);
 }
 
+export type QueryIngestResult =
+  | {
+      status: "ingested";
+      rows: number;
+      stored: number;
+      /** The site's (page, query) snapshot per window: rows stored, or why not (lib/analytics/search-queries.ts). */
+      snapshots: Record<string, number | { error: string }>;
+    }
+  | { status: "failed"; error: string };
+
 /**
- * Pulls which searches showed each published article over the last 28
- * settled days and stores them in `content_queries` (one row per article and
- * query, replaced on every pull; `period_end` names the window). Free: one
- * Search Console request per site per day. Best-effort: a failure here is
- * returned, never thrown, so the page-level numbers above still land.
+ * Pulls which searches showed the site and stores them twice:
+ *
+ * - `content_queries`: per published article and query over the last 28
+ *   settled days (Push page 3), replaced on every pull; `period_end` names
+ *   the window.
+ * - `search_queries`: the site's snapshot per page and query, every page
+ *   Google returned (article or not), for the 28 and the 7 settled days,
+ *   each window's previous snapshot replaced (`replaceQuerySnapshot`).
+ *
+ * Free and bounded: two Search Console requests per site per ingest (the
+ * 28-day report feeds both tables; the 7-day one only the snapshot), each one
+ * page of at most Google's 25,000 rows. Best-effort: a failure here is
+ * returned, never thrown, so the page-level numbers above still land, and a
+ * failed 7-day report does not lose the 28-day one.
  */
 export async function ingestSearchConsoleQueries(params: {
   supabase: SupabaseClient;
@@ -242,12 +251,16 @@ export async function ingestSearchConsoleQueries(params: {
   provider: Pick<SearchConsoleProvider, "queries">;
   articles: Array<{ id: string; publishedUrl: string }>;
   endDate: string;
-}): Promise<{ status: "ingested"; rows: number; stored: number } | { status: "failed"; error: string }> {
+}): Promise<QueryIngestResult> {
   const { supabase, connection, articles } = params;
   if (!connection.siteUrl) return { status: "failed", error: "no property selected" };
+  const siteUrl = connection.siteUrl;
+  const businessId = connection.businessId;
   const window = queryWindow(params.endDate);
+  const warn = (error: string, days: number) =>
+    console.warn(JSON.stringify({ level: "warn", event: "search_console.queries_failed", business_id: businessId, days, error: error.slice(0, 300) }));
   try {
-    const rows = await params.provider.queries({ siteUrl: connection.siteUrl, ...window });
+    const rows = await params.provider.queries({ siteUrl, ...window });
     const grouped = groupQueriesByArticle(rows, articles);
     const now = new Date().toISOString();
     for (let i = 0; i < grouped.length; i += 1000) {
@@ -268,10 +281,32 @@ export async function ingestSearchConsoleQueries(params: {
       );
       if (error) throw new Error(`content_queries upsert failed: ${error.message}`);
     }
-    return { status: "ingested", rows: rows.length, stored: grouped.length };
+
+    const snapshots: Record<string, number | { error: string }> = {};
+    // A snapshot belongs to a site: a connection without one (never written
+    // since connections are keyed by site) stores none.
+    for (const days of businessId ? QUERY_WINDOWS : []) {
+      const span = settledWindow(params.endDate, days);
+      try {
+        const source = days === QUERY_WINDOW_DAYS ? rows : await params.provider.queries({ siteUrl, ...span });
+        snapshots[String(days)] = await replaceQuerySnapshot({
+          supabase,
+          userId: connection.userId,
+          businessId: businessId as string,
+          days,
+          window: span,
+          rows: buildQuerySnapshot(source, articles),
+        });
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        warn(error, days);
+        snapshots[String(days)] = { error };
+      }
+    }
+    return { status: "ingested", rows: rows.length, stored: grouped.length, snapshots };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
-    console.warn(JSON.stringify({ level: "warn", event: "search_console.queries_failed", business_id: connection.businessId, error: error.slice(0, 300) }));
+    warn(error, QUERY_WINDOW_DAYS);
     return { status: "failed", error };
   }
 }

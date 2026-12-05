@@ -219,6 +219,63 @@ After each ingest, the daily cron and the first-connect job also measure
 the pushes whose +14 or +28 window the new days cover
 (`measureDuePushes`): stored rows only, nothing asked of Google.
 
+## Searches per page (2026-12-05)
+
+A paying customer's agent, through the MCP, concluded "GTF gives only
+totals": `content_queries` kept only the rows of published articles, folded
+per article, and no tool or screen read it. Search Console's per-query
+detail (which searches bring impressions and clicks, at what position, on
+which page) is now stored and shown.
+
+**What is stored.** `search_queries` (migration
+`20261205110000_search_queries.sql`): one snapshot per site and window, the
+last **28** and the last **7** settled days ending on the ingest window's
+last day. One row per `(page, query)` Google returned, every page of the
+property, article or not: `page` as Google wrote it, `query` lowercased and
+trimmed (rows this merges are summed, the position weighted by
+impressions), `article_id` when the page is a published article of the site
+(matched with `normalizeUrl`, now in `lib/analytics/url.ts`, as the daily
+rows are), `impressions`, `clicks`, `ctr` (null with no impression),
+`position` (impression-weighted, null with no impression), `period_start`,
+`period_end`, `captured_at`. Primary key `(business_id, window_days, page,
+query)`; RLS on, the owner selects, the service role writes; in
+`OWNED_TABLES`.
+
+**How often, what it costs.** With every ingest (the daily cron at 07:00
+UTC, the first-connect job, `sync_search_console`, Growth opened with a
+stale watermark): `ingestSearchConsoleQueries` now makes at most two
+`["page", "query"]` requests per site, the 28-day one (which also feeds
+`content_queries`, unchanged) and a 7-day one. Free, each one page of at
+most 25,000 rows, the largest first. `replaceQuerySnapshot` upserts the
+window's rows with the pull's `captured_at`, then deletes the rows an older
+pull left, so a search that stopped appearing goes away and the table holds
+one snapshot per window per site. A failure is logged
+(`search_console.queries_failed`, with `days`) and returned in the ingest
+result (`queries.snapshots`), never thrown: the page numbers still land, and
+a failed 7-day report keeps the 28-day one. Like the rest of the ingest, it
+needs at least one published article (a site with none is skipped).
+
+**How it is read.** `loadSearchQueries` (`lib/analytics/search-queries.ts`;
+the filters, sorting and per-page sums pure in `summarizeSearchQueries` and
+`aggregateByPage`) through the caller's client: `GET /api/search-queries`
+(Growth → Google → "Top searches on Google", the article modal's "Searches
+that show this article") and the `get_search_queries` tool. `state` is
+`not_connected`, `no_property`, `no_snapshot` (connected, the first report
+comes with the next ingest) or `ready`; without a report `matching` and
+`totals` are null, never 0. An article with no row in an existing report is
+`ready` with `matching: 0`: Google listed no search for it. Every answer
+carries the note that it is Google's data, about 2 to 3 days late, and that
+Google never lists the rare searches it anonymises, so the listed searches
+add up to fewer impressions than the page totals in `content_metrics`.
+
+**Per article, per window.** `get_results` takes `days` (28 default, or 7):
+each article's impressions and clicks over that many settled days, and its
+impression-weighted average position (`traffic.position`, null with no
+impression). Since this change the window of every article's traffic
+(Results, Growth → By article, `get_results`) ends on the connection's
+newest settled day (`lastSyncedOn`) instead of today, so "28 days" counts 28
+days Google has settled rather than about 25.
+
 ## Indexing status (2026-11-12)
 
 ### Why it exists: the redirect email

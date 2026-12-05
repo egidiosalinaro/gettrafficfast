@@ -206,7 +206,9 @@ lib/tools/article-pushes.ts         list_article_pushes, push_article, resolve_a
 ```
 
 Migration `20261115110000_article_pushes.sql`: `content_queries` (the
-queries per article, docs/ANALYTICS.md "Queries per article") and
+queries per article, docs/ANALYTICS.md "Queries per article"; the site's
+searches per page, for people and agents, are `search_queries`, docs/ANALYTICS.md
+"Searches per page") and
 `article_pushes`; additive, no drop, RLS on both (the owner selects, the
 service role writes).
 

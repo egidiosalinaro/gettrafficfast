@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FakeSupabase } from "../support/fake-supabase";
 import { apiCaller } from "./support";
-import { ART_A1, ART_A3, readSeed } from "./read-support";
+import { A, ART_A1, ART_A3, readSeed } from "./read-support";
 
 /**
  * `get_results`, as an API-key caller on site A with the read scope only:
@@ -28,6 +28,19 @@ afterEach(() => {
 });
 
 describe("get_results", () => {
+  it("gives each article its own traffic and average position over 7 settled days when asked", async () => {
+    db.tables.content_metrics.push({ ...A, article_id: ART_A1, captured_on: "2026-10-25", source: "search_console", position: 20, impressions: 100, clicks: 1 });
+    const caller = apiCaller(db, { scopes: ["read"] });
+    const month = await runTool(caller, "get_results", {});
+    const week = await runTool(caller, "get_results", { days: 7 });
+    if (!month.ok || !week.ok) throw new Error("get_results failed");
+    // 28 settled days ending on the watermark (Nov 6) take both days; 7 only Nov 5.
+    expect((month.output as Record<string, any>).articles[0].traffic).toEqual({ impressions: 300, clicks: 10, position: 11, windowDays: 28 }); // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect((week.output as Record<string, any>).articles[0].traffic).toEqual({ impressions: 200, clicks: 9, position: 6.5, windowDays: 7 }); // eslint-disable-line @typescript-eslint/no-explicit-any
+    // Not connected: null, never 0.
+    expect((week.output as Record<string, any>).articles[1].traffic).toEqual({ impressions: null, clicks: null, position: null, windowDays: 7 }); // eslint-disable-line @typescript-eslint/no-explicit-any
+  });
+
   it("answers the Results screen's numbers, per engine and sampled", async () => {
     const caller = apiCaller(db, { scopes: ["read"] });
     const run = await runTool(caller, "get_results", {});

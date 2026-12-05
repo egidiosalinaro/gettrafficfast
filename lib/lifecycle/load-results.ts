@@ -91,7 +91,8 @@ export interface PublishedArticle {
  */
 export async function articleResults(
   supabase: SupabaseClient,
-  articles: readonly PublishedArticle[]
+  articles: readonly PublishedArticle[],
+  options: { trafficDays?: number; settledThrough?: string | null } = {}
 ): Promise<{ results: ArticleResult[]; traffic: TrafficPoint[] }> {
   if (articles.length === 0) return { results: [], traffic: [] };
   const ids = articles.map((a) => a.id);
@@ -129,6 +130,7 @@ export async function articleResults(
           capturedOn: row.captured_on as string,
           impressions: Number(row.impressions ?? 0),
           clicks: Number(row.clicks ?? 0),
+          position: point.position,
         },
       ]);
     } else {
@@ -158,7 +160,12 @@ export async function articleResults(
       publishedUrl: article.publishedUrl,
       rank: summarizeRank(series.points),
       rankSource: series.source,
-      traffic: summarizeTraffic(trafficByArticle.get(article.id) ?? []),
+      traffic: summarizeTraffic(
+        trafficByArticle.get(article.id) ?? [],
+        options.trafficDays,
+        undefined,
+        options.settledThrough ?? null
+      ),
       citations: summarizeCitations(citationsByArticle.get(article.id) ?? []),
       // Only when the article was pushed: the answer is unchanged otherwise.
       ...(pushes.get(article.id)?.line
@@ -189,7 +196,15 @@ export function emptyResults(searchConsole: SearchConsoleStatus = ABSENT_SEARCH_
 }
 
 /** The site's published articles, newest first, with their measurements. Throws when the articles cannot be read. */
-export async function loadResults(supabase: SupabaseClient, businessId: string): Promise<ResultsView> {
+/**
+ * `trafficDays` (default 28) is each article's traffic window, the settled
+ * days ending on the connection's newest day (`lastSyncedOn`).
+ */
+export async function loadResults(
+  supabase: SupabaseClient,
+  businessId: string,
+  options: { trafficDays?: number } = {}
+): Promise<ResultsView> {
   const [{ data: rows, error }, searchConsole] = await Promise.all([
     supabase
       .from("articles")
@@ -213,7 +228,10 @@ export async function loadResults(supabase: SupabaseClient, businessId: string):
     };
   });
 
-  const { results, traffic } = await articleResults(supabase, articles);
+  const { results, traffic } = await articleResults(supabase, articles, {
+    trafficDays: options.trafficDays,
+    settledThrough: searchConsole.lastSyncedOn,
+  });
   return {
     articles: results,
     totals: summarizeTotals(results),
