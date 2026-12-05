@@ -147,6 +147,9 @@ describe("dating at discovery, before the rules", () => {
   });
 
   it("rejects a 5 October X post found on 12 November as stale, without a model call", async () => {
+    // The steps read the clock: hold it on the day of discovery, or the post
+    // ages past the 60-day window as the calendar moves (2026-12-05).
+    vi.useFakeTimers({ now: FOUND_ON, toFake: ["Date"] });
     const fake = db();
     await discoverWith({
       supabase: fake as unknown as SupabaseClient,
@@ -171,6 +174,7 @@ describe("dating at discovery, before the rules", () => {
     expect(qualify).toMatchObject({ judged: 0 });
     expect(watched.calls()).toBe(0);
     expect(fake.tables.agent_runs).toHaveLength(0);
+    vi.useRealTimers();
   });
 
   it("dates an undated find through the platform's free API in the dates step, before the rules judge it", async () => {
