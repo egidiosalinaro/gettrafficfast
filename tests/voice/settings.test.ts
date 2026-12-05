@@ -26,7 +26,15 @@ describe("parseVoiceSettings", () => {
   it("defaults to a plain voice that claims nothing about the writer", () => {
     expect(parseVoiceSettings(null)).toEqual(DEFAULT_VOICE_SETTINGS);
     expect(parseVoiceSettings({})).toEqual(DEFAULT_VOICE_SETTINGS);
-    expect(DEFAULT_VOICE_SETTINGS).toEqual({ preset: "plain", person: "auto", aboutYou: "", articleFacts: "", instructions: "", dailyReplyGoal: null, xHandle: null, confirmedFacts: {} });
+    expect(DEFAULT_VOICE_SETTINGS).toEqual({ preset: "plain", person: "auto", aboutYou: "", articleFacts: "", instructions: "", dailyReplyGoal: null, xHandle: null, xPostsPerDay: 1, confirmedFacts: {} });
+  });
+
+  it("prepares one post of the site's own a day by default, 0 to 3, and refuses more", () => {
+    expect(DEFAULT_VOICE_SETTINGS.xPostsPerDay).toBe(1);
+    expect(parseVoiceSettings({ xPostsPerDay: 0 }).xPostsPerDay).toBe(0);
+    expect(parseVoiceSettings({ xPostsPerDay: 3 }).xPostsPerDay).toBe(3);
+    // Out of range falls back whole, like any value we do not know.
+    expect(parseVoiceSettings({ xPostsPerDay: 9, aboutYou: "x" })).toEqual(DEFAULT_VOICE_SETTINGS);
   });
 
   it("keeps a stored voice and falls back whole when a value is not one we know", () => {
@@ -38,6 +46,7 @@ describe("parseVoiceSettings", () => {
       instructions: "",
       dailyReplyGoal: null,
       xHandle: null,
+      xPostsPerDay: 1,
       confirmedFacts: {},
     });
     expect(parseVoiceSettings({ preset: "shouty" })).toEqual(DEFAULT_VOICE_SETTINGS);
@@ -154,6 +163,7 @@ describe("describeVoice", () => {
       instructions: "Never call it an AI agent.",
       dailyReplyGoal: null,
       xHandle: null,
+      xPostsPerDay: 1,
       confirmedFacts: {},
     }).join("\n");
     expect(lines).toContain("Casual:");

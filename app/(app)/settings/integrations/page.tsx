@@ -132,6 +132,7 @@ export default async function ConnectionsPage({
       analytics: (analytics ?? []).map((row) => ({ provider: row.provider as string, status: row.status as string })),
     });
     xHandle = voice.settings.xHandle;
+    posting.postsPerDay = voice.settings.xPostsPerDay;
     inferredHandle = inferred;
     hasBusiness = voice.hasBusiness;
   }
@@ -159,9 +160,10 @@ export default async function ConnectionsPage({
         <SectionHeading id="connections-x" title="X">
           Every day, GetTrafficFast looks on X for fresh posts about your topics. They arrive in your replies with a
           draft. The numbers of the replies you post there (views, likes, replies) are read once a day too, and the
-          link of a reply you mark as posted is found on X for you, once GTF knows your X account. GTF posts on X only
-          when you press Post on X (or confirm a post to your AI agent), from the X account you connect here for this
-          site; never on its own, and never anywhere else.
+          link of a reply you mark as posted is found on X for you, once GTF knows your X account. With an X account
+          connected here, GTF also prepares a post of your own each day, from your articles and replies, for you to
+          post, edit or skip on Today. GTF posts on X only when you press Post on X (or confirm a post to your AI
+          agent), from the X account you connect here for this site; never on its own, and never anywhere else.
         </SectionHeading>
         <XAccountCard
           saved={xHandle}

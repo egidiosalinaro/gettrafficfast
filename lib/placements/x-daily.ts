@@ -9,6 +9,7 @@ import { refreshXAccountMetrics, type AccountRefreshOutcome } from "./x-account"
 import { readXApiStatus } from "./x-budget";
 import { refreshXReplyMetrics, type MetricsRefreshOutcome } from "./x-metrics";
 import { backfillReferencedPosts, type ReferencedBackfillOutcome } from "./x-referenced";
+import { refreshXOwnPostMetrics, type OwnPostMetricsOutcome } from "@/lib/x-posts/metrics";
 
 /**
  * The daily X run (`/api/cron/x-posts`), whole: which sites take part, the
@@ -41,6 +42,8 @@ export interface XDailyOutcome {
   skipped?: string;
   sites: number;
   metrics: MetricsRefreshOutcome | { skipped: string };
+  /** The numbers of the site's own posts made from GTF's drafts (docs/X_POSTS.md); absent when the run stopped early. */
+  ownPosts?: OwnPostMetricsOutcome | { skipped: string };
   account: AccountRefreshOutcome | { skipped: string };
   /** The quoted and replied-to posts read for open posts that had none recorded; absent when the run stopped early. */
   referenced?: ReferencedBackfillOutcome | { skipped: string };
@@ -140,6 +143,13 @@ export async function runXDaily(params: {
     else logUnpaidSkip("x-posts", { user_id: site.user_id, business_id: site.id, reason: verdict });
   }
   const metrics = await refreshXReplyMetrics({ admin, client, businessIds: paying.map((site) => site.id), now });
+  // The site's own posts, read the same way (one batched lookup, under the cap). Never stops the run.
+  let ownPosts: XDailyOutcome["ownPosts"];
+  try {
+    ownPosts = await refreshXOwnPostMetrics({ admin, client, businessIds: paying.map((site) => site.id), now });
+  } catch (err) {
+    ownPosts = { skipped: err instanceof Error ? err.message.slice(0, 200) : String(err) };
+  }
   const account = await refreshXAccountMetrics({ admin, client, sites: paying, now });
   // What the open posts of the last 3 days quote and answer, where nothing
   // is recorded (x-referenced.ts): metered for the paying sites taking
@@ -187,5 +197,5 @@ export async function runXDaily(params: {
     search = counts;
   }
 
-  return { sites: sites.length, metrics, account, referenced, search };
+  return { sites: sites.length, metrics, ownPosts, account, referenced, search };
 }

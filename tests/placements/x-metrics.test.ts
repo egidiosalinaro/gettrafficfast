@@ -99,9 +99,15 @@ describe("the daily read", () => {
     expect(lookup).toHaveBeenCalledTimes(1);
     expect(again).toMatchObject({ considered: 2, alreadyToday: 2, asked: 0 });
 
-    // What the inbox reads back.
-    const latest = await loadReplyMetrics(db as never, SITE, ["a", "b"]);
-    expect(latest?.get("a")).toMatchObject({ day: "2026-11-11", impressions: 1234 });
+    // What the inbox reads back, on the same day (the read looks back from the clock).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      const latest = await loadReplyMetrics(db as never, SITE, ["a", "b"]);
+      expect(latest?.get("a")).toMatchObject({ day: "2026-11-11", impressions: 1234 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops at the cap without calling, and records nothing", async () => {

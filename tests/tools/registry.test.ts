@@ -149,7 +149,8 @@ describe("TOOLS", () => {
       const input = TOOLS.get(name)!.input as unknown as z.ZodObject;
       expect(input.safeParse({ confirm: false }).success, name).toBe(false);
     }
-    const allowed = ["add_x_post", "mark_reply_posted", "mark_original_post_published", "publish_article", "post_on_x"];
+    // The post drafts of the site's own are listed, edited and skipped by these; only post_on_x posts one.
+    const allowed = ["add_x_post", "mark_reply_posted", "mark_original_post_published", "publish_article", "post_on_x", "list_x_post_drafts", "edit_x_post_draft", "skip_x_post_draft"];
     expect(names.some((n) => /(^|_)(post|publish|send|tweet)(_|$)/.test(n) && !allowed.includes(n))).toBe(false);
   });
 

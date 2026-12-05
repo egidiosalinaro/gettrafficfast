@@ -732,7 +732,10 @@ so a stateless model does not converge on one shape, and the gate blocks the
 sales close and counts the tells of promotional writing. Owned-surface
 publishing and widening citation probing to placement URLs remain. The
 principle throughout: the product finds and writes, a person publishes. See
-`docs/PLACEMENTS.md`.
+`docs/PLACEMENTS.md`. Since 2026-12-05 the same holds for the site's own
+posts on X: a daily job drafts one per site with a connected X account, from
+the site's own material, and a person posts, edits or skips it on Today
+(`docs/X_POSTS.md`).
 
 ### 12.4 One login, several sites
 

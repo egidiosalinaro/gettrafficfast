@@ -3,6 +3,7 @@ import { xConnectPath } from "@/lib/integrations/x-connect";
 import { disconnectXAccount, loadXPostingAccount, xPostingAvailable } from "@/lib/integrations/x-posting";
 import { postReplyOnX, postStandaloneOnX, type PostReplyOnXResult } from "@/lib/placements/x-post";
 import { SITE_URL } from "@/lib/site";
+import { XPostDraftView, postXPostDraft } from "@/lib/x-posts/store";
 import { ReplyTarget } from "./replies";
 import { defineTool, ToolError } from "./tool";
 import { libRefusal } from "./write-guards";
@@ -25,6 +26,7 @@ import { libRefusal } from "./write-guards";
 
 const TargetId = z.string().uuid().describe("A reply target's id, from list_reply_inbox, whose post mentions or quotes the site's X account (xPostAllowed true).");
 const DraftId = z.string().uuid().describe("The draft to post, one of the target's.");
+const PostDraftId = z.string().uuid().describe("A post draft of the site's own (list_x_post_drafts, get_today's postOfTheDay) whose status is ready.");
 
 export const getXPostingAccount = defineTool({
   name: "get_x_posting_account",
@@ -54,8 +56,10 @@ export const getXPostingAccount = defineTool({
   },
 });
 
-function refusal(result: Extract<PostReplyOnXResult, { ok: false }>): ToolError {
+function refusal(result: Extract<PostReplyOnXResult, { ok: false }> | { ok: false; code: "invalid_input"; error: string }): ToolError {
   switch (result.code) {
+    case "invalid_input":
+      return new ToolError("invalid_input", result.error, 400);
     case "not_found":
       return new ToolError("not_found", result.error, 404);
     case "unavailable":
@@ -78,11 +82,12 @@ export const postOnX = defineTool({
   name: "post_on_x",
   title: "Post on X",
   description:
-    "Posts on X from the X account the person connected for this site, now: one call, one post, never on a schedule. Two forms. A reply: targetId and draftId, only for a target whose post mentions or quotes the site's account (xPostAllowed true; X refuses other replies); the draft's stored text goes out and the target is recorded as posted with the reply's real link. When X refuses the reply anyway, posted is false, reason is reply_not_allowed and intentUrl opens X with the reply typed in for the person to post (then mark_reply_posted). A post of the account's own: text only. Needs the publish scope and confirm: true, the person's yes to this exact post: ask before every call. Posts nowhere but X, and only from the connected account.",
+    "Posts on X from the X account the person connected for this site, now: one call, one post, never on a schedule. Three forms. A reply: targetId and draftId, only for a target whose post mentions or quotes the site's account (xPostAllowed true; X refuses other replies); the draft's stored text goes out and the target is recorded as posted with the reply's real link. When X refuses the reply anyway, posted is false, reason is reply_not_allowed and intentUrl opens X with the reply typed in for the person to post (then mark_reply_posted). A post of the account's own: postDraftId, a draft GTF prepared for the site (list_x_post_drafts; its stored text goes out and it is recorded as posted with its link), or text. Needs the publish scope and confirm: true, the person's yes to this exact post: ask before every call. Posts nowhere but X, and only from the connected account.",
   input: z.object({
     targetId: TargetId.optional(),
     draftId: DraftId.optional(),
-    text: z.string().trim().min(1).max(4000).optional().describe("A post of the account's own (not a reply). Leave out with targetId."),
+    postDraftId: PostDraftId.optional(),
+    text: z.string().trim().min(1).max(4000).optional().describe("A post of the account's own (not a reply). Leave out with targetId or postDraftId."),
     confirm: z
       .literal(true, { error: "confirm must be true: this posts on X, in public, from the person's account." })
       .describe("Must be true: the person said yes to this exact post."),
@@ -95,15 +100,25 @@ export const postOnX = defineTool({
     message: z.string().nullable(),
     intentUrl: z.string().nullable().describe("When posted is false: X's composer with the reply typed in, for the person to post."),
     target: ReplyTarget.nullable().describe("The reply target after posting (recorded as posted, with its link); null for a post of the account's own."),
+    postDraft: XPostDraftView.nullable().default(null).describe("With postDraftId: the draft after posting, recorded as posted with its link; null otherwise."),
   }),
   scope: "publish",
   paid: false,
   requiresSubscription: true,
-  owns: { targetId: "placement_targets", draftId: "placements" },
+  owns: { targetId: "placement_targets", draftId: "placements", postDraftId: "x_post_drafts" },
   async handler(ctx, input) {
     const reply = input.targetId !== undefined || input.draftId !== undefined;
-    if (reply && input.text !== undefined) {
-      throw new ToolError("invalid_input", "Give targetId and draftId for a reply, or text for a post of the account's own, not both.", 400);
+    const forms = [reply, input.postDraftId !== undefined, input.text !== undefined].filter(Boolean).length;
+    if (forms > 1) {
+      throw new ToolError("invalid_input", "Give one form: targetId and draftId for a reply, postDraftId for a post draft of the site's own, or text.", 400);
+    }
+    if (input.postDraftId !== undefined) {
+      const result = await postXPostDraft({ supabase: ctx.client, admin: ctx.admin(), userId: ctx.userId, businessId: ctx.businessId, draftId: input.postDraftId });
+      if (!result.ok) {
+        if (result.code === "invalid_input") throw refusal({ ok: false, code: "invalid_input", error: result.error });
+        throw refusal(result as Extract<PostReplyOnXResult, { ok: false }>);
+      }
+      return { posted: true, url: result.url, username: result.username, reason: null, message: null, intentUrl: null, target: null, postDraft: result.draft };
     }
     if (reply) {
       if (!input.targetId || !input.draftId) throw new ToolError("invalid_input", "A reply needs both targetId and draftId.", 400);
@@ -131,7 +146,7 @@ export const postOnX = defineTool({
       }
       throw refusal(result);
     }
-    if (input.text === undefined) throw new ToolError("invalid_input", "Give text, or targetId and draftId.", 400);
+    if (input.text === undefined) throw new ToolError("invalid_input", "Give text, postDraftId, or targetId and draftId.", 400);
     const result = await postStandaloneOnX({ admin: ctx.admin(), userId: ctx.userId, businessId: ctx.businessId, text: input.text });
     if (!result.ok) throw refusal(result);
     return { posted: true, url: result.url, username: result.username, reason: null, message: null, intentUrl: null, target: null };

@@ -9,6 +9,7 @@ import { BACKLINK_ARTICLE, backlinkArticleWorkflow } from "./workflows/backlink-
 import { X_DISCOVERY, xDiscoveryWorkflow } from "./workflows/x-discovery";
 import { xCloseTrialWorkflow } from "./workflows/x-close-trial";
 import { PUSH_ARTICLE, pushArticleWorkflow } from "./workflows/push-article";
+import { X_OWN_POST, xOwnPostWorkflow } from "./workflows/x-own-post";
 
 /**
  * Every workflow the platform can execute. Adding one (research-business,
@@ -26,6 +27,7 @@ const WORKFLOWS: Workflow[] = [
   xDiscoveryWorkflow,
   xCloseTrialWorkflow,
   pushArticleWorkflow,
+  xOwnPostWorkflow,
 ];
 
 const BY_TYPE = new Map(WORKFLOWS.map((w) => [w.type, w]));
@@ -54,8 +56,9 @@ export function workflowTypes(): string[] {
  * its `close` step searches the accounts the site replies to most. The
  * retired `x-close-trial` type does nothing and is not here.
  * Push page 3 (`push-article`) asks the model for a title and links.
+ * The day's posts of the site's own on X (`x-own-post`) are one model call each.
  */
-const LLM_BOUND = new Set<string>([PRODUCE_ARTICLE, REFRESH_ARTICLE, PLACEMENT_DISCOVERY, PLACEMENT_DRAFT, BACKLINK_ARTICLE, X_DISCOVERY, PUSH_ARTICLE]);
+const LLM_BOUND = new Set<string>([PRODUCE_ARTICLE, REFRESH_ARTICLE, PLACEMENT_DISCOVERY, PLACEMENT_DRAFT, BACKLINK_ARTICLE, X_DISCOVERY, PUSH_ARTICLE, X_OWN_POST]);
 
 export function isLlmBoundJob(type: string): boolean {
   return LLM_BOUND.has(type);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { AlsoTodayItem } from "@/lib/today/also-today";
 import { BusyLabel, Problem } from "@/components/placements/ui";
@@ -55,10 +55,12 @@ export interface AlsoTodayProps {
   onDismissFact: (sentence: string) => void;
   /** Saves a posted reply's link: null once saved, else the server's sentence. */
   onSaveLink: (targetId: string, url: string) => Promise<string | null>;
+  /** The card that goes first: Post of the day (components/today/post-of-the-day.tsx), when there is one. */
+  lead?: ReactNode;
 }
 
-export function AlsoToday({ items, now, busyIds, onConfirmFact, onUpdateFact, onDismissFact, onSaveLink }: AlsoTodayProps) {
-  if (items.length === 0) return null;
+export function AlsoToday({ items, now, busyIds, onConfirmFact, onUpdateFact, onDismissFact, onSaveLink, lead = null }: AlsoTodayProps) {
+  if (items.length === 0 && !lead) return null;
   return (
     <section aria-labelledby="also-today" className="space-y-3">
       <div className="flex items-center justify-between gap-3 pt-1">
@@ -67,6 +69,7 @@ export function AlsoToday({ items, now, busyIds, onConfirmFact, onUpdateFact, on
         </h2>
       </div>
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        {lead}
         {items.map((item) => (
           <AlsoTodayCard
             key={item.id}

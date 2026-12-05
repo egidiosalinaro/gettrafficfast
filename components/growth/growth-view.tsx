@@ -15,6 +15,7 @@ import { GROWTH_AI_PATH, GROWTH_PATH, HOW_WE_MEASURE_HREF, growthHref } from "@/
 import type { AiGrowth, GoogleGrowth, GrowthSummary } from "@/lib/growth/schema";
 import type { ResultsView } from "@/lib/lifecycle/load-results";
 import { coverageLine, offLine, statNumber, type ReplyStats } from "@/lib/placements/reply-stats";
+import type { OwnPostStats } from "@/lib/x-posts/stats";
 import { cn, pluralize } from "@/lib/utils";
 
 /**
@@ -102,7 +103,33 @@ const ASIDE_LINK = "inline-flex min-h-11 items-center text-[13px] text-muted-for
 
 // ── Replies on X ────────────────────────────────────────────────────────────
 
-export function RepliesBlock({ stats, days }: { stats: ReplyStats | null; days: GrowthDays }) {
+/**
+ * "Your own posts": the posts of the site's own made from GTF's drafts
+ * (docs/X_POSTS.md), apart from the replies. Shown once one was posted in
+ * the period or the one before. A sum over no measured post is "not
+ * measured", never 0.
+ */
+export function OwnPostsLine({ own, days }: { own: OwnPostStats | null | undefined; days: GrowthDays }) {
+  if (!own || (own.posted === 0 && own.previousPosted === 0)) return null;
+  const metric = (value: number | null, one: string, many: string) =>
+    value === null ? `${many} not measured` : `${statNumber(value)} ${value === 1 ? one : many}`;
+  return (
+    <div data-growth="own-posts" className="space-y-1 rounded-xl border border-border px-3 py-2.5">
+      <span className="block text-xs text-muted-foreground">Your own posts, from GTF&apos;s drafts</span>
+      <span className="block text-sm">
+        {formatCount(own.posted)} posted in these {days} days ({formatCount(own.previousPosted)} before)
+        {own.posted > 0 && ` · ${metric(own.views, "view", "views")} · ${metric(own.likes, "like", "likes")}`}
+      </span>
+      {own.posted > 0 && own.measured < own.posted && (
+        <span className="block text-xs text-muted-foreground">
+          Numbers read for {own.measured} of {own.posted}: X&apos;s counters, read once a day.
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function RepliesBlock({ stats, days, ownPosts = null }: { stats: ReplyStats | null; days: GrowthDays; ownPosts?: OwnPostStats | null }) {
   const aside = (
     <Link href="/today?view=posted" className={ASIDE_LINK}>
       All replies
@@ -177,6 +204,7 @@ export function RepliesBlock({ stats, days }: { stats: ReplyStats | null; days: 
           <ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" aria-label="Open on X" />
         </a>
       )}
+      <OwnPostsLine own={ownPosts} days={days} />
     </Block>
   );
 }
@@ -441,7 +469,7 @@ export function GrowthView({ growth, results }: { growth: GrowthSummary; results
     <div className="mx-auto max-w-5xl space-y-5">
       <GrowthHeader days={days} />
       <div className="grid gap-4 lg:grid-cols-3">
-        <RepliesBlock stats={growth.replies} days={days} />
+        <RepliesBlock stats={growth.replies} days={days} ownPosts={growth.ownPosts} />
         <GoogleBlock google={growth.google} days={days} />
         <AiBlock ai={growth.ai} days={days} />
       </div>

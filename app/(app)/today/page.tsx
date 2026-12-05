@@ -49,6 +49,8 @@ import { RepliesLoading } from "@/components/placements/replies-loading";
 import { LinkBox, PasteLinkButton, PostedItem, type LinkBoxResult } from "@/components/placements/posted-item";
 import { GroupHeading, OpenInPlace, QueueRow, dayCountFallback } from "@/components/placements/queue";
 import { AlsoToday, type FactUpdateOutcome } from "@/components/today/also-today";
+import { PostOfTheDay } from "@/components/today/post-of-the-day";
+import type { PostOfTheDay as PostOfTheDayData } from "@/lib/x-posts/store";
 import { ProgressCard } from "@/components/today/progress-card";
 import { ViewTabs } from "@/components/today/view-tabs";
 import { TodaySheet } from "@/components/placements/today-sheet";
@@ -109,6 +111,8 @@ function listOf(filter: TodayFilter): InboxViewId {
 interface ScreenResponse {
   hasBusiness?: boolean;
   alsoToday?: AlsoTodayItem[];
+  /** Post of the day: the site's own X post drafts (docs/X_POSTS.md); null when unreadable. */
+  postOfTheDay?: PostOfTheDayData | null;
 }
 
 const POLL_MS = 5_000;
@@ -175,6 +179,7 @@ export default function TodayPage() {
   const [filters, setFilters] = useState<TodayFilter>(initialFilters);
   // "Also today", read apart (GET /api/today): null until it arrives, and when it could not be read.
   const [alsoToday, setAlsoToday] = useState<AlsoTodayItem[] | null>(null);
+  const [postOfTheDay, setPostOfTheDay] = useState<PostOfTheDayData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   // True while a different list is being fetched: the old one stays visible, dimmed.
   const [refreshing, setRefreshing] = useState(false);
@@ -262,8 +267,10 @@ export default function TodayPage() {
       const response = await fetch(`/api/today${zone ? `?tz=${encodeURIComponent(zone)}` : ""}`, { cache: "no-store" });
       const payload = (await response.json().catch(() => ({}))) as ScreenResponse;
       setAlsoToday(response.ok && Array.isArray(payload.alsoToday) ? payload.alsoToday : null);
+      setPostOfTheDay(response.ok && payload.postOfTheDay && Array.isArray(payload.postOfTheDay.drafts) ? payload.postOfTheDay : null);
     } catch {
       setAlsoToday(null);
+      setPostOfTheDay(null);
     }
   }, []);
 
@@ -1228,7 +1235,16 @@ export default function TodayPage() {
             : "Nothing in the archive.";
 
   const also = tab === "todo" && !data.view.aiCited && alsoToday ? (
-    <AlsoToday items={alsoToday} now={now} busyIds={busyIds} onConfirmFact={confirmFact} onUpdateFact={updateFact} onDismissFact={dismissFact} onSaveLink={saveLink} />
+    <AlsoToday
+      items={alsoToday}
+      now={now}
+      busyIds={busyIds}
+      onConfirmFact={confirmFact}
+      onUpdateFact={updateFact}
+      onDismissFact={dismissFact}
+      onSaveLink={saveLink}
+      lead={postOfTheDay && (postOfTheDay.drafts.length > 0 || postOfTheDay.note) ? <PostOfTheDay data={postOfTheDay} now={now} /> : null}
+    />
   ) : null;
 
   const listBox = (children: ReactNode) => (

@@ -32,6 +32,22 @@ import { BILLING_TEXT_PATTERN, X_API_BASE, X_API_TIMEOUT_MS, XApiError, rateLimi
  */
 export const X_POST_USD_PER_POST = 0.015;
 
+/**
+ * USD per post created whose text carries a link (an article announced by
+ * the site's own post, docs/X_POSTS.md). X's pay-per-use pricing is said to
+ * bill a post with a URL above a plain one; this is an ESTIMATE, the upper
+ * end kept so the ledger never under-counts, recorded 2026-12-05 and not
+ * confirmed by an invoice: correct it when the first one says otherwise.
+ */
+export const X_POST_USD_PER_LINK_POST = 0.2;
+
+const LINK_IN_POST = /\bhttps?:\/\/\S+/i;
+
+/** What one post with this text is billed at, as configured: the link price when it carries a URL. */
+export function xPostUnitUsd(text: string): number {
+  return LINK_IN_POST.test(text) ? X_POST_USD_PER_LINK_POST : X_POST_USD_PER_POST;
+}
+
 /** X's limit for a post's text on an account without a paid subscription, in characters as X counts them. */
 export const X_POST_MAX_CHARS = 280;
 
@@ -103,6 +119,7 @@ export interface CreateXPostParams {
 export async function createXPost(params: CreateXPostParams): Promise<XPostResult> {
   const fetchImpl = params.fetchImpl ?? fetch;
   const replying = Boolean(params.inReplyToId);
+  const unitUsd = xPostUnitUsd(params.text);
   if (params.inReplyToId && !/^\d{1,20}$/.test(params.inReplyToId)) {
     return { ok: false, kind: "other", message: "That is not a post on X.", billedPosts: 0, costUsd: 0 };
   }
@@ -125,7 +142,7 @@ export async function createXPost(params: CreateXPostParams): Promise<XPostResul
       kind: "other",
       message: `X did not answer (${err instanceof Error ? err.message : String(err)}). Check X before trying again: the post may be there.`,
       billedPosts: 1,
-      costUsd: X_POST_USD_PER_POST,
+      costUsd: unitUsd,
     };
   }
   const text = await response.text().catch(() => "");
@@ -147,10 +164,10 @@ export async function createXPost(params: CreateXPostParams): Promise<XPostResul
       message: "X answered the post in an unexpected shape. Check X: the post may be there.",
       status: response.status,
       billedPosts: 1,
-      costUsd: X_POST_USD_PER_POST,
+      costUsd: unitUsd,
     };
   }
-  return { ok: true, id: parsed.data.data.id, text: parsed.data.data.text, billedPosts: 1, costUsd: roundUsd(X_POST_USD_PER_POST) };
+  return { ok: true, id: parsed.data.data.id, text: parsed.data.data.text, billedPosts: 1, costUsd: roundUsd(unitUsd) };
 }
 
 /** The canonical address of a post made by `username`. */

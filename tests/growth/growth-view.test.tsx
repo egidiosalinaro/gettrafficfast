@@ -226,7 +226,7 @@ describe("AI answers", () => {
 });
 
 describe("the page", () => {
-  const summary: GrowthSummary = { days: 7, generatedAt: NOW.toISOString(), replies: stats(), google: google(), ai: ai() };
+  const summary: GrowthSummary = { days: 7, generatedAt: NOW.toISOString(), replies: stats(), ownPosts: null, google: google(), ai: ai() };
 
   it("has the period switch, the three blocks in order, By article and How we measure", () => {
     const out = html(<GrowthView growth={summary} results={emptyResults()} />);

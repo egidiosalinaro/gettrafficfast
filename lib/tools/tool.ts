@@ -31,6 +31,7 @@ export const OWNABLE_TABLES = [
   "aeo_queries",
   "draft_feedback",
   "article_pushes",
+  "x_post_drafts",
 ] as const;
 export type OwnableTable = (typeof OWNABLE_TABLES)[number];
 

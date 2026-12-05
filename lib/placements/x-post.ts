@@ -7,7 +7,7 @@ import {
   type XPostingAccount,
 } from "@/lib/integrations/x-posting";
 import type { XOAuthClient } from "@/lib/providers/x/oauth";
-import { X_POST_USD_PER_POST, createXPost, xPostUrl, type XPostErrorKind, type XPostResult } from "@/lib/providers/x/post";
+import { createXPost, xPostUnitUsd, xPostUrl, type XPostErrorKind, type XPostResult } from "@/lib/providers/x/post";
 import { applyManualAction } from "./actions";
 import { xReplyIntentUrl } from "./intent";
 import { loadTarget } from "./manual";
@@ -121,7 +121,7 @@ async function meteredPost(
   const metered = await meteredXCall<XPostResult, { accessToken: string }>({
     supabase: params.admin,
     client: { accessToken: token.accessToken },
-    worstCaseUsd: X_POST_USD_PER_POST,
+    worstCaseUsd: xPostUnitUsd(params.text),
     run: (client) =>
       createXPost({ accessToken: client.accessToken, text: params.text, inReplyToId: params.inReplyToId, fetchImpl: params.fetchImpl }),
     capLine: xPostCapLine,

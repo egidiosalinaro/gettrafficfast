@@ -27,6 +27,8 @@ export interface XPostingCardState {
   available: boolean;
   /** The connected account, or null. */
   account: { username: string; status: "connected" | "error" } | null;
+  /** Post drafts of its own GTF prepares a day for the account (`xPostsPerDay`, 0 to 3, default 1). */
+  postsPerDay?: number;
 }
 
 /** The line after X's consent screen sent the person back with an error (`x_error`). */
@@ -83,7 +85,7 @@ export function XAccountCard({
           {notice.text}
         </p>
       )}
-      {hasBusiness && posting.available && <XPostingRow account={posting.account} />}
+      {hasBusiness && posting.available && <XPostingRow account={posting.account} postsPerDay={posting.postsPerDay ?? 1} />}
       {hasBusiness ? (
         !connected && (
           <XHandleField
@@ -106,7 +108,7 @@ export function XAccountCard({
 }
 
 /** "The X account GTF posts from": Connect, or the account with Disconnect. */
-export function XPostingRow({ account }: { account: XPostingCardState["account"] }) {
+export function XPostingRow({ account, postsPerDay = 1 }: { account: XPostingCardState["account"]; postsPerDay?: number }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -166,11 +168,80 @@ export function XPostingRow({ account }: { account: XPostingCardState["account"]
             Posting from <span className="font-medium text-foreground">@{account.username}</span>, only when you press Post on X
             (or confirm a post to your AI agent). It is also this site&apos;s X account.
           </p>
+          <XPostsPerDayField initial={postsPerDay} />
           <button type="button" disabled={busy} onClick={() => void disconnect()} className={CHIP}>
             <BusyLabel busy={busy}>Disconnect</BusyLabel>
           </button>
         </>
       )}
+      {error && <Problem>{error}</Problem>}
+    </div>
+  );
+}
+
+/** The choices of "Posts GTF prepares a day": 0 turns them off. */
+export const X_POSTS_PER_DAY_CHOICES = [
+  { value: 0, label: "None" },
+  { value: 1, label: "1 a day" },
+  { value: 2, label: "2 a day" },
+  { value: 3, label: "3 a day" },
+] as const;
+
+/**
+ * "Posts GTF prepares for you" (docs/X_POSTS.md): how many post drafts of
+ * the site's own GTF writes a day for this account, 1 by default. Saved at
+ * once through the partial PATCH of the voice settings (`xPostsPerDay`, the
+ * field `update_voice_settings` takes). Each draft waits on Today: GTF never
+ * posts one on its own.
+ */
+export function XPostsPerDayField({ initial }: { initial: number }) {
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (next: number) => {
+    const before = value;
+    setValue(next);
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/business/voice-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ xPostsPerDay: next }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setValue(before);
+        setError((data && typeof data.error === "string" && data.error) || "Could not save. Try again.");
+      }
+    } catch {
+      setValue(before);
+      setError("Network error. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-1">
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        <span>Posts GTF prepares for you</span>
+        <select
+          value={value}
+          disabled={busy}
+          onChange={(event) => void save(Number(event.target.value))}
+          className="min-h-11 rounded-lg border border-border bg-background px-2 text-sm md:min-h-8"
+        >
+          {X_POSTS_PER_DAY_CHOICES.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs text-muted-foreground">
+        Drafts from your own articles, facts, the questions people ask and your replies that did well. Each waits on
+        Today for Post on X, Edit or Skip, and expires after 48 hours. GTF never posts one on its own.
+      </p>
       {error && <Problem>{error}</Problem>}
     </div>
   );

@@ -139,7 +139,7 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
   name: "daily_routine",
   title: "Run my day",
   description:
-    "Today, emptied with you: progress toward the daily goal, then each reply in To do (approve, fix or skip; you post it on X yourself, or, for a post that mentions you, GTF posts it from your connected X account once you say yes), then the other things that need a tap today. GTF and Claude never post on their own.",
+    "Today, emptied with you: progress toward the daily goal, then each reply in To do (approve, fix or skip; you post it on X yourself, or, for a post that mentions you, GTF posts it from your connected X account once you say yes), the post of the day GTF drafted for your own X account (post, edit or skip, posted only on your yes), then the other things that need a tap today. GTF and Claude never post on their own.",
   arguments: [
     {
       name: "timeZone",
@@ -156,6 +156,9 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
     "list_reply_inbox",
     "get_reply_intent_url",
     "post_on_x",
+    "list_x_post_drafts",
+    "edit_x_post_draft",
+    "skip_x_post_draft",
     "mark_reply_posted",
     "mark_original_post_published",
     "correct_reply_draft",
@@ -191,11 +194,13 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
       "   - No draft yet: say so, and offer draft_reply (it spends one of the day's drafts: ask first) or write_own_reply with my own words.",
       "   Stop when To do is empty or when I say stop.",
       "",
-      "3. Also today: for each item of get_today's alsoToday, say what it is in one line and offer the tools in its tools list, the free one first:",
+      "3. Post of the day: if get_today's postOfTheDay has drafts, show each one: its kindLabel, its body exactly as it would go out, and what it was made from (sources). Ask me: post it, edit it or skip it. Only on my yes to that exact text, and only when this connection has the Publish permission, call post_on_x with postDraftId and confirm true, and give me the link it returns; without Publish, point me to Today (/today) to press Post on X. Edit: ask me for my words and call edit_x_post_draft, then show it and ask again. Skip: skip_x_post_draft. If drafts is empty and note is set, say the note in one line. If I ask what was posted before, list_x_post_drafts with status posted. Never post it without my yes.",
+      "",
+      "4. Also today: for each item of get_today's alsoToday, say what it is in one line and offer the tools in its tools list, the free one first:",
       "   - reply_link: ask me for the link of my reply and save it with set_reply_link; several links at once go to paste_reply_links.",
       "   - fact_stale: read me the sentence. If I say it is still true, call confirm_about_you_fact with the sentence exactly as quoted. If not, ask me what changed, in my words, and call update_about_you_fact with the sentence and those words (one rewrite of About you, capped daily); read me the new sentence it wrote. If it is refused, or I would rather write it myself, save my wording with update_voice_settings. Never confirm a fact I did not confirm.",
       "",
-      "4. End with one line: posted today against the goal, and what is left.",
+      "5. End with one line: posted today against the goal, and what is left.",
     ].join("\n");
   },
 };

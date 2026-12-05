@@ -7,6 +7,7 @@ import { replyLinkFinderFor } from "@/lib/placements/reply-link-search";
 import { todayLinks, type TodayLinks, type TodayReply } from "@/lib/placements/today";
 import { parseVoiceSettings } from "@/lib/voice/settings";
 import { staleFacts } from "@/lib/voice/staleness";
+import { loadPostOfTheDay, type PostOfTheDay } from "@/lib/x-posts/store";
 import { alsoTodayItems, type AlsoTodayItem, type PushProposal } from "./also-today";
 
 /**
@@ -18,6 +19,8 @@ import { alsoTodayItems, type AlsoTodayItem, type PushProposal } from "./also-to
  * - `counts`: the rows of each tab (To do, Posted, Archive), by the rules
  *   the inbox counts with (`viewCounts` over every row, read in pages).
  * - `alsoToday`: what else needs a gesture today (./also-today.ts).
+ * - `postOfTheDay`: the post drafts of the site's own on X waiting for Post
+ *   on X, Edit or Skip, or why there is none today (docs/X_POSTS.md).
  *
  * Through the caller's client: RLS is the access control, `business_id`
  * the scope. Nothing here calls a model or a paid API. Whether GTF looks for
@@ -36,6 +39,8 @@ export interface TodayScreen {
   /** Null when the rows could not be counted: unknown, not zero. */
   counts: Record<TodayViewId, number> | null;
   alsoToday: AlsoTodayItem[];
+  /** Null when the drafts could not be read: unknown, and the card is not shown. */
+  postOfTheDay: PostOfTheDay | null;
 }
 
 type Row = Record<string, unknown>;
@@ -119,12 +124,13 @@ export async function loadTodayScreen(
   }
 ): Promise<TodayScreen> {
   const now = options.now ?? new Date();
-  const [today, counts, unlinked, business, pushes] = await Promise.all([
+  const [today, counts, unlinked, business, pushes, postOfTheDay] = await Promise.all([
     loadToday(supabase, businessId, { timeZone: options.timeZone, now }),
     loadTabCounts(supabase, businessId, now),
     loadUnlinkedReplies(supabase, businessId, now),
     supabase.from("businesses").select("voice_settings").eq("id", businessId).maybeSingle(),
     loadPushProposals(supabase, businessId),
+    loadPostOfTheDay(supabase, businessId, now),
   ]);
 
   // "GTF is looking" only when a reply of today could be looked for and the finder is on.
@@ -151,5 +157,6 @@ export async function loadTodayScreen(
       now: now.getTime(),
       pushes,
     }),
+    postOfTheDay,
   };
 }

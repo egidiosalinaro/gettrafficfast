@@ -309,7 +309,8 @@ did not return is null, never 0; a reply X did not hand back at all gets a
 row of nulls, because "asked, nothing came back" is the measurement. These
 are X's public counters on one day, a snapshot, not a total.
 `metricsLine` (`lib/placements/reply-metrics.ts`) renders the newest
-snapshot on a posted item; `get_reply_metrics` reads the snapshots.
+snapshot on a posted item; `get_reply_metrics` reads the snapshots. The same run reads the site's own posts made from GTF's drafts the same
+way, in a second batched lookup of at most 100 (docs/X_POSTS.md, "Numbers").
 
 ### Conversations, not noise
 
@@ -474,9 +475,12 @@ standalone post, and a reply in one's own threads, are always allowed. So:
   not billed; one X did not answer is counted as made. Reading the account
   when connecting is one metered user read.
 - **A post of the account's own.** `post_on_x` with `text` posts one
-  (`postStandaloneOnX`). No screen composes one and nothing schedules one
-  yet: what to post, and when, is still to be decided. Nothing is stored
-  for it beyond the ledger and the log line.
+  (`postStandaloneOnX`); nothing is stored for it beyond the ledger and the
+  log line. Since 2026-12-05 GTF also drafts one a day for every site with
+  a connected account, from the site's own articles, facts, questions and
+  replies that did well, for the person to post, edit or skip on Today
+  ("Post of the day"; `post_on_x` with `postDraftId`): docs/X_POSTS.md. A
+  post carrying a link is billed at `X_POST_USD_PER_LINK_POST`.
 
 ## Draft and audit
 
@@ -653,6 +657,7 @@ state says discovery is not searching yet.
 | `POST /api/placements/drafts/:id/correct` | Fix it |
 | `/api/cron/x-posts` | daily, `CRON_SECRET`; off without the X API (`X_API_BEARER_TOKEN`): reply numbers, followers, then one `x-post-discovery` job per paying site (at most 10, searched longest ago first): the topic search and the close accounts |
 | `/api/cron/x-reply-links` | every 5 minutes, `CRON_SECRET`; off without the X API (`X_API_BEARER_TOKEN`) |
+| `/api/cron/x-own-posts` | four times a day, `CRON_SECRET`; the day's post drafts of the site's own for every site with a connected X account (docs/X_POSTS.md); off without `X_OAUTH_CLIENT_ID` and `X_OAUTH_CLIENT_SECRET` |
 | `GET /api/placements/reply-stats` | the period on X summed and the followers; stored rows only |
 | `X_API_BEARER_TOKEN` | the official X API, on when set (`X_API_ENABLED=false` turns it off); `X_API_MONTHLY_CAP_USD` (default 20) is the hard monthly cap |
 | `X_OAUTH_CLIENT_ID` + `X_OAUTH_CLIENT_SECRET` | connecting the X account a site posts from (Post on X, `post_on_x`); without them it is not offered. Posts count under the same monthly cap |

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ReplyStats } from "@/lib/placements/reply-stats";
+import { OwnPostStats } from "@/lib/x-posts/stats";
 
 /**
  * The shapes Growth answers in: what GET /api/growth and `get_growth` return
@@ -101,6 +102,9 @@ export const GrowthSummary = z.object({
   days: z.union([z.literal(7), z.literal(28)]).describe("The period length, in days."),
   generatedAt: z.string(),
   replies: ReplyStats.nullable().describe("Replies on X: the period against the one before; null when the posted replies could not be read."),
+  ownPosts: OwnPostStats.nullable()
+    .default(null)
+    .describe("The site's own posts on X made from GTF's drafts, apart from the replies: posted this period and before, and their newest numbers over the measured ones; null when they could not be read."),
   google: GoogleGrowth,
   ai: AiGrowth,
 });

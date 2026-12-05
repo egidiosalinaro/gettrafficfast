@@ -87,6 +87,8 @@ export const ABOUT_YOU_MAX = 2_000;
 export const ARTICLE_FACTS_MAX = ABOUT_YOU_MAX;
 export const INSTRUCTIONS_MAX = 600;
 export const DAILY_REPLY_GOAL_MAX = 50;
+/** The most post drafts of its own a site gets a day (`xPostsPerDay`). */
+export const X_POSTS_PER_DAY_MAX = 3;
 /**
  * At most this many "Still true" confirmations. Only facts About you still
  * has keep one (`withLiveConfirmations`), and 2,000 characters hold far
@@ -167,6 +169,14 @@ export const VoiceSettings = z.object({
    * A `findPostsOnX` key stored by an older version is ignored.
    */
   xHandle: XHandle.nullable().default(null),
+  /**
+   * How many post drafts of the site's own GTF prepares a day for its
+   * connected X account (since 2026-12-05, docs/X_POSTS.md): 1 by default,
+   * 0 turns them off, at most 3. On by default like every product feature;
+   * only a site with a connected X account gets any. GTF never posts one on
+   * its own: each waits on Today for Post on X, Edit or Skip.
+   */
+  xPostsPerDay: z.number().int().min(0).max(X_POSTS_PER_DAY_MAX).default(1),
   /**
    * "Still true" on Today (since 2026-11-14): which facts of About you the
    * person confirmed are still true, and on which day. Kept apart from

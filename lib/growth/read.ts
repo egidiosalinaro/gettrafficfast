@@ -4,6 +4,7 @@ import { FIRST_SYNC_DAYS, SEARCH_CONSOLE } from "@/lib/analytics/search-console"
 import { loadSearchConsoleStatus } from "@/lib/lifecycle/load-results";
 import { parseAiCitation } from "@/lib/placements/ai-citation";
 import { loadReplyStats } from "@/lib/placements/reply-stats-read";
+import { loadOwnPostStats } from "@/lib/x-posts/stats";
 import { OPEN_STATUSES } from "@/lib/placements/workflow";
 import { canonicalTarget } from "@/lib/providers/discovery/canonical";
 import { domainOf } from "@/lib/providers/citations/types";
@@ -246,8 +247,9 @@ export async function loadGrowth(client: SupabaseClient, businessId: string, opt
   const articleIds = articles.map((a) => a.id);
   const aiWindows = periodWindows(days, utcDay(now));
 
-  const [replies, google, asks, last, queries, places, { data: business }] = await Promise.all([
+  const [replies, ownPosts, google, asks, last, queries, places, { data: business }] = await Promise.all([
     loadReplyStats(client, businessId, { xApiEnabled: options.xApiEnabled, now, days }).catch(() => null),
+    loadOwnPostStats(client, businessId, { days, now }),
     loadGoogle(client, businessId, articleIds, days, now),
     loadAsks(client, businessId, articleIds, aiWindows.previous.from),
     lastAskedAt(client, businessId, articleIds),
@@ -261,6 +263,7 @@ export async function loadGrowth(client: SupabaseClient, businessId: string, opt
     days,
     generatedAt: now.toISOString(),
     replies,
+    ownPosts,
     google,
     ai: {
       window: { current: aiWindows.current, previous: aiWindows.previous },

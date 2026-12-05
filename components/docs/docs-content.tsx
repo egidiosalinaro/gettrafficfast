@@ -223,6 +223,19 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             are not asked for it.
           </li>
           <li>
+            <Strong>Post of the day.</Strong> With an X account connected, GTF prepares one post of your own a day for
+            it, made from your own material: a new article (its main answer and its link), one concrete point from your
+            articles or your Facts for articles, a question people ask in your niche answered in your voice, or the idea
+            of one of your replies that did well (never naming the person it answered). The kinds take turns, and each
+            draft says what it was made from. It states nothing that material does not say, and makes no claim it
+            cannot back. It appears first in Also today with Post on X, Edit and Skip: GTF never posts it without your
+            press, and a draft you leave expires after 48 hours. When there is nothing new to make one from, the card
+            says so. Choose none, 1, 2 or 3 a day in <Place>Settings → Connections → X</Place> (1 by default). Over MCP,
+            get_today shows it, list_x_post_drafts lists them, edit_x_post_draft and skip_x_post_draft act on one, and
+            post_on_x with postDraftId posts it after your yes. Their views and likes are read once a day, like your
+            replies&apos;, and shown apart in Growth.
+          </li>
+          <li>
             <Strong>Three views.</Strong> To do is what waits for you. Posted is the replies you posted, with their
             link and their numbers on X. Archive is what you set aside, and you can bring it back.
           </li>
@@ -545,7 +558,7 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
         </Sub>
         <Callout title="What Claude cannot do">
           <Bullets>
-            <li>Post anywhere on its own. It hands you the link and you post; the one exception is Post on X from your connected account, for a post that mentions you, after your yes. Never Reddit or any other site.</li>
+            <li>Post anywhere on its own. It hands you the link and you post; the one exception is Post on X from your connected account, for a post that mentions you or the post of the day it prepared, after your press or your yes. Never Reddit or any other site.</li>
             <li>Create or revoke keys. Only you can, signed in.</li>
             <li>Connect WordPress or a webhook: a password or a secret never passes through a chat.</li>
             <li>

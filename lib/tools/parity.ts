@@ -55,6 +55,10 @@ export const ROUTE_PARITY: Readonly<Record<string, ParityEntry>> = {
   },
   "POST /api/placements/[id]/draft": { tools: ["draft_reply"] },
   "POST /api/placements/[id]/post-on-x": { tools: ["post_on_x"] },
+  // Today: Post of the day (the site's own X posts, docs/X_POSTS.md)
+  "PATCH /api/x-post-drafts/[id]": { tools: ["edit_x_post_draft"] },
+  "POST /api/x-post-drafts/[id]/skip": { tools: ["skip_x_post_draft"] },
+  "POST /api/x-post-drafts/[id]/post": { tools: ["post_on_x"], note: "post_on_x with postDraftId." },
   "POST /api/placements/[id]/drafts": { tools: ["write_own_reply"] },
   "POST /api/placements/add": { tools: ["add_x_post"] },
   "POST /api/placements/discover": { tools: ["run_reply_discovery"] },
@@ -151,6 +155,7 @@ export const ROUTE_PARITY: Readonly<Record<string, ParityEntry>> = {
   "POST /api/cron/refresh-articles": CRON,
   "POST /api/cron/x-posts": CRON,
   "POST /api/cron/x-reply-links": CRON,
+  "POST /api/cron/x-own-posts": CRON,
   "POST /api/v1/tools/[name]": { except: "surface" },
   "POST /api/mcp": { except: "surface" },
   "DELETE /api/mcp": { except: "surface", note: "Answers 405: the endpoint is stateless." },

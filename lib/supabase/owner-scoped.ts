@@ -68,6 +68,8 @@ export const OWNED_TABLES: ReadonlySet<string> = new Set([
   "subscriptions",
   // The site's own X account, one row a day (lib/placements/reply-stats-read.ts).
   "x_account_metrics",
+  // The site's own X post drafts; the owner reads and edits, the platform writes (lib/x-posts/store.ts).
+  "x_post_drafts",
   // The X account a site posts from: the tool layer selects X_POSTING_PUBLIC_COLUMNS
   // only, never the encrypted tokens (lib/integrations/x-posting.ts).
   "x_posting_connections",
