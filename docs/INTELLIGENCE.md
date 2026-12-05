@@ -295,7 +295,7 @@ model, no fetch. Two signals, and a verdict always says which one spoke.
 
 | Signal | Rule |
 | --- | --- |
-| The words | Each phrase becomes a set of content tokens: lower case, accents and punctuation gone, stop words out (English, plus the articles and prepositions of it/es/pt/fr/de; "ai" is kept), plural folded, a few endings folded (`-ing`, `-ed`, `-ation`, `-ization`, a final `e`) down to a stem of three letters at least, and the category nouns a searcher uses interchangeably merged (tool, platform, software, app, solution). Word order therefore never matters. Two sets are one topic at **Jaccard ≥ 0.6**, or when one holds every token of the other, the shorter has two tokens or more, and **Jaccard ≥ 0.5** ("rfm analysis" and "rfm analysis for ecommerce"). |
+| The words | Each phrase becomes a set of content tokens: lower case, accents and punctuation gone, "e-commerce" / "e commerce" read as "ecommerce", stop words out (English, plus the articles and prepositions of it/es/pt/fr/de; "ai" is kept), the ranking words a searcher adds to any topic out too ("best", "top", "ultimate", "complete", "definitive", "guide" and their it/es/fr/de forms, since 2026-12-05) and so is a year ("2026"), while words that narrow an intent ("free", "for beginners") stay, plural folded, a few endings folded (`-ing`, `-ed`, `-ation`, `-ization`, a final `e`) down to a stem of three letters at least, and the category nouns a searcher uses interchangeably merged (tool, platform, software, app, solution). Word order therefore never matters. Two sets are one topic at **Jaccard ≥ 0.6**, or when one holds every token of the other, the shorter has two tokens or more, and **Jaccard ≥ 0.5** ("rfm analysis" and "rfm analysis for ecommerce"). |
 | The results page | When both keywords have a stored snapshot (`serp_snapshots`, the newest per keyword): **6 or more of the top 10 URLs in common** (host without `www.`, path without a trailing slash) is the same intent. This is the only signal that can join two phrasings with few words in common. |
 | A published title | A new phrase of three tokens or more whose every token is in a published article's title is covered by that article (`title_covers`). Titles are never compared with each other. |
 
@@ -327,10 +327,13 @@ snapshots (two or three reads, never one per row, all filtered by
 | Suggesting (`suggestKeywords`: `POST /api/keywords/suggest`, `suggest_keywords`) | Overlapping ideas are left out of `suggestions` and listed in `duplicates`. The modal says how many were left out and why. |
 | Scheduling (`scheduleKeywords`, `scheduleOverlap`: `/api/calendar/add-bulk`, `/api/calendar/add`, `schedule_keywords`) | A keyword whose near-duplicate is **already scheduled, being written or published** (any keyword with an article row, or a published title) is never scheduled. It stays in the pool and is reported in `overlapping` with the sentence the screen shows; the single add answers 409 `overlapping_topic`. Of two duplicates in one call the first, in the order given, is scheduled. A near-duplicate that only sits in the pool blocks nothing. There is no override here. |
 | Autopilot (`withoutOverlapping`, `freshSuggestions` in `lib/automation/autopilot.ts`) | The same refusal, best score first, so the better of two duplicates is the one kept; and no suggestion that overlaps a topic of the site is bought. What was left out is in the sweep's `notes`. |
+| Writing and publishing (`articleTopicRefusal`, `articleOverlap`, since 2026-12-05) | An article whose topic overlaps one the site published, is writing or wrote **first** (live, then written, then the earlier calendar day) is not written or published: `generate_article` and Regenerate (409, `requestArticleGeneration`), `retry_article`, `publish_article` (even with the checks acknowledged), the automatic publication (`publishReadyArticles`: held in `needs_review` with the reason), and the daily generation run (the due duplicate comes off the calendar before anything is paid, `unscheduleOverlapping`). A published page is never refused a rewrite here, unless its topic was folded into another (then it is never rewritten, pushed or refreshed again). |
+| The live overlaps (`planOverlapFixes`, daily, since 2026-12-05) | docs/LIFECYCLE.md, "Overlapping articles": the weaker live page retargeted or consolidated, a written draft held, a failed one removed. |
 | Autopilot, resolving (`planOverlapResolution`, `applyOverlapResolution` in `lib/keywords/resolve-overlaps.ts`, since 2026-12-01) | Before scheduling, the clusters the site already has are resolved with no one asked: the most advanced member is kept (published, then being written or written, then earliest on the calendar, then best score), a member with no article becomes `status = 'merged'`, and a member queued after today comes off the calendar and is merged. Written, held, failed and published articles, and today's, are never touched. A merged keyword is in no cluster, out of the pool and hidden from the topics list (`loadKeywords` lists it only for `status: "merged"`), and still blocks the same phrase from being added or bought again. |
 
 **The clusters left standing** (every member has written work, which
-Autopilot never touches) are reported:
+Autopilot never touches; since 2026-12-05 the daily overlap fixes resolve
+those too, docs/LIFECYCLE.md "Overlapping articles") are reported:
 `loadOverlappingTopics` groups the site's keywords (A~B and B~C puts A, B and
 C together), and gives each member its article and what Search Console
 counted for it from `content_metrics` (`source = 'search_console'`):
@@ -340,18 +343,24 @@ with `days: 0`, never 0 impressions. The cluster names the member to keep:
 
 | `keeperBasis` | When |
 | --- | --- |
-| `most_impressions` | several published and measured: the most impressions |
-| `best_position` | impressions tie: the lower average position |
+| `most_clicks` | several published and measured: the most clicks (since 2026-12-05, the order the daily fixes use) |
+| `most_impressions` | clicks tie or none: the most impressions |
+| `best_position` | clicks and impressions tie: the lower average position |
 | `only_published` | one member is published: that one |
-| `not_measured` | several published, none measured: nobody is named |
+| `not_measured` | several published, none measured: nobody is named; the daily fixes keep the oldest |
 | `nothing_published` | none published: write one of them, not all |
 
 Surfaces: `GET /api/keywords/overlaps`, the tool `list_duplicate_keywords`
-(read, free) and `get_content`'s `overlapGroups` (`countOverlapClusters`).
+(read, free) and `get_content`'s `overlapGroups` (`countOverlapClusters`),
+each with `overlapStatus` since 2026-12-05 (what the daily fixes did and are
+doing, `loadOverlapStatus`; docs/LIFECYCLE.md "Overlapping articles"). The
+recommendation says what GetTrafficFast keeps and does, never a task.
 Since 2026-12-01 no screen shows them: the "Overlapping topics" section of
 All topics and the Content screen's amber "N groups of topics overlap" chip
 asked a person to decide what the product decides by itself, and are gone.
-A live page is never unpublished, deleted or redirected for overlapping.
+Since 2026-12-05 the Content screen shows "Fixing N overlapping groups" and
+what was done while any is left (never a button). A live page is never
+unpublished, deleted or redirected for overlapping.
 
 Cost: none. No model and no provider is called; the rule reads rows the site
 already has. `serp_snapshots` joined `OWNED_TABLES`
@@ -366,6 +375,9 @@ Tests: `tests/keywords/duplicates.test.ts` (the rule, on the audited
 clusters), `tests/keywords/overlap.test.ts` (adding, suggesting, the clusters
 and the keeper), `tests/keywords/resolve-overlaps.test.ts` (resolving),
 `tests/calendar/overlap.test.ts` (scheduling),
+`tests/keywords/overlap-fixes.test.ts` (the variants, the live fixes' plan,
+`articleTopicRefusal`), `tests/keywords/overlap-entry-points.test.ts` (every
+way in refuses), `tests/keywords/overlap-fix-store.test.ts` (the sweep),
 `tests/automation/autopilot.test.ts`, and the tools in
 `tests/tools/{read-keywords,write-keywords,write-calendar}.test.ts`.
 

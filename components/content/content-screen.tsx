@@ -8,7 +8,7 @@ import { CalendarView } from "@/components/dashboard/calendar-view";
 import type { ContentView } from "@/lib/calendar/content";
 import { refreshOnboarding } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
-import { ContentTop, NextTopicsList, SECTION_HEADING } from "./content-parts";
+import { ContentTop, NextTopicsList, OverlapStatusLine, SECTION_HEADING } from "./content-parts";
 
 /**
  * The Content screen (`/content`): the calendar, every article by day with
@@ -119,6 +119,8 @@ export function ContentScreen() {
   return (
     <div className="flex w-full min-w-0 flex-1 flex-col gap-6">
       <ContentTop view={view} failed={failed} onRetry={() => load()} />
+
+      {view && <OverlapStatusLine view={view} />}
 
       <CalendarView />
 

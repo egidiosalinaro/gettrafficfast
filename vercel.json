@@ -38,6 +38,10 @@
       "schedule": "0 7 * * *"
     },
     {
+      "path": "/api/cron/fix-overlaps",
+      "schedule": "20 7 * * *"
+    },
+    {
       "path": "/api/cron/inspect-index",
       "schedule": "10 2 * * *"
     },

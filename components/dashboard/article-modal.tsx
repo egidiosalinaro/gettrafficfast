@@ -33,6 +33,7 @@ import { articleDateLine } from "./calendar-model";
 import { IndexStatusLine } from "./index-status-line";
 import { ArticlePushPanel } from "./article-push-panel";
 import { ArticleSearches } from "./article-searches";
+import { ArticleEditPanel } from "./article-edit-panel";
 
 /**
  * Why a publish did not happen. Publishing can refuse for reasons that have
@@ -53,6 +54,8 @@ interface ArticleModalProps {
   onRegenerate?: (articleId: string) => void;
   /** Publishes/republishes the article, resolving with what happened. */
   onPublish?: (articleId: string) => Promise<PublishOutcome>;
+  /** The title, search title or description was edited: reload the article. */
+  onEdited?: () => void;
 }
 
 /** 44px on a phone, the compact size from `md` up. */
@@ -93,6 +96,7 @@ export function ArticleModal({
   onRequeue,
   onRegenerate,
   onPublish,
+  onEdited,
 }: ArticleModalProps) {
   const [copied, setCopied] = useState<"html" | "markdown" | null>(null);
   const [publishing, setPublishing] = useState(false);
@@ -268,6 +272,16 @@ export function ArticleModal({
         )}
         {article.status === "published" && article.publishedUrl && (
           <ArticlePushPanel key={`push-${article.id}`} articleId={article.id} />
+        )}
+
+        {view && (article.status === "published" || article.status === "generated" || article.status === "needs_review") && (
+          <ArticleEditPanel
+            key={`edit-${article.id}`}
+            articleId={article.id}
+            canonical={view}
+            live={article.status === "published"}
+            onSaved={onEdited}
+          />
         )}
 
         {noStyle && (

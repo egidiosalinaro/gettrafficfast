@@ -298,10 +298,30 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             Autopilot adds by itself, a few a day. Each topic is tagged with the kind of search it answers:
             Comparison, How-to (about a tool your audience uses), Problem, or Core topic. Autopilot aims each week
             for one or two comparisons, two how-tos and two or three problem pieces when the pool has them, and a
-            comparison only ever names products your own site&apos;s data names. Two topics that overlap are never
-            both scheduled: on every run Autopilot keeps the one furthest along and merges the other into it, and a
-            duplicate not written yet comes off the calendar so its day gets another topic. There is nothing for you
-            to pick or resolve. An article already written or published is never removed or changed for it.
+            comparison only ever names products your own site&apos;s data names. Two topics that overlap (&ldquo;best
+            ecommerce platform&rdquo; and &ldquo;e-commerce platforms&rdquo; are one topic) are never both added,
+            scheduled, written or published: the second is left out, with the topic it overlaps.
+          </li>
+          <li>
+            <Strong>Overlapping articles are fixed for you.</Strong> Two articles on one topic compete with each other.
+            Every day GTF keeps the stronger one (most clicks in Search Console, then impressions, then the better
+            position, then the older) and fixes the weaker, a couple of live pages a site a day: if the weaker page
+            already gets impressions for a different search, its headline, search title and description are rewritten
+            around that search; otherwise it gets a link to the stronger article near its top and is never promoted
+            again. A draft that overlaps is held, never published; a duplicate on the calendar comes off it. No page is
+            unpublished, deleted or redirected, and there is nothing to do on your site or your hosting: Content says
+            &ldquo;Fixing N overlapping groups&rdquo; and what was done, until none is left. Where your site cannot take
+            updates (no connected site, or a WordPress post published without its id), the change is saved in GTF and
+            Content says so.
+          </li>
+          <li>
+            <Strong>Edit an article&apos;s title.</Strong> Open any written or published article on Content and press{" "}
+            <Place>Edit</Place> to change its title (the headline), its search title and its description. The old
+            version is kept; a published article is updated on your site through your connection. With the webhook all
+            three change; with WordPress the headline and the description change, and WordPress shows the headline as
+            the search title unless an SEO plugin sets its own. The address (slug) never changes: a new address would be
+            a new page, losing its Search Console history and every link to it. From MCP: <Code>update_article</Code>,
+            with your yes.
           </li>
           <li>
             <Strong>Autopilot</Strong> is on for every site, with nothing to turn on. It keeps the calendar filled

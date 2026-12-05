@@ -136,7 +136,10 @@ export async function publishArticle(params: {
       .eq("id", integration.id);
 
     if (keywordId) {
-      await supabase.from("keywords").update({ status: "published" }).eq("id", keywordId);
+      // A keyword folded into the topic the site keeps (lib/keywords/
+      // overlap-fixes.ts) stays folded when its page is updated: turning it
+      // back to "published" would bring the overlap back.
+      await supabase.from("keywords").update({ status: "published" }).eq("id", keywordId).neq("status", "merged");
     }
 
     await supabase.from("publish_attempts").insert({

@@ -251,7 +251,7 @@ describe("near-duplicates", () => {
       keywords: [{ keyword: "push notifications" }],
       duplicates: [
         { keyword: "AI SEO tool", reason: "same_words", duplicateOf: { keywordId: K_A, keyword: "ai seo tools", status: "available" }, duplicateOfPhrase: null },
-        { keyword: "best llm citations", reason: "contained", duplicateOf: { keywordId: K_A3, status: "queued" } },
+        { keyword: "best llm citations", reason: "same_words", duplicateOf: { keywordId: K_A3, status: "queued" } },
       ],
     });
     expect(refused.output.message).toContain("2 keywords were not added");

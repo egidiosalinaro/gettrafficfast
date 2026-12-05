@@ -57,6 +57,8 @@ export interface TopicArticle {
   title: string | null;
   publishedUrl: string | null;
   scheduledDate: string | null;
+  /** When the article row was made; the older of two equal articles is kept. Absent on rows built by hand. */
+  createdAt?: string | null;
 }
 
 export interface SiteTopics {
@@ -81,7 +83,7 @@ export async function loadSiteTopics(
     supabase.from("keywords").select("id, keyword, status, article_id").eq("business_id", businessId),
     supabase
       .from("articles")
-      .select("id, keyword_id, status, published_url, scheduled_date, title:canonical->>title")
+      .select("id, keyword_id, status, published_url, scheduled_date, created_at, title:canonical->>title")
       .eq("business_id", businessId),
     options.serp
       ? supabase
@@ -136,6 +138,7 @@ export async function loadSiteTopics(
           title: str(row.title),
           publishedUrl: str(row.published_url),
           scheduledDate: str(row.scheduled_date),
+          createdAt: str(row.created_at),
         },
       ];
     }),
@@ -260,7 +263,9 @@ export function findOverlaps(topics: SiteTopics, phrases: readonly string[]): { 
 export function committedIndex(topics: SiteTopics): { index: DuplicateIndex; describe: (entryId: string, reason: DuplicateReason) => DuplicateOf } {
   const articleIds = new Set(topics.articles.map((a) => a.id));
   const index = duplicateIndex([
-    ...topics.keywords.filter((k) => k.articleId && articleIds.has(k.articleId)).map(keywordEntry),
+    // A merged keyword is part of the topic kept; its page, when it has a
+    // live one, still counts through its published title below.
+    ...topics.keywords.filter((k) => k.status !== MERGED_KEYWORD_STATUS && k.articleId && articleIds.has(k.articleId)).map(keywordEntry),
     ...topics.articles
       .filter((a) => a.status === "published" && a.title)
       .map((a) => ({ id: articleEntryId(a.id), text: a.title as string, kind: "title" as const })),
@@ -342,7 +347,7 @@ export interface OverlapMember {
   searchConsole: SearchConsoleTotals | null;
 }
 
-export type KeeperBasis = "most_impressions" | "best_position" | "only_published" | "not_measured" | "nothing_published";
+export type KeeperBasis = "most_clicks" | "most_impressions" | "best_position" | "only_published" | "not_measured" | "nothing_published";
 
 export interface OverlapCluster {
   members: OverlapMember[];
@@ -355,9 +360,9 @@ export interface OverlapCluster {
 }
 
 export const OVERLAP_NOTE =
-  "Clusters are found by comparing the keywords' words, and, where both keywords have a stored results page, their top 10 results. Impressions, clicks and position are Search Console's own counts for each article over the days stored; null means not measured, never zero. With Autopilot on, each run merges the members with no written article into the topic kept, and takes a duplicate scheduled after today off the calendar; published and written articles are never unpublished, deleted or redirected, so a cluster listed here is one whose members all have written work.";
+  "Clusters are found by comparing the keywords' words (order, plurals, punctuation and words like best, top or a year aside), and, where both keywords have a stored results page, their top 10 results. Impressions, clicks and position are Search Console's own counts for each article over the days stored; null means not measured, never zero. GetTrafficFast resolves every cluster on its own, every day: pool topics are merged into the topic kept and duplicates on the calendar removed; of two live articles the stronger is kept (clicks, then impressions, then position, then age) and the weaker is retargeted on another search it already gets, or folded into the stronger one with a link near its top, a few pages a site a day; a written draft that overlaps is held. No page is unpublished, deleted or redirected, and nothing needs doing on the site: overlapStatus says what was done and what is in progress.";
 
-function totalsOf(rows: Array<{ position: number | null; impressions: number | null; clicks: number | null }>): SearchConsoleTotals {
+export function totalsOf(rows: Array<{ position: number | null; impressions: number | null; clicks: number | null }>): SearchConsoleTotals {
   if (rows.length === 0) return { impressions: null, clicks: null, position: null, days: 0 };
   let impressions = 0;
   let clicks = 0;
@@ -378,21 +383,25 @@ function totalsOf(rows: Array<{ position: number | null; impressions: number | n
   return { impressions, clicks, position: position === null ? null : roundPosition(position), days: rows.length };
 }
 
-/** Which member's article to keep: most impressions, then best position. Pure. */
+/**
+ * Which member's article the site keeps: most clicks, then most impressions,
+ * then the better position, the order the daily overlap fixes use
+ * (lib/keywords/overlap-fixes.ts, `compareStrength`). Pure.
+ */
 export function pickKeeper(members: readonly OverlapMember[]): Pick<OverlapCluster, "keeperKeywordId" | "keeperBasis" | "recommendation"> {
   const published = members.filter((m) => m.article?.publishedUrl);
   if (published.length === 0) {
     return {
       keeperKeywordId: null,
       keeperBasis: "nothing_published",
-      recommendation: "None of these is published yet: write one of them, not all.",
+      recommendation: "None of these is published yet. GetTrafficFast writes one of them, not all: the others are held or taken off the calendar.",
     };
   }
   if (published.length === 1) {
     return {
       keeperKeywordId: published[0].keywordId,
       keeperBasis: "only_published",
-      recommendation: `Keep "${published[0].keyword}": it is the only one published. The others would compete with it.`,
+      recommendation: `GetTrafficFast keeps "${published[0].keyword}": it is the only one published. The others are held or taken off the calendar.`,
     };
   }
   const measured = published.filter((m) => (m.searchConsole?.days ?? 0) > 0);
@@ -400,10 +409,13 @@ export function pickKeeper(members: readonly OverlapMember[]): Pick<OverlapClust
     return {
       keeperKeywordId: null,
       keeperBasis: "not_measured",
-      recommendation: "Search Console has measured none of these articles yet, so nothing says which one to keep.",
+      recommendation:
+        "Search Console has measured none of these articles yet, so GetTrafficFast keeps the oldest one and fixes the others on its own (each is retargeted on another search or folded into it with a link).",
     };
   }
   const ranked = [...measured].sort((a, b) => {
+    const byClicks = (b.searchConsole?.clicks ?? 0) - (a.searchConsole?.clicks ?? 0);
+    if (byClicks !== 0) return byClicks;
     const byImpressions = (b.searchConsole?.impressions ?? 0) - (a.searchConsole?.impressions ?? 0);
     if (byImpressions !== 0) return byImpressions;
     // A measured position beats an unmeasured one; lower is better.
@@ -412,15 +424,21 @@ export function pickKeeper(members: readonly OverlapMember[]): Pick<OverlapClust
     return pa - pb;
   });
   const [best, second] = ranked;
-  const tied = second !== undefined && (second.searchConsole?.impressions ?? 0) === (best.searchConsole?.impressions ?? 0);
+  const clicks = best.searchConsole?.clicks ?? 0;
   const impressions = best.searchConsole?.impressions ?? 0;
   const position = best.searchConsole?.position;
+  const sameClicks = second !== undefined && (second.searchConsole?.clicks ?? 0) === clicks;
+  const tied = sameClicks && (second.searchConsole?.impressions ?? 0) === impressions;
+  const others = "the others are fixed by GetTrafficFast's daily run (retargeted on another search, or folded into it with a link)";
+  if (!sameClicks && clicks > 0) {
+    return { keeperKeywordId: best.keywordId, keeperBasis: "most_clicks", recommendation: `GetTrafficFast keeps "${best.keyword}": the most Search Console clicks of the cluster (${clicks}); ${others}.` };
+  }
   return {
     keeperKeywordId: best.keywordId,
     keeperBasis: tied ? "best_position" : "most_impressions",
     recommendation: tied
-      ? `Keep "${best.keyword}": the same impressions as the next one, at a better average position${position !== null && position !== undefined ? ` (${formatPosition(position)})` : ""}.`
-      : `Keep "${best.keyword}": the most Search Console impressions of the cluster (${impressions}).`,
+      ? `GetTrafficFast keeps "${best.keyword}": the same clicks and impressions as the next one, at a better average position${position !== null && position !== undefined ? ` (${formatPosition(position)})` : ""}; ${others}.`
+      : `GetTrafficFast keeps "${best.keyword}": the most Search Console impressions of the cluster (${impressions}); ${others}.`,
   };
 }
 
@@ -502,4 +520,104 @@ export async function loadOverlappingTopics(supabase: SupabaseClient, businessId
   const publishedIn = (cluster: OverlapCluster) => cluster.members.filter((m) => m.article?.publishedUrl).length;
   clusters.sort((a, b) => publishedIn(b) - publishedIn(a) || b.members.length - a.members.length);
   return { ok: true, clusters };
+}
+
+// ── One article about to be written or published ───────────────────────────
+
+const AHEAD_STAGE: Record<string, number> = { published: 0, generating: 1, generated: 1, needs_review: 1, queued: 2, failed: 3 };
+
+function stageRank(article: TopicArticle): number {
+  if (article.publishedUrl) return 0;
+  return AHEAD_STAGE[article.status] ?? 3;
+}
+
+/** Whether `other` is ahead of `mine` on the calendar: live first, then written, then the earlier day. */
+function isAhead(other: TopicArticle, mine: TopicArticle): boolean {
+  const a = stageRank(other);
+  const b = stageRank(mine);
+  if (a !== b) return a < b;
+  if (a === 2) {
+    const byDate = (other.scheduledDate ?? "").localeCompare(mine.scheduledDate ?? "");
+    if (byDate !== 0) return byDate < 0;
+  }
+  return (other.createdAt ?? "").localeCompare(mine.createdAt ?? "") < 0 || ((other.createdAt ?? "") === (mine.createdAt ?? "") && other.id < mine.id);
+}
+
+/**
+ * Why `articleId` may not be written or published now for overlapping a
+ * topic the site has committed to ahead of it, or null when it may. Pure.
+ *
+ * Ahead means: published, then being written or written, then scheduled on
+ * an earlier day. A published article is never refused here (rewriting it
+ * adds no page; the daily overlap fixes decide which live page keeps a
+ * topic), unless its topic was folded into another article: such a page is
+ * never rewritten or promoted again. A draft held for overlapping is refused
+ * while its topic stays folded. The one rule every entry point asks:
+ * generate_article and Regenerate, retry_article, the generation run,
+ * publish_article and the automatic publication.
+ */
+export function articleTopicRefusal(topics: SiteTopics, articleId: string): ScheduleRefusal | null {
+  const article = topics.articles.find((a) => a.id === articleId);
+  if (!article) return null;
+  const keyword =
+    (article.keywordId ? topics.keywords.find((k) => k.id === article.keywordId) : undefined) ??
+    topics.keywords.find((k) => k.articleId === article.id);
+  if (!keyword) return null;
+  if (keyword.status === MERGED_KEYWORD_STATUS) {
+    const of: DuplicateOf = {
+      keywordId: keyword.id,
+      keyword: keyword.keyword,
+      status: keyword.status,
+      articleId: article.id,
+      articleTitle: article.title,
+      publishedUrl: article.publishedUrl,
+      reason: "same_words",
+      why: "its topic was folded into another article the site keeps",
+    };
+    return {
+      keywordId: keyword.id,
+      keyword: keyword.keyword,
+      duplicateOf: of,
+      reason: `"${keyword.keyword}" was folded into another article of the site that covers the same topic, so it is not written, published or promoted again.`,
+    };
+  }
+  if (article.publishedUrl) return null;
+
+  const ahead = topics.articles.filter((a) => a.id !== article.id && isAhead(a, article));
+  const aheadIds = new Set(ahead.map((a) => a.id));
+  const index = duplicateIndex([
+    ...topics.keywords
+      .filter((k) => k.status !== MERGED_KEYWORD_STATUS && k.id !== keyword.id && k.articleId && aheadIds.has(k.articleId))
+      .map(keywordEntry),
+    ...ahead.filter((a) => a.status === "published" && a.title).map((a) => ({ id: articleEntryId(a.id), text: a.title as string, kind: "title" as const })),
+  ]);
+  const match = index.find(keywordEntry(keyword));
+  if (!match) return null;
+  const duplicateOf = describe(topics, match.entry.id, match.reason);
+  return { keywordId: keyword.id, keyword: keyword.keyword, duplicateOf, reason: refusalText(keyword.keyword, duplicateOf) };
+}
+
+/** `articleTopicRefusal` for one article, reading the site's topics. Null when the topics cannot be read: the caller's own checks stand. */
+export async function articleOverlap(supabase: SupabaseClient, businessId: string, articleId: string): Promise<ScheduleRefusal | null> {
+  const topics = await loadSiteTopics(supabase, businessId, { serp: true });
+  if (!topics.ok) {
+    console.error("Error reading the site's topics for an overlap check:", topics.error);
+    return null;
+  }
+  return articleTopicRefusal(topics, articleId);
+}
+
+/**
+ * The site's live pages whose topic was folded into another article (the
+ * overlap fixes' `consolidate`): they stay live and are never promoted again
+ * (Push page 3, refresh, regeneration).
+ */
+export async function foldedArticleIds(supabase: SupabaseClient, businessId: string): Promise<Set<string>> {
+  const { data } = await supabase
+    .from("keywords")
+    .select("article_id")
+    .eq("business_id", businessId)
+    .eq("status", MERGED_KEYWORD_STATUS)
+    .not("article_id", "is", null);
+  return new Set(((data ?? []) as Array<{ article_id: unknown }>).map((row) => String(row.article_id)));
 }

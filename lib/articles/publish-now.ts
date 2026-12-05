@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { articleOverlap } from "@/lib/keywords/overlap";
 import { IntegrationRow } from "@/lib/integrations/types";
 import { holdReasons } from "@/lib/content/hold-reasons";
 import { ensureCanonical, publishArticle } from "@/lib/content/service";
@@ -43,7 +44,8 @@ export type PublishRefusalCode =
   | "no_destination"
   | "no_content"
   | "needs_review"
-  | "delivery_failed";
+  | "delivery_failed"
+  | "overlapping";
 
 export type PublishNowResult =
   | { ok: true; url: string; republished: boolean }
@@ -121,6 +123,14 @@ export async function publishArticleNow(params: {
         "This article did not pass the quality checks and is waiting for review. Publishing it anyway overrides them, and needs that said explicitly.",
       issues: storedIssues(article),
     };
+  }
+
+  // Never a second live page on one topic: an article not live yet whose
+  // topic overlaps one the site published or wrote first is not published,
+  // whatever the quality report says (lib/keywords/overlap.ts).
+  if (article.business_id && article.status !== "published") {
+    const overlap = await articleOverlap(admin, article.business_id as string, articleId);
+    if (overlap) return { ok: false, status: 409, code: "overlapping", error: overlap.reason };
   }
 
   // The production job may still be enriching (media arrives after the

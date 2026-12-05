@@ -3,6 +3,7 @@ import { HINTS } from "@/lib/api-errors";
 import { requestArticleGeneration } from "@/lib/articles/generate-now";
 import { publishArticleNow, type PublishIssue, type PublishNowResult } from "@/lib/articles/publish-now";
 import { resettleArticle } from "@/lib/articles/resettle";
+import { ArticleEdit, editArticle } from "@/lib/articles/edit";
 import { JobView, WaitSeconds, readJob, runJobWithin } from "./jobs";
 import { defineTool, ToolError } from "./tool";
 import { reportJobCost } from "./usage";
@@ -17,8 +18,8 @@ import { reportJobCost } from "./usage";
  * key's scopes, the site, that `articleId` is an article of this account and
  * this site (`owns`), the paywall, and the key's limits.
  *
- * `publish_article` is the one tool that writes to the customer's own site.
- * It takes the `write` scope like every change, `confirm: true` on every
+ * `publish_article` and `update_article` are the tools that write to the
+ * customer's own site. Each takes the `write` scope like every change, `confirm: true` on every
  * call (the person's yes to that publication), and, for an article waiting
  * in `needs_review`, `acknowledgeQualityIssues: true`: the override a person makes on the
  * screen by pressing Publish after reading the quality report, said out
@@ -62,6 +63,14 @@ export const generateArticle = defineTool({
       articleId: input.articleId,
     });
     if (!started.ok) {
+      if (started.code === "overlapping") {
+        throw new ToolError(
+          "invalid_state",
+          started.error,
+          409,
+          "GetTrafficFast keeps one article per topic and resolves overlaps on its own; list_duplicate_keywords shows the overlap status. Nothing needs doing on the site."
+        );
+      }
       throw started.code === "not_found"
         ? new ToolError("not_found", "No article with that articleId on this site.", 404)
         : new ToolError(
@@ -129,6 +138,13 @@ function publishRefusal(result: Extract<PublishNowResult, { ok: false }>): ToolE
       return new ToolError("prerequisite_missing", result.error, 409, HINTS.integrations);
     case "delivery_failed":
       return new ToolError("delivery_failed", result.error, 502, HINTS.integrations);
+    case "overlapping":
+      return new ToolError(
+        "invalid_state",
+        result.error,
+        409,
+        "GetTrafficFast keeps one article per topic and resolves overlaps on its own; list_duplicate_keywords shows the overlap status. Nothing needs doing on the site."
+      );
     case "no_site":
     case "not_publishable":
     default:
@@ -140,7 +156,7 @@ export const publishArticle = defineTool({
   name: "publish_article",
   title: "Publish an article",
   description:
-    "Publishes one generated article to the site's connected destination (WordPress, the webhook) now, as Publish does on the calendar; a published article is republished, updating its post. The only tool that writes to the customer's live site: it needs the write scope and confirm: true, the person's yes to this publication. An article that fails the quality checks is moved to needs_review instead of being published; publishing one from needs_review overrides the checks and needs acknowledgeQualityIssues: true. Answers with the live URL.",
+    "Publishes one generated article to the site's connected destination (WordPress, the webhook) now, as Publish does on the calendar; a published article is republished, updating its post. It writes to the customer's live site (as update_article does for a title): it needs the write scope and confirm: true, the person's yes to this publication. An article that fails the quality checks is moved to needs_review instead of being published; publishing one from needs_review overrides the checks and needs acknowledgeQualityIssues: true. Answers with the live URL.",
   input: z.object({
     articleId: ArticleId,
     confirm: z
@@ -212,4 +228,55 @@ export const resettleArticleTool = defineTool({
   },
 });
 
-export const ARTICLE_PRODUCE_TOOLS = [generateArticle, publishArticle, resettleArticleTool] as const;
+// ── Editing a written or published article (free; changes the live site) ────
+
+export const updateArticle = defineTool({
+  name: "update_article",
+  title: "Edit an article's title and description",
+  description:
+    "Changes a written or published article's title (the headline, the page's H1), its search title (the <title> search results show) and its meta description, as the article modal's Edit does. The current version is archived first (article_versions), the new one stored, and a published article's post is updated on the site's connected destination (the webhook: all three; WordPress with the post id: the headline and the description, WordPress building the search title from the headline unless an SEO plugin sets one). Where the destination cannot update the post (none connected, or a WordPress post without its id) the change is kept here and the answer says so in `destination` and `message`. The address (slug) never changes: it is the page's identity. It changes the customer's live site, so it needs the write scope and confirm: true, the person's yes to this change: ask them first. Use it when the person wants a title fixed now; overlapping articles are fixed by GetTrafficFast's own daily run and need no edit.",
+  input: z.object({
+    articleId: ArticleId,
+    title: ArticleEdit.shape.title,
+    metaTitle: ArticleEdit.shape.metaTitle,
+    metaDescription: ArticleEdit.shape.metaDescription,
+    confirm: z
+      .literal(true, { error: "confirm must be true: this changes the article on the live site." })
+      .describe("Must be true: the person's yes to changing this article on their live site."),
+  }),
+  output: z.object({
+    articleId: z.string(),
+    changed: z.array(z.enum(["title", "metaTitle", "metaDescription"])).describe("The fields that changed."),
+    title: z.string(),
+    metaTitle: z.string().nullable(),
+    metaDescription: z.string().nullable(),
+    destination: z
+      .enum(["updated", "not_delivered", "cannot_update", "no_destination", "not_live"])
+      .describe(
+        "updated: the live post was updated. not_delivered: the site refused the update; it is stored and the next delivery carries it. cannot_update: the destination cannot update this post (a WordPress post without its id). no_destination: no destination connected. not_live: not published yet; it goes out with the change."
+      ),
+    destinationType: z.string().nullable(),
+    message: z.string().describe("What happened, in the words the screen uses."),
+  }),
+  scope: "write",
+  publishes: true,
+  paid: false,
+  requiresSubscription: true,
+  owns: { articleId: "articles" },
+  async handler(ctx, input) {
+    const { articleId, confirm: _confirm, ...edit } = input;
+    void _confirm;
+    const result = await editArticle({ admin: ctx.admin(), userId: ctx.userId, businessId: ctx.businessId, articleId, edit });
+    if (!result.ok) {
+      if (result.code === "not_found") throw new ToolError("not_found", "No article with that articleId on this site.", 404);
+      if (result.code === "invalid_input") throw new ToolError("invalid_input", result.error, 400);
+      if (result.code === "invalid_state") throw new ToolError("invalid_state", result.error, 409);
+      throw new Error(result.error);
+    }
+    const { ok: _ok, ...edited } = result;
+    void _ok;
+    return edited;
+  },
+});
+
+export const ARTICLE_PRODUCE_TOOLS = [generateArticle, publishArticle, resettleArticleTool, updateArticle] as const;

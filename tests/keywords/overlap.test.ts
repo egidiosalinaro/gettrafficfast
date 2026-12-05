@@ -74,7 +74,7 @@ beforeEach(() => {
     articles: [
       art("a-cart", "k-cart", { title: "Abandoned Cart Email: 9 Examples That Recover Sales" }),
       // A published article whose keyword is gone: its title still covers the topic.
-      art("a-orphan", "", { keyword_id: null, title: "Welcome Email Series for Ecommerce: A Complete Guide" }),
+      art("a-orphan", "", { keyword_id: null, title: "Welcome Email Series for Ecommerce: Timing and Templates" }),
     ],
   });
 });
@@ -227,8 +227,8 @@ describe("the existing clusters", () => {
     expect(cart.members[1].searchConsole).toEqual({ impressions: 40, clicks: 0, position: 31, days: 1 });
     // On the calendar, not published: measured by nobody, so null, never 0.
     expect(cart.members[2].searchConsole).toEqual({ impressions: null, clicks: null, position: null, days: 0 });
-    expect(cart).toMatchObject({ keeperKeywordId: "k-cart", keeperBasis: "most_impressions" });
-    expect(cart.recommendation).toContain("400");
+    expect(cart).toMatchObject({ keeperKeywordId: "k-cart", keeperBasis: "most_clicks" });
+    expect(cart.recommendation).toContain("clicks");
 
     // Joined by their results pages alone (7 of the top 10), and unmeasured.
     expect(chatgpt).toMatchObject({ reasons: ["same_serp"], keeperKeywordId: null, keeperBasis: "not_measured" });

@@ -456,13 +456,20 @@ export function McpDocsContent({ areas, limits }: McpDocsProps) {
           <Bullets>
             <li>Never posts on its own, and never on Reddit or any social site but X. The agent hands you the link that opens X with the reply typed in; you post it.</li>
             <li>
-              Never publishes without your yes. <Code>publish_article</Code> is the only tool that writes
-              to your own site, and <Code>post_on_x</Code> the only one that posts on X (from the X account you
+              Never publishes without your yes. <Code>publish_article</Code> and <Code>update_article</Code> (a
+              title, search title or description of an article) are the only tools that write to your own site,
+              and <Code>post_on_x</Code> the only one that posts on X (from the X account you
               connected for the site, to a post that mentions or quotes it, or a post of the account&apos;s own, such as the
               post of the day GTF drafts for it, <Code>postDraftId</Code>); both
               need the Write permission and <Code>confirm: true</Code>, your yes to that one publication.
             </li>
             <li>Never starts AI work without the Write permission, and never beyond the daily limits.</li>
+            <li>
+              Never asks you to fix overlapping articles by hand. GTF resolves them itself every day (the weaker page
+              retargeted on another search it already gets, or linked to the stronger one); <Code>get_content</Code>{" "}
+              and <Code>list_duplicate_keywords</Code> return what it did in <Code>overlapStatus</Code>, and the agent
+              is told never to suggest redirects, hand edits to your site or hosting changes for it.
+            </li>
             <li>Never reaches another account&apos;s data, or a site the key or connection is not for.</li>
             <li>Never creates or revokes keys, and never handles a password or a secret: connecting WordPress or a webhook is done signed in.</li>
           </Bullets>

@@ -3,7 +3,7 @@ import { createBudget, type AgentContext } from "@/lib/agents/contract";
 import { pushPageAgent, type PushPageOutput } from "@/lib/agents/push-page";
 import { runAgent, supabaseRecorder } from "@/lib/agents/runner";
 import { parseAutomationSettings } from "@/lib/automation/settings";
-import { publishArticle } from "@/lib/content/service";
+import { canUpdate, canUpdateMeta, siteDestination, updateLiveArticle } from "@/lib/articles/live-update";
 import type { CanonicalArticle } from "@/lib/content/types";
 import type { IntegrationRow } from "@/lib/integrations/types";
 import { linkableBodyText, linkedHrefs } from "@/lib/knowledge/linking";
@@ -12,7 +12,6 @@ import { findRelatedArticles, recordAppliedLinks } from "@/lib/knowledge/reposit
 import { anchorFitsQuery, baselineWindow, checkMetaDescription, checkMetaTitle, chooseSourcePages, windowStats } from "@/lib/lifecycle/push";
 import { loadSiteMetrics, PUSH_ARTICLE, type PushLink } from "@/lib/lifecycle/push-store";
 import { canonicalMetaDescription, canonicalMetaTitle, withDateModified } from "@/lib/publishing/seo";
-import { renderFullHtml } from "@/lib/publishing/types";
 import { hasActiveJob } from "../queue";
 import type { StepContext, Workflow } from "../types";
 import { REFRESH_ARTICLE } from "./refresh-article";
@@ -50,7 +49,6 @@ export { PUSH_ARTICLE };
 export const PUSH_BUDGET_USD = 0.05;
 
 const ARTICLE_COLUMNS = "id, user_id, business_id, keyword_id, status, published_url, external_post_id, canonical";
-const INTEGRATION_COLUMNS = "id, user_id, business_id, type, config, status, last_error, last_sync_at, created_at, updated_at";
 const RELATED_READ = 15;
 const LIVE_READ = 60;
 
@@ -98,23 +96,7 @@ async function remainingBudget(supabase: SupabaseClient, jobId: string) {
   return createBudget(Math.max(0, PUSH_BUDGET_USD - spent));
 }
 
-/** Whether the destination can update this article in place: a webhook always (it upserts on article_id), WordPress only with the post id. */
-export function canUpdate(integration: IntegrationRow | null, externalPostId: string | null): boolean {
-  if (!integration) return false;
-  if (integration.type === "webhook") return true;
-  if (integration.type === "wordpress") return Boolean(externalPostId);
-  return false;
-}
-
-/**
- * Whether the destination shows a new meta title and description. Only the
- * webhook carries them (`seo.meta_title`, `seo.meta_description`); WordPress
- * builds its `<title>` from the post title, which is the headline we never
- * change, so there the new title is proposed for the person's SEO plugin.
- */
-export function canUpdateMeta(integration: IntegrationRow | null): boolean {
-  return integration?.type === "webhook";
-}
+export { canUpdate, canUpdateMeta };
 
 interface Prepared {
   skipped?: string;
@@ -291,56 +273,13 @@ export const pushArticleWorkflow: Workflow = {
   },
 };
 
-async function siteIntegration(supabase: SupabaseClient, businessId: string, userId: string): Promise<IntegrationRow | null> {
-  const { data } = await supabase
-    .from("integrations")
-    .select(INTEGRATION_COLUMNS)
-    .eq("business_id", businessId)
-    .eq("user_id", userId)
-    .in("status", ["connected", "error"])
-    .order("created_at", { ascending: true })
-    .limit(1);
-  return ((data?.[0] ?? null) as IntegrationRow | null) ?? null;
-}
-
-/** Archives the live document, stores the new one, delivers it as an update. True when the site took it. */
+/** Archives the live document, stores the new one, delivers it as an update (lib/articles/live-update.ts). */
 async function storeAndDeliver(
   ctx: StepContext,
   params: { row: ArticleRow; next: CanonicalArticle; integration: IntegrationRow; reason: string }
 ): Promise<{ delivered: boolean; error?: string }> {
-  const { row, next, integration } = params;
-  const { data: latest } = await ctx.supabase
-    .from("article_versions")
-    .select("version")
-    .eq("article_id", row.id)
-    .order("version", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const { error: versionError } = await ctx.supabase.from("article_versions").insert({
-    article_id: row.id,
-    user_id: row.user_id,
-    business_id: row.business_id,
-    version: Number(latest?.version ?? 0) + 1,
-    canonical: row.canonical,
-    reason: params.reason,
-  });
-  if (versionError) return { delivered: false, error: `could not archive the previous version: ${versionError.message}` };
-  await ctx.supabase
-    .from("articles")
-    .update({ canonical: next, content: renderFullHtml(next), updated_at: new Date().toISOString() })
-    .eq("id", row.id);
-  const outcome = await publishArticle({
-    supabase: ctx.supabase,
-    articleId: row.id,
-    userId: row.user_id,
-    businessId: row.business_id,
-    keywordId: row.keyword_id ?? "",
-    canonical: next,
-    integration,
-    jobId: ctx.job.id,
-    externalPostId: row.external_post_id,
-  });
-  return outcome.ok ? { delivered: true } : { delivered: false, error: outcome.error };
+  const outcome = await updateLiveArticle(ctx.supabase, { ...params, jobId: ctx.job.id });
+  return { delivered: outcome.delivered, ...(outcome.error ? { error: outcome.error } : {}) };
 }
 
 async function applyPush(ctx: StepContext, push: PushRow, prepared: Prepared, suggestion: PushPageOutput) {
@@ -356,7 +295,7 @@ async function applyPush(ctx: StepContext, push: PushRow, prepared: Prepared, su
     await finish(ctx.supabase, push, { status: "skipped", skip_reason: "The article is no longer live." });
     return { skipped: "not live" };
   }
-  const integration = await siteIntegration(ctx.supabase, push.business_id, push.user_id);
+  const integration = await siteDestination(ctx.supabase, push.business_id, push.user_id);
   const byId = new Map(((sourceData ?? []) as ArticleRow[]).map((row) => [row.id, row]));
   const now = new Date();
 

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enqueueJob, hasActiveJob } from "@/lib/jobs/queue";
+import { articleTopicRefusal, loadSiteTopics, type SiteTopics } from "@/lib/keywords/overlap";
+import { unscheduleOverlapping } from "@/lib/keywords/resolve-overlaps";
 import { tick } from "@/lib/jobs/worker";
 import { PRODUCE_ARTICLE } from "@/lib/jobs/workflows/produce-article";
 import { publishReadyArticles } from "@/lib/articles/publish-ready";
@@ -194,6 +196,7 @@ async function run(request: NextRequest) {
   const llmPausedUntil = await skipWhileLlmPaused(supabase, "generate-articles");
 
   let enqueued = 0;
+  let unscheduledOverlapping = 0;
   let worked: Awaited<ReturnType<typeof tick>> | { skipped: string; paused_until: string } = {
     skipped: "llm_billing_paused",
     paused_until: llmPausedUntil?.toISOString() ?? "",
@@ -232,9 +235,27 @@ async function run(request: NextRequest) {
       articles_seen: spendSkips.reduce((sum, skip) => sum + skip.due_articles_seen, 0),
     };
 
+    const topicsBySite = new Map<string, SiteTopics | null>();
     for (const row of queued) {
       // A manual "generate now" may already be running for this article.
       if (await hasActiveJob(supabase, row.id, PRODUCE_ARTICLE)) continue;
+      // Never two articles on one topic: a due article whose topic overlaps
+      // one the site published, is writing or wrote first comes off the
+      // calendar before anything is paid for (lib/keywords/overlap.ts).
+      if (row.business_id) {
+        let topics = topicsBySite.get(row.business_id);
+        if (topics === undefined) {
+          const read = await loadSiteTopics(supabase, row.business_id, { serp: true });
+          topics = read.ok ? read : null;
+          topicsBySite.set(row.business_id, topics);
+        }
+        const overlap = topics ? articleTopicRefusal(topics, row.id) : null;
+        if (overlap && (await unscheduleOverlapping({ supabase, businessId: row.business_id, articleId: row.id, keywordId: overlap.keywordId }))) {
+          unscheduledOverlapping++;
+          log("info", runId, { phase: "generation", unscheduled: "overlapping", article_id: row.id, reason: overlap.reason });
+          continue;
+        }
+      }
       await enqueueJob({
         supabase,
         userId: row.user_id,
@@ -257,6 +278,7 @@ async function run(request: NextRequest) {
   log("info", runId, {
     phase: "generation",
     enqueued,
+    unscheduled_overlapping: unscheduledOverlapping,
     ...(unpaid ? { skipped_unpaid: unpaid } : {}),
     ...(spendCapped ? { skipped_spend_cap: spendCapped } : {}),
     ...worked,
@@ -288,6 +310,7 @@ async function run(request: NextRequest) {
     run_id: runId,
     generation: {
       enqueued,
+      unscheduledOverlapping,
       ...(unpaid ? { skipped_unpaid: unpaid } : {}),
       ...(spendCapped ? { skipped_spend_cap: spendCapped } : {}),
       ...worked,

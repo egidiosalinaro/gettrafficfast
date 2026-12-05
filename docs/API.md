@@ -52,7 +52,9 @@ the reply themselves, and `mark_reply_posted` records that they did. Two
 tools act in the owner's name, each with the `write` scope and
 `confirm: true` on every call: `publish_article`, which delivers an article to the
 destination connected to that site (WordPress, the webhook), as the
-calendar's Publish button does; and `post_on_x` (2026-11-24), which posts on
+calendar's Publish button does; `update_article` (2026-12-05), which changes
+a written or published article's title, search title and description and
+updates the live post, as the article modal's Edit does; and `post_on_x` (2026-11-24), which posts on
 X from the X account the person connected for that site, as Post on X does:
 a reply only to a post that mentions or quotes that account (X refuses the
 others), or a post of the account's own, including the post drafts GTF
@@ -136,8 +138,8 @@ burst limit and the providers' own caps. A new key, and a new connection,
 gets `read` and `write`; untick `write` for a read-only one. A session has
 both.
 
-What stays a per-call yes is a publication: `publish_article` and
-`post_on_x` take `confirm: true` on every call (a literal in their input
+What stays a per-call yes is a publication: `publish_article`,
+`update_article` and `post_on_x` take `confirm: true` on every call (a literal in their input
 schema, so a call without it is `invalid_input`), the person's yes to that
 one article or post. Nothing asks for a yes to spend: `run_visibility_check`
 and `update_media_settings` (more images per article) dropped their
@@ -880,8 +882,8 @@ read tools), with the catalogue's JSON Schemas, `readOnlyHint`
 on read tools, `destructiveHint` on the five that delete data
 (`delete_keywords`, `unschedule_article`, `delete_prompt`,
 `disconnect_integration`, `disconnect_search_console`, and
-`disconnect_x_account`), `openWorldHint` on the two tools that publish (`publishes: true`:
-`publish_article` reaches the customer's live site, `post_on_x` X), and `_meta` naming
+`disconnect_x_account`), `openWorldHint` on the three tools that publish (`publishes: true`:
+`publish_article` and `update_article` reach the customer's live site, `post_on_x` X), and `_meta` naming
 the scope (`read` or `write`) and whether the tool is paid (counted against the daily caps). `tools/call` goes through the
 REST runner's path; a refusal comes back as a tool result with `isError`
 and the error object above as its text. A success carries
@@ -1125,6 +1127,7 @@ caller's user and site, or the call is 404 `not_found` and nothing runs.
 | `disconnect_x_account` | write | Disconnect it: tokens revoked at X and deleted; destructive |
 | `publish_article` | write (subscription, `confirm: true`) | Publish: delivers a generated (or republishes a published) article to its site's destination; answers the live `url`. `confirm: true` is required; an article in `needs_review` also needs `acknowledgeQualityIssues: true` (400 `invalid_input` naming the issues otherwise), the override the screen's click makes. One that fails the gates is moved to `needs_review` and not published (409). No destination: 409 `prerequisite_missing`; the site refused: 502 `delivery_failed` |
 | `resettle_article` | write | Re-checks one article waiting in `needs_review` under the current rules (2026-11-12), free and without a model: the deterministic gates run again on the stored document (Facts for articles, About you and the research the production job stored), the stored audit findings are read again (only an invented fact, a wrong link, a factual error or unsafe content holds; the author's own figures never do), and the hold is decided again. `{ status, changed, reasons, previousReasons, evidenceFound }`. Publishes nothing: one with no reason left becomes `generated` and the daily run publishes it on its date. Not in `needs_review`: 409 `invalid_state` |
+| `update_article` | write (subscription, `confirm: true`) | Edit (2026-12-05): a written or published article's `title` (the headline, H1; 10 to 120 characters), `metaTitle` (search results' title; 10 to 70) and `metaDescription` (50 to 170), each optional, at least one changed, plain text. The old version is archived (`article_versions`), the new one stored, and a published article's post updated through the one update path Push page 3 uses (`lib/articles/live-update.ts`). Answers `changed`, the new values, `destination` (`updated`; `not_delivered`: the site refused, stored, the next delivery carries it; `cannot_update`: a WordPress post without its id; `no_destination`; `not_live`: not published yet) and `message`. WordPress takes the headline and the description; it builds `<title>` from the headline unless an SEO plugin sets one. The slug never changes (the page's identity: history, links and `published_url` point at it). 409 `invalid_state` while a production, refresh, push or overlap fix runs. Free. docs/LIFECYCLE.md "Changing a live article" |
 
 ### Write tools
 
@@ -1143,7 +1146,7 @@ rest to defaults.
 | `schedule_keywords` | write (subscription) | Add to calendar, `keywordIds` up to 200: the site's first free days after today (`lib/calendar/schedule.ts`), in the order given. A keyword whose near-duplicate is already scheduled, being written or published (or was scheduled earlier in the call) is never scheduled: it stays in the pool and is listed in `overlapping` (`keywordId`, `keyword`, `reason`, `duplicateOf`). No override |
 | `reschedule_article` | write | Move to `date` (YYYY-MM-DD, today or later); swaps with the article already on that day |
 | `unschedule_article` | write | Remove from the calendar; its keyword is available again; destructive |
-| `retry_article` | write | Retry a failed article (409 `invalid_state` when it is not failed); the change of status clears an Ignore from Today |
+| `retry_article` | write | Retry a failed article (409 `invalid_state` when it is not failed, or when its topic overlaps an article the site published or wrote first, with which one); the change of status clears an Ignore from Today |
 | `dismiss_today_articles` | write | Ignore on Today (2026-11-19): `articleIds` (1 to 100) or none for every failed or held (`needs_review`) article of the site; they keep their state on the Content board (`dismissed_at` set) and leave `get_today`'s `alsoToday`; any later change of status clears the mark (a trigger), so a new failure or hold shows again. `{ dismissed, articleIds }`, articles in other states are left alone. `POST /api/calendar/dismiss` |
 | `add_prompts` | write | Add prompts (`queries`, optional `cluster`, `intent`, `source`); wordings already in the set are counted |
 | `update_prompt` | write | Edit a prompt: wording, cluster, intent, enabled; fields left out stay |
@@ -1224,8 +1227,8 @@ so a caller that sends it is not refused. The daily caps, the account's
 daily AI spend ceiling and the providers' caps still bound every paid call.
 
 What keeps its per-call yes is a publication, which is public and cannot
-be taken back by the product: `publish_article` and `post_on_x` need
-`confirm: true` on every call (a literal in their schema; without it, 400
+be taken back by the product: `publish_article`, `update_article` and
+`post_on_x` need `confirm: true` on every call (a literal in their schema; without it, 400
 `invalid_input`), and the agent asks the person before each one.
 
 `confirmation_required` stays an error code for the platform owner's own
@@ -1317,14 +1320,14 @@ are listed by whitelisted fields, and the Search Console token never leaves
 
 | Tool | Scope | Cost | Input | What it answers |
 | --- | --- | --- | --- | --- |
-| `get_content` | read | free | `topics` (5, max 50) | Content (`/content`, whose first view is the calendar; today and the week are given in words here): `autopilot`, `imageStyle` (`chosen`; while not, `message`: articles go out without images until a style is chosen, and `href`), `todayArticle` and the `week` Monday to Sunday (UTC days; each article with `status` in the screen's words, `published`, `scheduled`, `writing`, `written`, `waiting` with its `reasons`, `skipped`; null for an empty day), `nextTopics` in the order Autopilot picks them (a week at a time: what the week lacks of the mix first, then by score; docs/AUTOPILOT.md, "A week's mix"), each with `source` (`question`, `autopilot`, `manual`, `unknown`) and `intent`, and the counts: `topicsTotal`, `topicsHeldBack` (overlapping one already written), `overlapGroups` (groups Autopilot left standing because every member has written work; nothing for a person to resolve), `questionsWaiting` (null while Autopilot adds them itself), `articlesTotal` |
+| `get_content` | read | free | `topics` (5, max 50) | Content (`/content`, whose first view is the calendar; today and the week are given in words here): `autopilot`, `imageStyle` (`chosen`; while not, `message`: articles go out without images until a style is chosen, and `href`), `todayArticle` and the `week` Monday to Sunday (UTC days; each article with `status` in the screen's words, `published`, `scheduled`, `writing`, `written`, `waiting` with its `reasons`, `skipped`; null for an empty day), `nextTopics` in the order Autopilot picks them (a week at a time: what the week lacks of the mix first, then by score; docs/AUTOPILOT.md, "A week's mix"), each with `source` (`question`, `autopilot`, `manual`, `unknown`) and `intent`, and the counts: `topicsTotal`, `topicsHeldBack` (overlapping one already written), `overlapGroups` (groups of overlapping topics left) and `overlapStatus` (2026-12-05: what the daily overlap fixes did and are doing, as `list_duplicate_keywords` returns it; nothing for a person to resolve, and the description tells an agent never to suggest redirects, hand edits or hosting changes), `questionsWaiting` (null while Autopilot adds them itself), `articlesTotal` |
 | `list_calendar` | read | free | `from?`, `to?` (YYYY-MM-DD, inclusive), `status?` | the site's articles by day, without bodies: keyword, title once written, status, live link, last error |
 | `get_article` | read | free | `articleId`, `format` (`canonical` default, `html`, `markdown`) | one article with its quality report; `canonical`, or `body` as Copy HTML / Copy Markdown give it; `mediaSkipped`: the images or videos it was written without and why (`no_style`: no image style chosen yet), in every format |
 | `list_deliveries` | read | free | `type?` (wordpress, webflow, shopify, webhook), `limit` (20, max 100) | the latest publish attempts, newest first, failures included; never the payloads |
 | `list_keywords` | read | free | `search?`, `status?`, `starred?`, `sort` (`created_at`, `opportunity`, `difficulty`, `search_volume`, `cpc`), `direction` (desc), `cursor?`, `limit` (50, max 200) | the keyword pool as Content → All topics sorts it, each with `bestPick`, `source` and `intent`; `nextCursor` pages |
 | `recommend_keywords` | read | free | `limit` (10, max 100) | the best picks: not on the calendar, High opportunity, difficulty 60 or less. Reads the pool, asks no model |
 | `list_question_ideas` | read | free | `limit` (20, max 50) | "Questions people ask": questions from the titles of the public threads discovery found for the site, near-duplicates folded, the ones a keyword or an article covers left out, ranked by how many threads ask them, then recency. Each has `sourceUrl`, `host`, `threadCount` (a count of found threads, not search volume) and `basis` "Asked in a public thread"; no figure. Reads the site's rows, asks no model, saves nothing |
-| `list_duplicate_keywords` | read | free | `limit` (50, max 100) | "Overlapping topics": clusters of the site's keywords that are near-duplicates (the words, or 6 of the top 10 stored results in common), each member with its article and Search Console's counts (`impressions`, `clicks`, `position` weighted by impressions, `days`; null and `days: 0` when not measured, never 0), `reasons`, and the member to keep (`keeperKeywordId`, `keeperBasis`, `recommendation`: most impressions, then best position; null when nothing measured can tell). Reads the site's rows, asks no model. Changes nothing itself; with Autopilot on, each run merges the members with no written article and takes a duplicate queued after today off the calendar (`lib/keywords/resolve-overlaps.ts`), so what is listed is clusters whose members all have written work. A live page is never unpublished, deleted or redirected |
+| `list_duplicate_keywords` | read | free | `limit` (50, max 100) | "Overlapping topics": clusters of the site's keywords that are near-duplicates (the words, `best`, `top`, a year and hyphens aside, or 6 of the top 10 stored results in common), each member with its article and Search Console's counts (`impressions`, `clicks`, `position` weighted by impressions, `days`; null and `days: 0` when not measured, never 0), `reasons`, and the member GetTrafficFast keeps (`keeperKeywordId`, `keeperBasis`, `recommendation`: most clicks, then impressions, then best position). `overlapStatus` (2026-12-05): `groups` left, `pending` fixes, `recent` fixes (action `retarget`, `consolidate`, `hold`, `remove`; status; `sentence` in words) and `summary`, the line to repeat. The daily sweep resolves every cluster itself (docs/LIFECYCLE.md "Overlapping articles"); the description tells an agent never to send the person to redirects, hand edits or hosting settings. Reads only, asks no model. A live page is never unpublished, deleted or redirected |
 | `get_visibility_overview` | read | free | `includeRows` (false) | the AI Visibility dashboard: the latest run per engine, the comparison when comparable, the lead sentences, the domains cited instead, the recent runs; sampled |
 | `list_prompts` | read | free | none | the prompt set, by cluster |
 | `get_prompt_history` | read | free | `queryId` | one prompt's probes per engine over time, the domains cited, the site's articles and the replies posted for it; sampled |
@@ -1387,7 +1390,7 @@ test. The action route's moves are mapped one by one
 | Screen | Route → tool |
 | --- | --- |
 | Today, Replies | `[id]/action` → `mark_reply_posted`, `mark_original_post_published`, `unmark_reply_posted`, `set_reply_link`, `mark_reply_removed`, `unmark_reply_removed`, `dismiss_reply_target`, `snooze_reply_target`, `reopen_reply_target`; `[id]/draft` → `draft_reply`; `[id]/drafts` → `write_own_reply`; `[id]/post-on-x` → `post_on_x`; Post of the day: `PATCH /api/x-post-drafts/[id]` → `edit_x_post_draft`, `/api/x-post-drafts/[id]/skip` → `skip_x_post_draft`, `/api/x-post-drafts/[id]/post` → `post_on_x` (`postDraftId`); `add` → `add_x_post`; `discover` → `run_reply_discovery`; `drafts/[id]/correct` → `correct_reply_draft`; `PATCH drafts/[id]` → `edit_reply_draft`; `feedback/[id]/promote` → `promote_feedback_to_notes`; `match-links` → `paste_reply_links` |
-| Content | `article-pushes` → `push_article`; `article-pushes/[id]` → `resolve_article_push`; `calendar/add`, `calendar/add-bulk` → `schedule_keywords`; `remove` → `unschedule_article`; `requeue` → `retry_article`; `reschedule` → `reschedule_article`; `generate-now` → `generate_article`; `publish-now` → `publish_article`; `keywords/save`, `delete`, `suggest`, `update` → `add_keywords`, `delete_keywords`, `suggest_keywords`, `update_keyword` |
+| Content | `article-pushes` → `push_article`; `article-pushes/[id]` → `resolve_article_push`; `calendar/add`, `calendar/add-bulk` → `schedule_keywords`; `remove` → `unschedule_article`; `requeue` → `retry_article`; `reschedule` → `reschedule_article`; `generate-now` → `generate_article`; `publish-now` → `publish_article`; `articles/[id]/edit` → `update_article`; `keywords/save`, `delete`, `suggest`, `update` → `add_keywords`, `delete_keywords`, `suggest_keywords`, `update_keyword` |
 | Growth | `visibility/places` → `find_places_from_last_run`; `visibility/queries` POST, PATCH, DELETE → `add_prompts`, `update_prompt`, `delete_prompt`; `queries/import`, `queries/suggest` → `import_prompts_from_keywords`, `suggest_prompts`; `visibility/run` → `run_visibility_check`; `visibility/settings` → `update_visibility_settings`; `index-status/inspect` → `inspect_url` |
 | Settings | `business/analyze`, `save`, `automation-settings`, `media-settings` → `analyze_website`, `create_business` / `update_business`, `update_automation_settings`, `update_media_settings`; `voice-settings` POST, PATCH → `update_voice_settings`; `voice-settings/about-you` POST, DELETE, PATCH → `add_about_you_fact`, `remove_about_you_fact`, `confirm_about_you_fact`; `voice-settings/about-you/update` → `update_about_you_fact`; `integrations/disconnect` → `disconnect_integration`; `search-console/disconnect`, `select-site`, `sync` → `disconnect_search_console`, `select_search_console_property`, `sync_search_console`; `integrations/x/disconnect` → `disconnect_x_account` |
 

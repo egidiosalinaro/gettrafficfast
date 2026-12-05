@@ -115,6 +115,7 @@ const RULES = [
   "- GTF never posts on its own, and you never post without my yes: you give me the link, I post it myself. The one exception is Post on X, only where the step below offers it, and only after I say yes to that exact reply.",
   "- A reply names no product and carries no link. Never add either.",
   "- Say only what the tools return. A null is \"not measured\", never 0. No guessed numbers, no dollar amounts.",
+  "- Overlapping topics (two articles competing for one search) are GTF's to fix: its daily run keeps the stronger article and retargets the weaker one on another search, or folds it into the stronger one with a link. When a tool returns overlapStatus, say its summary and what it did, as it is. Never tell me to create redirects, edit my site or its code by hand, or change hosting settings for an overlap. If I want a title changed now, offer update_article and call it only after my yes.",
 ];
 
 function grantLines(caller: PromptCaller): string[] {
@@ -146,6 +147,7 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
   uses: [
     "whoami",
     "set_default_site",
+    "update_article",
     "get_today",
     "list_reply_inbox",
     "get_reply_intent_url",
@@ -216,7 +218,7 @@ export const WEEKLY_REVIEW: PromptDefinition<typeof weeklyArgs> = {
     SITE_ARGUMENT,
   ],
   args: weeklyArgs,
-  uses: ["whoami", "set_default_site", "get_growth", "get_search_queries", "list_ai_answers", "get_content", "delete_keywords"],
+  uses: ["whoami", "set_default_site", "get_growth", "get_search_queries", "list_ai_answers", "get_content", "delete_keywords", "update_article"],
   render({ days, topics, site }, caller) {
     const topicCount = topics ?? 5;
     return [
@@ -240,7 +242,7 @@ export const WEEKLY_REVIEW: PromptDefinition<typeof weeklyArgs> = {
       "",
       `3. Call list_ai_answers with days ${days}. Quote at most three answers worth seeing: where the site was cited, or where other pages were cited instead (name them). Give the engine, the question and the day.`,
       "",
-      `4. Call get_content with topics ${topicCount}. One line per article of the week, its status in the tool's words (a waiting one says why). Then the next topics, in the order Autopilot picks them, each with its source. For each topic ask me: keep or remove. Remove is delete_keywords with its id, only after my yes (it deletes the topic); keep needs nothing.`,
+      `4. Call get_content with topics ${topicCount}. One line per article of the week, its status in the tool's words (a waiting one says why). Then the next topics, in the order Autopilot picks them, each with its source. For each topic ask me: keep or remove. Remove is delete_keywords with its id, only after my yes (it deletes the topic); keep needs nothing. If overlapStatus.groups is above 0, say overlapStatus.summary and the fixes in overlapStatus.recent in one line each: GTF is fixing them, nothing for me to do.`,
       "",
       "5. End with three lines: what grew, what did not, one thing for next week. No causes the numbers do not show.",
     ].join("\n");

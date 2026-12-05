@@ -237,6 +237,7 @@ export function CalendarView() {
         onRequeue={handleRequeue}
         onRegenerate={handleGenerateNow}
         onPublish={handlePublishNow}
+        onEdited={() => loadArticles({ silent: true })}
       />
 
       <Dialog

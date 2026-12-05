@@ -153,7 +153,7 @@ export const retryArticleTool = defineTool({
   name: "retry_article",
   title: "Retry a failed article",
   description:
-    "Puts a failed article back in the queue with a fresh attempt count; the next generation run writes it. Only a failed article can be retried.",
+    "Puts a failed article back in the queue with a fresh attempt count; the next generation run writes it. Only a failed article can be retried, and not one whose topic overlaps an article the site already published or wrote (409 invalid_state, with which one): GetTrafficFast keeps one article per topic.",
   input: z.object({ articleId: ArticleId }),
   output: z.object({ articleId: z.string(), status: z.literal("queued") }),
   scope: "write",

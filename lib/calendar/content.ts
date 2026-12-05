@@ -3,7 +3,8 @@ import { parseAutomationSettings } from "@/lib/automation/settings";
 import { IMAGE_STYLE_PATH, NO_IMAGE_STYLE_LINE, imageStyleChosen, parseMediaSettings } from "@/lib/media/settings";
 import { describeAutopilotRun, readAutopilotRun, type AutopilotRunView } from "@/lib/automation/run-status";
 import { businessHostname } from "@/lib/domain/business-display";
-import { countOverlapClusters, loadSiteTopics } from "@/lib/keywords/overlap";
+import { loadSiteTopics } from "@/lib/keywords/overlap";
+import { loadOverlapStatus, type OverlapStatus } from "@/lib/keywords/overlap-fix-store";
 import { loadQuestionIdeas } from "@/lib/keywords/read";
 import {
   describeWeek,
@@ -66,6 +67,12 @@ export interface ContentView {
   topicsHeldBack: number;
   /** Groups of near-duplicate topics ("Overlapping topics"). */
   overlapGroups: number;
+  /**
+   * What GetTrafficFast does about them: the daily overlap fixes
+   * (lib/keywords/overlap-fix-store.ts), the newest first, and the status in
+   * one sentence. Nothing in it asks the person to act.
+   */
+  overlapStatus: OverlapStatus;
   /**
    * Questions people ask, not yet a topic, while Autopilot is off (a person
    * adds them). Null while it is on: it adds them on its own, so they are
@@ -167,6 +174,7 @@ export async function loadContentView(
       },
     ];
   });
+  const overlapStatus = await loadOverlapStatus(supabase, businessId, { topics });
   const limit = Math.max(0, Math.min(options.topicLimit ?? NEXT_TOPICS_SHOWN, NEXT_TOPICS_MAX));
   const next = nextTopics({ pool: free, topics, limit });
 
@@ -183,7 +191,8 @@ export async function loadContentView(
       nextTopics: next.topics,
       topicsTotal: next.total,
       topicsHeldBack: next.heldBack,
-      overlapGroups: countOverlapClusters(topics),
+      overlapGroups: overlapStatus.groups,
+      overlapStatus,
       questionsWaiting,
       articlesTotal: topics.articles.length,
     },

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { MERGED_KEYWORD_STATUS } from "@/lib/keywords/overlap";
 import * as Sentry from "@sentry/nextjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { detectDecay } from "@/lib/lifecycle/decay";
@@ -53,7 +54,7 @@ async function run(request: NextRequest) {
     .from("articles")
     .select(
       `id, user_id, business_id, keyword_id, published_url, last_refreshed_at, created_at,
-       keywords!articles_keyword_id_fkey ( keyword )`
+       keywords!articles_keyword_id_fkey ( keyword, status )`
     )
     .eq("status", "published")
     .not("published_url", "is", null)
@@ -94,8 +95,11 @@ async function run(request: NextRequest) {
     const userId = article.user_id as string;
     const businessId = (article.business_id as string | null) ?? null;
     const keywordId = (article.keyword_id as string | null) ?? null;
-    const kw = article.keywords as { keyword?: string } | { keyword?: string }[] | null;
+    const kw = article.keywords as { keyword?: string; status?: string } | { keyword?: string; status?: string }[] | null;
     const keyword = (Array.isArray(kw) ? kw[0]?.keyword : kw?.keyword) ?? "";
+    // A page folded into another article of the site (the overlap fixes,
+    // lib/keywords/overlap-fixes.ts) is measured, never rewritten again.
+    const folded = (Array.isArray(kw) ? kw[0]?.status : kw?.status) === MERGED_KEYWORD_STATUS;
 
     try {
       // ── Measure ──────────────────────────────────────────────────────────
@@ -156,7 +160,7 @@ async function run(request: NextRequest) {
         now: new Date(),
       });
 
-      if (!verdict.decaying) {
+      if (!verdict.decaying || folded) {
         holding += 1;
         continue;
       }

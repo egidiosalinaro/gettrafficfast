@@ -33,7 +33,9 @@ Autopilot state with what its last run did and, in amber, why it did less,
 and, only for a site with Autopilot off, a link to "Questions people ask"
 (since 2026-12-01 there is no "Next topics" or "topics overlap" chip:
 Autopilot picks the topics and merges overlapping ones itself,
-`lib/keywords/resolve-overlaps.ts`); under it, the
+`lib/keywords/resolve-overlaps.ts`; since 2026-12-05 a line "Fixing N
+overlapping groups" with what the daily overlap fixes did, while any is
+left, never a button: docs/LIFECYCLE.md "Overlapping articles"); under it, the
 topics Autopilot picks next with where each came from, read from
 `lib/calendar/content.ts` (`get_content`, which still gives today and the
 week in words). All topics (`/content/topics`) is the keyword pool with its

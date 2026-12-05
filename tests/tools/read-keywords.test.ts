@@ -171,6 +171,7 @@ describe("list_duplicate_keywords", () => {
     db.tables.articles.push({ id: ART_DUP, ...A, status: "published", scheduled_date: "2026-11-03", published_url: "https://acme.test/ai-seo-tools", keyword_id: KW_DUP, title: "AI SEO tools" });
     // The fake creates a table on first touch: named here so "nothing changed" compares like with like.
     db.tables.serp_snapshots = [];
+    db.tables.overlap_fixes = [];
     db.tables.content_metrics.push({ ...A, article_id: ART_DUP, captured_on: "2026-11-05", source: "search_console", position: 3.2, impressions: 50, clicks: 4 });
   }
 
@@ -183,15 +184,15 @@ describe("list_duplicate_keywords", () => {
     const [cluster] = run.output.clusters as Array<Record<string, unknown>>;
     expect(cluster).toMatchObject({
       keeperKeywordId: KW_A1,
-      keeperBasis: "most_impressions",
-      recommendation: expect.stringContaining("200"),
+      keeperBasis: "most_clicks",
+      recommendation: expect.stringContaining("most Search Console clicks"),
       members: [
         { keywordId: KW_A1, keyword: "ai seo", article: { publishedUrl: "https://acme.test/ai-seo" }, searchConsole: { impressions: 200, clicks: 9, position: 6.5, days: 1 } },
         { keywordId: KW_DUP, searchConsole: { impressions: 50, clicks: 4, position: 3.2, days: 1 } },
         { keywordId: KW_POOL, article: null, searchConsole: null },
       ],
     });
-    expect(run.output.note).toMatch(/never unpublished, deleted or redirected/);
+    expect(run.output.note).toMatch(/No page is unpublished, deleted or redirected/);
     expect(JSON.stringify(Object.entries(db.tables).filter(([table]) => table !== "tool_calls"))).toBe(before);
     // A free read that deletes nothing: the read scope, no paywall, not destructive.
     expect(TOOLS.get("list_duplicate_keywords")).toMatchObject({ scope: "read", paid: false });

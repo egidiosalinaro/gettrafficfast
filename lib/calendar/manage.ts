@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { loadSiteTopics, splitSchedulable, type ScheduleRefusal } from "@/lib/keywords/overlap";
+import { articleOverlap, loadSiteTopics, splitSchedulable, type ScheduleRefusal } from "@/lib/keywords/overlap";
 import { nextFreeDays, utcDay } from "./schedule";
 
 /**
@@ -220,6 +220,10 @@ export async function retryArticle(input: {
   articleId: string;
   now?: Date;
 }): Promise<{ ok: true } | CalendarFailure> {
+  // A failed article whose topic another article now covers stays failed:
+  // writing it would put two articles on one topic (lib/keywords/overlap.ts).
+  const overlap = await articleOverlap(input.supabase, input.businessId, input.articleId);
+  if (overlap) return { ok: false, status: 409, error: overlap.reason };
   const { data, error } = await input.supabase
     .from("articles")
     .update({

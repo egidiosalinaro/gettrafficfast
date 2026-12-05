@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OverlapStatusView } from "./read-keywords";
 import { loadContentView, NEXT_TOPICS_MAX, NEXT_TOPICS_SHOWN } from "@/lib/calendar/content";
 import { CONTENT_STATUSES, WEEKDAYS } from "@/lib/calendar/content-plan";
 import { INTENT_DESCRIPTION, TOPIC_INTENTS } from "@/lib/keywords/intent";
@@ -42,7 +43,7 @@ export const getContent = defineTool({
   name: "get_content",
   title: "Get Content",
   description:
-    "Content, the screen whose first view is the calendar of every article (/content; an article opens there at /content?article=<id>), in one read: whether Autopilot is on and what its last run did for this site (and, when it left days empty or skipped the site, why, in words), whether the image style is chosen (imageStyle: until it is, articles go out without images), today's article (title, status in words, why it waits when it does), this week Monday to Sunday (one row a day, null when the day is empty), the next topics Autopilot picks from, in its order (a week at a time, what the week lacks of the mix of comparison, platform how-to and problem pieces first, then by score), with where each came from (autopilot, question asked in a public thread, added by hand, or not recorded for topics older than 2026-11-14) and the kind of search it answers, and the counts: topics, topics held back for overlapping, groups of overlapping topics Autopilot could not merge (each member has written work), questions people ask not yet added (null while Autopilot adds them on its own), all articles. Days are UTC. Reads the site's own rows: no model is asked.",
+    "Content, the screen whose first view is the calendar of every article (/content; an article opens there at /content?article=<id>), in one read: whether Autopilot is on and what its last run did for this site (and, when it left days empty or skipped the site, why, in words), whether the image style is chosen (imageStyle: until it is, articles go out without images), today's article (title, status in words, why it waits when it does), this week Monday to Sunday (one row a day, null when the day is empty), the next topics Autopilot picks from, in its order (a week at a time, what the week lacks of the mix of comparison, platform how-to and problem pieces first, then by score), with where each came from (autopilot, question asked in a public thread, added by hand, or not recorded for topics older than 2026-11-14) and the kind of search it answers, and the counts: topics, topics held back for overlapping, groups of overlapping topics left and what GetTrafficFast's daily run did and is doing about them (overlapStatus: report its summary as it is; never tell the person to create redirects, edit their site or change hosting settings, nothing needs doing), questions people ask not yet added (null while Autopilot adds them on its own), all articles. Days are UTC. Reads the site's own rows: no model is asked.",
   input: z.object({
     topics: z
       .number()
@@ -112,7 +113,8 @@ export const getContent = defineTool({
     ),
     topicsTotal: z.number().describe("Topics Autopilot can pick from."),
     topicsHeldBack: z.number().describe("Topics in the pool Autopilot never picks: each overlaps one already scheduled, written or published."),
-    overlapGroups: z.number().describe("Groups of near-duplicate topics left after Autopilot merged the ones with no written article (each run, on its own); list_duplicate_keywords lists them. Nothing for a person to resolve."),
+    overlapGroups: z.number().describe("Groups of overlapping topics left now (overlapStatus.groups); list_duplicate_keywords lists them. GetTrafficFast resolves them on its own every day: nothing for the person to resolve."),
+    overlapStatus: OverlapStatusView,
     questionsWaiting: z
       .number()
       .nullable()

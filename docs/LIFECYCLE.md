@@ -200,6 +200,7 @@ lib/lifecycle/push-store.ts         reads, push rows, the job's enqueue, measure
 lib/knowledge/push-links.ts         the one link per page, on the parsed tree (pure)
 lib/agents/push-page.ts             one fast-tier call: a title, a description, where links fit
 lib/jobs/workflows/push-article.ts  prepare, write, apply (or propose)
+lib/articles/live-update.ts         the one update path (archive, store, deliver), shared with edits and overlap fixes
 app/api/cron/push-articles/         weekly, Wednesday 09:40 UTC, behind the site's opt-in
 app/api/article-pushes/             GET list, POST push one now; [id] POST: the answer to a proposal
 lib/tools/article-pushes.ts         list_article_pushes, push_article, resolve_article_push
@@ -333,6 +334,169 @@ finds a phrase versus adds a sentence, how many titles pass the checks,
 and whether Google moves the pushed articles. The sweep runs for every site
 whose owner did not turn the switch off.
 
+## Changing a live article (2026-12-05)
+
+**Why.** A published article's title could only be changed by rewriting the
+whole article, or by hand on the customer's site. An owner found an article
+at positions 3 to 7 with no clicks whose title did not say the search people
+make, and nothing in GetTrafficFast could fix it.
+
+**One update path** (`lib/articles/live-update.ts`), used by Push page 3, a
+person's edit and the overlap fixes below, so there is one way a live page
+changes:
+
+```
+archive  the current document as a new article_versions row, with the reason
+store    the new document and its rendered HTML
+deliver  as an update of the same post (canUpdate: the webhook always, it
+         upserts on article_id; WordPress with the post id)
+```
+
+A document that cannot be archived is not replaced. A destination that
+refuses the update keeps the change stored; the next delivery carries it.
+`publishArticle` never turns a keyword folded by the overlap fixes back to
+"published".
+
+**The edit** (`lib/articles/edit.ts`): the article modal's **Edit title**
+(`POST /api/articles/:id/edit`) and the `update_article` tool (write,
+`confirm: true` on every call: it changes the live site). A written
+(generated, needs_review) or published article; not while a production,
+refresh, push or overlap fix is running. Fields, each optional, at least one
+changed, plain text:
+
+| Field | What it is | Length |
+| --- | --- | --- |
+| `title` | the headline: the page's H1, WordPress's post title | 10 to 120 |
+| `metaTitle` | the `<title>` search results show | 10 to 70 |
+| `metaDescription` | the description search results show | 50 to 170 |
+
+**The slug never changes**: it is the page's address. A new address is a new
+page: Search Console's and the rank history, the site's own internal links,
+`published_url`, and every link from outside point at the old one, and a
+webhook receiver has no rule to redirect it (WordPress keeps an old-slug
+redirect, the webhook does not). Moving a page is the site owner's decision on
+their own hosting, not an edit here.
+
+**What each destination shows** (`destination` in the answer):
+
+| Destination | Title (H1) | Search title | Description | `destination` |
+| --- | --- | --- | --- | --- |
+| Webhook (this site's blog included) | updated | updated (`seo.meta_title`) | updated | `updated` |
+| WordPress with the post id | updated (post title) | WordPress builds `<title>` from the headline unless an SEO plugin sets one: the separate search title is kept here, and the message says so | updated (excerpt) | `updated` |
+| WordPress without the post id | stored only | stored only | stored only | `cannot_update` |
+| No destination | stored only | stored only | stored only | `no_destination` |
+| The site refused | stored, the next delivery carries it | | | `not_delivered` |
+| Not published yet | stored, goes out when published | | | `not_live` |
+
+Free: no model is asked. Behind the paywall like Publish.
+
+## Overlapping articles (2026-12-05)
+
+**Why.** The owner, using the MCP as a customer: a site had 12 groups of
+overlapping topics, articles that compete with each other. Prevention stopped new overlaps from being added and scheduled
+(docs/INTELLIGENCE.md, "Overlapping topics"), and Autopilot merged the ones
+with no written article, but the groups whose members were all written or
+live stayed, listed with "what to do is your call". The owner's rule:
+overlap must not happen, at all, and nobody should be asked to fix it.
+
+**Measured on the production data before building** (counts only): one site
+had 12 groups (all 12 with two or more live articles, 9 of them pairs or
+threes), another 3 groups (one a chain of 32 keywords joined through each
+other). The existing rule already joined them; the variants it was adding
+(`best`, `top`, years, "e commerce") now read as one topic too. The chains
+are why the fixes work in pairs, never by cluster: a chain of 32 does not
+mean 31 pages compete with one.
+
+**Prevention, every entry point, one rule** (`lib/keywords/duplicates.ts`,
+`lib/keywords/overlap.ts`): adding, suggesting, Autopilot's top-up and its
+questions (`findOverlaps`); scheduling by hand or by Autopilot
+(`splitSchedulable`); writing and publishing (`articleTopicRefusal`:
+`generate_article` and Regenerate, `retry_article`, `publish_article`, the
+automatic publication, the daily generation run, which takes a due duplicate
+off the calendar before paying for it). Rescheduling moves a date and adds no
+topic.
+
+**The daily sweep** (`/api/cron/fix-overlaps`, 07:20 UTC, after the Search
+Console ingest and before the generation run; `lib/keywords/overlap-fix-store.ts`,
+the rule `lib/keywords/overlap-fixes.ts`). For every site, on by default with
+no switch:
+
+1. Free: the pool and the calendar, as Autopilot resolves them
+   (`resolve-overlaps.ts`), for every site, Autopilot on or off.
+2. The articles are walked strongest first, each kept unless it overlaps one
+   already kept, directly (A~B and B~C with A and C distinct keeps A and C).
+   Strength: live first, by Search Console **clicks**, then impressions, then
+   the better average position (all stored `content_metrics` days; the 28-day
+   `search_queries` sums for an article with no daily row; unmeasured ranks
+   last, never as 0), then the older. Then articles being written, written,
+   failed.
+3. A weaker **live** page:
+   - **retarget** when it already gets at least 10 impressions over 28 days
+     (`search_queries`) for a search of two words or more that overlaps
+     nothing the site has (no kept topic, no other article's topic or title,
+     no other page retargeted the same run): its headline, search title and
+     description are rewritten around that search (one fast-tier call,
+     `retarget-page` agent; checked by `checkHeadline`, `checkMetaTitle`,
+     `checkMetaDescription`: the search in them, the length, no clickbait, no
+     figure the article lacks; the new headline must not cover the kept
+     article's topic), delivered through the update path above, and the page's
+     topic becomes that search (its old keyword `merged`);
+   - **consolidate** otherwise, or when a retarget of it failed, or was done in
+     the last 28 days: one paragraph right after the short version links to
+     the kept article (`lib/knowledge/consolidation-link.ts`, on the parsed
+     tree, never a second link to the same page), delivered the same way; its
+     keyword becomes `merged` with its article kept ("merged into" is the
+     fix's `keeper_article_id`). It stays live and is never promoted again:
+     no Push page 3, no refresh, no regeneration.
+   Never an unpublish, a delete or a redirect. At most **2 live pages a site a
+   day** (`MAX_LIVE_FIXES_PER_DAY`), counted from the day's fixes; the rest
+   wait for the next day (`deferred`). Only for an owner who pays, under the
+   spend ceiling, while the model accounts can pay.
+4. A written draft (generated, needs_review) that overlaps a kept article is
+   **held** in needs_review with the reason, never published while it
+   overlaps; a failed one is **removed** from the calendar. Free, at most 10
+   a run between them.
+
+Each live fix is a `fix-overlap` job (`lib/jobs/workflows/fix-overlap.ts`;
+paid and LLM-bound in the registry: the worker checks the owner and the
+ceiling again before it spends). A retarget costs one fast-tier call, about
+3,000 input and 200 output tokens, well under a cent; `FIX_BUDGET_USD`
+($0.03) caps a job, retries included, and the call counts in the account's
+AI spend like every agent run. Worst case: 2 calls a site a day.
+
+**How fast.** Planned on the production data of 2026-12-05 (counts only): the
+site with 12 groups has 23 weaker live pages once the chains are walked
+pairwise (3 with a distinct search to retarget on, 20 to consolidate) and one
+draft to hold; the other, 19 live pages (2 retargets, 17 consolidations), 2
+drafts held, 8 failed articles removed. At 2 live pages a site a day that is
+about 12 and 10 days; the free part is done on the first run, and a retarget
+that fails is consolidated the next day. The chip count
+falls as each weaker page leaves its group (a retargeted page's topic is a
+different search; a consolidated one's is folded).
+
+**Recorded** in `overlap_fixes` (migration `20261205120000_overlap_fixes.sql`;
+RLS on, the owner selects, the service role writes): the action, the status
+(`queued`, `applied`, `stored` when the destination did not take it, `failed`,
+`skipped`), the search, the old and new title, search title and description,
+the destination, the detail in words. The documents are in `article_versions`.
+
+**Where it shows**: Content, "Fixing N overlapping groups" and the last fixes
+in words, while any group is left (never a button: there is nothing for the
+person to do); `get_content` and `list_duplicate_keywords` return
+`overlapStatus` (`groups`, `pending`, `recent`, `summary`). The MCP
+instructions, the tools' descriptions and the daily and weekly prompts tell an
+agent that GTF resolves overlaps itself, to report `overlapStatus`, never to
+send the person to redirects, hand edits of their site or hosting settings,
+and to offer `update_article` (after a yes) when the person wants a title
+changed now.
+
+**What is not verified until the first real runs**: how many weaker pages
+have a distinct search with enough impressions (retarget) versus none
+(consolidate), how many retargeted headlines pass the checks, and whether
+Google stops alternating the two pages. A consolidation without a redirect
+leaves two live pages; the link and the folded topic make the kept one the
+one promoted, and a redirect stays the site owner's own choice.
+
 ## Where it shows up
 
 The measurements are read in one place, `lib/lifecycle/load-results.ts`:
@@ -394,6 +558,23 @@ none of them computes a number the others compute differently
 
 ## Tests
 
+- `tests/articles/edit.test.ts`, `tests/keywords/overlap-entry-points.test.ts`
+  ("update_article") (2026-12-05) — an edit archives the old version, stores
+  the new one and updates the live post on a webhook site; a refused delivery,
+  no destination and a WordPress post without its id keep the change and say
+  so; WordPress says the separate search title stays here; a draft is not
+  delivered; another site's article, one being rewritten, nothing changed,
+  markup and a slug are refused; the tool needs `confirm: true`.
+- `tests/keywords/overlap-fixes.test.ts`, `tests/keywords/overlap-fix-store.test.ts`,
+  `tests/jobs/fix-overlap.test.ts`, `tests/knowledge/consolidation-link.test.ts`,
+  `tests/keywords/overlap-entry-points.test.ts`, `tests/tools/overlap-instructions.test.ts`
+  (2026-12-05) — the variants read as one topic; the strongest kept by
+  clicks, impressions, position, age; pairs, never chains; retarget on a free
+  search with enough impressions, else consolidate, and never twice; drafts
+  held, failed removed; 2 live fixes a site a day, none for an owner who
+  does not pay; the job's checks, the topic moved, the link near the top, no
+  unpublish; every way in refuses an overlapping topic; the instructions, the
+  tools and the prompts never send the person to redirects or hosting.
 - `tests/dashboard/calendar-model.test.ts`, `tests/dashboard/calendar.test.tsx`
   — the month range, collapsed months, the phone list, no `touch-action` on
   a phone; `tests/dashboard/article-card.test.tsx` — the second tap;

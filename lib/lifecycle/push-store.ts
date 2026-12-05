@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { foldedArticleIds } from "@/lib/keywords/overlap";
 import { SEARCH_CONSOLE } from "@/lib/analytics/search-console";
 import { enqueueJob } from "@/lib/jobs/queue";
 import {
@@ -342,8 +343,12 @@ export async function sweepSitePushes(params: {
   const now = params.now ?? new Date();
   const watermark = await loadWatermark(params.admin, params.businessId);
   if (!watermark) return { status: "no_search_console" };
-  const { inputs } = await loadPushInputs(params.admin, params.businessId, watermark, now);
-  const { candidates, excluded } = selectPushCandidates({ articles: inputs, watermark, now });
+  const [{ inputs }, folded] = await Promise.all([
+    loadPushInputs(params.admin, params.businessId, watermark, now),
+    foldedArticleIds(params.admin, params.businessId),
+  ]);
+  // A page folded into another article of the site is never pushed again.
+  const { candidates, excluded } = selectPushCandidates({ articles: inputs.filter((i) => !folded.has(i.articleId)), watermark, now });
   let selected = 0;
   let skipped = 0;
   for (const candidate of candidates) {
@@ -391,6 +396,14 @@ export async function requestArticlePush(params: {
     .maybeSingle();
   if (!article) return { ok: false, status: 404, code: "not_found", error: "No such article on this site." };
   if (article.status !== "published") return { ok: false, status: 409, code: "not_eligible", error: "Only a published article can be pushed." };
+  if ((await foldedArticleIds(params.admin, params.businessId)).has(params.articleId)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "not_eligible",
+      error: "This article was folded into another article of the site on the same topic, which is the one promoted now.",
+    };
+  }
   const watermark = await loadWatermark(params.admin, params.businessId);
   if (!watermark) {
     return { ok: false, status: 409, code: "not_eligible", error: "Connect Search Console first: a push is chosen and measured from its numbers." };

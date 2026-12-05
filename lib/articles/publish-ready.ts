@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { articleTopicRefusal, loadSiteTopics, type SiteTopics } from "@/lib/keywords/overlap";
 import { IntegrationRow } from "@/lib/integrations/types";
 import { ensureCanonical, publishArticle } from "@/lib/content/service";
 import { enqueueBacklinkPass } from "@/lib/jobs/workflows/backlink-article";
@@ -181,6 +182,7 @@ export async function publishReadyArticles(
   rows = rows.slice(0, limit);
 
   const integrationCache = new Map<string, IntegrationRow | null>();
+  const topicsCache = new Map<string, SiteTopics | null>();
 
   for (const row of rows) {
     // `generated` is reached at the validate step, but enrichment (media) runs
@@ -219,6 +221,28 @@ export async function publishReadyArticles(
 
     if (!integration) {
       counts.no_destination++;
+      continue;
+    }
+
+    // Never a second live page on one topic: a draft whose topic overlaps an
+    // article the site published or wrote first is held, with the reason,
+    // and never published while it overlaps (lib/keywords/overlap.ts). Read
+    // once per site per run.
+    let topics = topicsCache.get(row.business_id);
+    if (topics === undefined) {
+      const read = await loadSiteTopics(supabase, row.business_id, { serp: true });
+      topics = read.ok ? read : null;
+      topicsCache.set(row.business_id, topics);
+    }
+    const overlap = topics ? articleTopicRefusal(topics, row.id) : null;
+    if (overlap) {
+      counts.needs_review++;
+      await supabase
+        .from("articles")
+        .update({ status: "needs_review", last_error: overlap.reason.slice(0, 2000), updated_at: new Date().toISOString() })
+        .eq("id", row.id)
+        .eq("status", "generated");
+      log("warn", { phase: "publish", article_id: row.id, held: "overlapping", reason: overlap.reason });
       continue;
     }
 

@@ -3,6 +3,7 @@ import { canStartProduction, isArticleState } from "@/lib/domain/lifecycle";
 import { enqueueJob, hasActiveJob } from "@/lib/jobs/queue";
 import { PRODUCE_ARTICLE } from "@/lib/jobs/workflows/produce-article";
 import { MANUAL_JOB_PRIORITY } from "@/lib/jobs/types";
+import { articleOverlap } from "@/lib/keywords/overlap";
 
 /**
  * "Generate now" / "Regenerate" on one article: the decision and the
@@ -30,7 +31,7 @@ export type GenerateNowResult =
   | { ok: true; alreadyRunning: false; jobId: string }
   /** A production job for this article is queued or running: no second one. `jobId` is that job, when it can be read. */
   | { ok: true; alreadyRunning: true; jobId: string | null }
-  | { ok: false; status: 404 | 409; code: "not_found" | "invalid_state"; error: string };
+  | { ok: false; status: 404 | 409; code: "not_found" | "invalid_state" | "overlapping"; error: string };
 
 export async function requestArticleGeneration(params: {
   /** The caller's client: the person's RLS client, or an API key's owner-scoped one. */
@@ -60,6 +61,12 @@ export async function requestArticleGeneration(params: {
   if (await hasActiveJob(admin, articleId, PRODUCE_ARTICLE)) {
     return { ok: true, alreadyRunning: true, jobId: await activeProductionJob(admin, articleId) };
   }
+
+  // Never two articles on one topic: a draft whose topic overlaps one the
+  // site published, is writing or wrote first is not written (or rewritten),
+  // nor is a page whose topic was folded into another (lib/keywords/overlap.ts).
+  const overlap = await articleOverlap(supabase, businessId, articleId);
+  if (overlap) return { ok: false, status: 409, code: "overlapping", error: overlap.reason };
 
   const jobId = await enqueueJob({
     supabase: admin,

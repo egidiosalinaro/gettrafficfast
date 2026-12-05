@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { selectedBusinessId } from "@/lib/tenancy";
 import { OVERLAP_NOTE, loadOverlappingTopics } from "@/lib/keywords/overlap";
+import { loadOverlapStatus } from "@/lib/keywords/overlap-fix-store";
 
 /**
  * The clusters of the selected site's keywords that are near-duplicates and
@@ -33,7 +34,8 @@ export async function GET() {
       return NextResponse.json({ error: "Failed to fetch overlapping topics" }, { status: 500 });
     }
 
-    return NextResponse.json({ clusters: read.clusters, note: OVERLAP_NOTE });
+    const overlapStatus = await loadOverlapStatus(supabase, businessId);
+    return NextResponse.json({ clusters: read.clusters, overlapStatus, note: OVERLAP_NOTE });
   } catch (error) {
     console.error("Error in overlaps endpoint:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

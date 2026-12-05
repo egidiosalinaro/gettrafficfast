@@ -91,6 +91,15 @@ for the architecture, the Canonical Article and the quality gates.
   from paying owners are found. After the first page, owners already found
   lapsed are left out of the query, so a lapsed account's backlog costs one
   page however long it is, and cannot keep paying accounts out of the run.
+- Never two articles on one topic (2026-12-05): before a due article is
+  enqueued, its topic is checked against what the site published, is writing
+  or wrote first (`articleTopicRefusal`, lib/keywords/overlap.ts, one site
+  read per run). An overlapping one comes off the calendar before anything is
+  paid for (`unscheduleOverlapping`: the article row deleted while still
+  `queued`, its keyword `merged`); counted as `generation.unscheduledOverlapping`
+  and logged with the reason. Phase 2, and the worker tick's publishing, hold a
+  written article that overlaps in `needs_review` with the reason instead of
+  publishing it. docs/LIFECYCLE.md, "Overlapping articles".
 - Phase 2 (publishing): up to 10 due `generated` articles → the user's first
   active destination (`lib/publishing/registry.ts`) → `published` + real URL.
   `needs_review` is deliberately excluded: it never publishes on its own.

@@ -41,7 +41,7 @@ const GROUPS: ReadonlyArray<Omit<DocToolGroup, "tools">> = [
   {
     id: "publish",
     title: "Publish",
-    note: "Puts an article live on your own connected site, or a post on X from the account you connected. The Write permission, and confirm: true on every call.",
+    note: "Puts an article live on your own connected site or changes a live article's title, or posts on X from the account you connected. The Write permission, and confirm: true on every call.",
   },
 ];
 

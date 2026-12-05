@@ -219,3 +219,38 @@ export function QuestionsWaitingLink({ view }: { view: Pick<ContentView, "questi
     </nav>
   );
 }
+
+/**
+ * Overlapping topics, while any are left: what GetTrafficFast is doing about
+ * them, in its own words (lib/keywords/overlap-fix-store.ts). Never a button
+ * and never a task: the daily run resolves every group on its own
+ * (docs/LIFECYCLE.md, "Overlapping articles"). Nothing shows once none is
+ * left.
+ */
+export function OverlapStatusLine({ view }: { view: Pick<ContentView, "overlapStatus"> }) {
+  const status = view.overlapStatus;
+  if (!status || status.groups === 0) return null;
+  const done = status.recent.filter((fix) => fix.status !== "skipped").slice(0, 3);
+  return (
+    <section
+      aria-label="Overlapping topics"
+      data-testid="overlap-status"
+      className={cn(CARD, "flex max-w-2xl flex-col gap-1.5 p-3 text-sm")}
+    >
+      <p className="font-medium">
+        Fixing {status.groups} overlapping group{status.groups === 1 ? "" : "s"}
+      </p>
+      <p className="text-muted-foreground">
+        Two articles on one topic compete with each other. GetTrafficFast keeps the stronger one and, a few pages a day,
+        retargets each weaker page on a search it already gets, or folds it into the stronger one with a link. Nothing to do on your site.
+      </p>
+      {done.length > 0 && (
+        <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+          {done.map((fix) => (
+            <li key={`${fix.articleId}-${fix.createdAt}`}>{fix.sentence}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

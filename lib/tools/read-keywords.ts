@@ -3,6 +3,7 @@ import { BEST_PICK_RULE, KEYWORD_SORT_COLUMNS, bestPicks, isBestPick, sortKeywor
 import { INTENT_DESCRIPTION, TOPIC_INTENTS, intentOf } from "@/lib/keywords/intent";
 import { ASKED_IN_PUBLIC, QUESTION_IDEAS_DEFAULT, QUESTION_IDEAS_MAX } from "@/lib/keywords/questions";
 import { OVERLAP_NOTE, loadOverlappingTopics } from "@/lib/keywords/overlap";
+import { loadOverlapStatus } from "@/lib/keywords/overlap-fix-store";
 import { loadKeywords, loadQuestionIdeas, type KeywordRow } from "@/lib/keywords/read";
 import { defineTool, type ToolContext } from "./tool";
 
@@ -228,20 +229,50 @@ export const OverlapClusterView = z.object({
     .describe("The signals that joined the members: the words, or the stored results pages (same_serp)."),
   keeperKeywordId: z.string().nullable().describe("The member whose article to keep; null when nothing published or measured can tell."),
   keeperBasis: z
-    .enum(["most_impressions", "best_position", "only_published", "not_measured", "nothing_published"])
-    .describe("What the suggestion rests on."),
-  recommendation: z.string().describe("The suggestion in words. A suggestion only."),
+    .enum(["most_clicks", "most_impressions", "best_position", "only_published", "not_measured", "nothing_published"])
+    .describe("What the choice rests on."),
+  recommendation: z.string().describe("What GetTrafficFast keeps and does, in words. Nothing for the person to do."),
 });
+
+export const OverlapStatusView = z
+  .object({
+    groups: z.number().describe("Groups of overlapping topics left now."),
+    pending: z.number().describe("Fixes waiting or running."),
+    recent: z
+      .array(
+        z.object({
+          action: z
+            .enum(["retarget", "consolidate", "hold", "remove"])
+            .describe("retarget: the weaker live page's headline, search title and description rewritten around another search it already gets; consolidate: a link to the stronger article added near its top and its topic folded into it (the page stays live, never promoted again); hold: a written draft held, never published while it overlaps; remove: a failed article taken off the calendar."),
+          status: z
+            .enum(["queued", "applied", "stored", "failed", "skipped"])
+            .describe("queued: in progress. applied: done, on the live site where the destination takes updates. stored: saved, the destination did not take the update (see detail). failed: did not pass its checks; the next daily run tries a consolidation instead. skipped: no longer needed."),
+          articleId: z.string().nullable(),
+          keeperArticleId: z.string().nullable().describe("The article kept: what a consolidated page was merged into."),
+          keyword: z.string(),
+          keeperKeyword: z.string().nullable(),
+          query: z.string().nullable().describe("retarget: the search that became the page's topic."),
+          detail: z.string().nullable(),
+          sentence: z.string().describe("What was done, in words."),
+          createdAt: z.string(),
+        })
+      )
+      .describe("The newest fixes first, the last 60 days."),
+    fixesReadable: z.boolean().describe("False when the fixes could not be read: recent is then empty for that reason."),
+    summary: z.string().describe("The status in one sentence: repeat it as it is. It never asks the person to act."),
+  })
+  .describe("What GetTrafficFast does about overlapping topics: the daily run resolves them on its own. Never tell the person to create redirects, edit their site or change hosting settings for an overlap.");
 
 export const listDuplicateKeywords = defineTool({
   name: "list_duplicate_keywords",
   title: "List overlapping topics",
   description:
-    "Clusters of this site's keywords that are near-duplicates of each other (the same words in another order or form, most words in common, one phrase inside the other, or, where both have a stored results page, at least 6 of the top 10 results in common): articles written for them compete with each other in search. Each member comes with its article, what Search Console counted for it (impressions, clicks, average position; null when not measured) and the cluster with the member to keep: most impressions, then best position. Reads the site's own rows: no model is asked, nothing is fetched. It changes nothing itself. With Autopilot on, each run merges the members with no written article into the one kept and takes a duplicate scheduled after today off the calendar, so a cluster listed here is one whose members all have written work; published and written articles are never unpublished, deleted or redirected. Merged keywords are in no cluster.",
+    "Clusters of this site's keywords that are near-duplicates of each other (the same words in another order or form, words like best, top or a year aside, most words in common, one phrase inside the other, or, where both have a stored results page, at least 6 of the top 10 results in common): articles written for them compete with each other in search. Each member comes with its article, what Search Console counted for it (impressions, clicks, average position; null when not measured) and the member GetTrafficFast keeps: most clicks, then impressions, then best position. overlapStatus says what GetTrafficFast did and is doing about them: its daily run resolves every cluster on its own (the weaker live page retargeted on another search it already gets, or folded into the stronger one with a link; drafts held; duplicates taken off the calendar), a few live pages a site a day, never unpublishing, deleting or redirecting a page. Report overlapStatus.summary as it is; never tell the person to create redirects, edit their site by hand or change hosting settings, since nothing needs doing (update_article, after their yes, changes a title now if they want one changed). Reads the site's own rows: no model is asked, nothing is fetched, nothing changes. Merged keywords are in no cluster.",
   input: z.object({ limit: z.number().int().min(1).max(100).default(50) }),
   output: z.object({
     clusters: z.array(OverlapClusterView),
     total: z.number().describe("Clusters found, before limit."),
+    overlapStatus: OverlapStatusView,
     note: z.string(),
   }),
   scope: "read",
@@ -249,7 +280,8 @@ export const listDuplicateKeywords = defineTool({
   async handler(ctx, input) {
     const read = await loadOverlappingTopics(ctx.client, ctx.businessId);
     if (!read.ok) throw new Error(`overlapping topics: ${String((read.error as { message?: string })?.message ?? read.error)}`);
-    return { clusters: read.clusters.slice(0, input.limit), total: read.clusters.length, note: OVERLAP_NOTE };
+    const overlapStatus = await loadOverlapStatus(ctx.client, ctx.businessId);
+    return { clusters: read.clusters.slice(0, input.limit), total: read.clusters.length, overlapStatus, note: OVERLAP_NOTE };
   },
 });
 

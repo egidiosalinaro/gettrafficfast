@@ -23,7 +23,7 @@ vi.mock("@/components/dashboard/calendar-view", () => ({
   CalendarView: () => <div data-testid="calendar-view" />,
 }));
 
-import { ContentHeader, ContentTop, NextTopicsList, QuestionsWaitingLink } from "@/components/content/content-parts";
+import { ContentHeader, ContentTop, NextTopicsList, OverlapStatusLine, QuestionsWaitingLink } from "@/components/content/content-parts";
 import ContentPage from "@/app/(app)/content/page";
 import ContentArticlesPage from "@/app/(app)/content/articles/page";
 import type { ContentView } from "@/lib/calendar/content";
@@ -48,6 +48,26 @@ const VIEW: ContentView = {
   topicsTotal: 12,
   topicsHeldBack: 0,
   overlapGroups: 2,
+  overlapStatus: {
+    groups: 2,
+    pending: 1,
+    recent: [
+      {
+        action: "consolidate",
+        status: "applied",
+        articleId: "a-2",
+        keeperArticleId: "a-1",
+        keyword: "garden hose reels",
+        keeperKeyword: "best garden hose reel",
+        query: null,
+        detail: null,
+        sentence: '"garden hose reels" was folded into "best garden hose reel": it links to it near the top and is no longer promoted. The page stays live.',
+        createdAt: "2026-11-14T07:20:00Z",
+      },
+    ],
+    fixesReadable: true,
+    summary: "Fixing 2 groups of overlapping topics (1 change in progress). GetTrafficFast resolves them on its own, a few pages a day: each weaker page is retargeted on a search it already gets, or folded into the stronger one with a link. Nothing needs doing on the site.",
+  },
   questionsWaiting: null,
   articlesTotal: 41,
 };
@@ -222,5 +242,21 @@ describe("the questions link, for a site with Autopilot off", () => {
     expect(text(html)).toBe("Questions people ask · 5");
     expect(html).toContain('href="/content/topics#questions-people-ask"');
     expect(html).toContain("min-h-11");
+  });
+});
+
+describe("overlapping topics, while any are left", () => {
+  it("says GetTrafficFast is fixing them and what it did, with nothing to press and nothing to do on the site", () => {
+    const html = renderToStaticMarkup(<OverlapStatusLine view={VIEW} />);
+    const said = text(html);
+    expect(said).toContain("Fixing 2 overlapping groups");
+    expect(said).toContain("Nothing to do on your site.");
+    expect(said.replaceAll("&quot;", '"')).toContain('"garden hose reels" was folded into "best garden hose reel"');
+    expect(html).not.toMatch(/<button|<a /);
+    expect(said).not.toMatch(/redirect|hosting/i);
+  });
+
+  it("shows nothing once no group is left", () => {
+    expect(renderToStaticMarkup(<OverlapStatusLine view={{ overlapStatus: { ...VIEW.overlapStatus, groups: 0 } }} />)).toBe("");
   });
 });

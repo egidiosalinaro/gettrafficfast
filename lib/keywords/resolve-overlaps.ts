@@ -209,3 +209,31 @@ export async function applyOverlapResolution(input: {
   }
   return applied;
 }
+
+/**
+ * Takes one queued article off the calendar because its topic overlaps one
+ * the site published, is writing or wrote first (`articleTopicRefusal`), and
+ * folds its keyword into the topic kept. The generation run asks this for a
+ * due article before it pays to write it. True when the article was removed.
+ */
+export async function unscheduleOverlapping(input: {
+  supabase: SupabaseClient;
+  businessId: string;
+  articleId: string;
+  keywordId: string;
+}): Promise<boolean> {
+  const { supabase, businessId, articleId, keywordId } = input;
+  const { count, error } = await supabase
+    .from("articles")
+    .delete({ count: "exact" })
+    .eq("id", articleId)
+    .eq("business_id", businessId)
+    .eq("status", "queued");
+  if (error || !count) return false;
+  await supabase
+    .from("keywords")
+    .update({ status: MERGED_KEYWORD_STATUS, article_id: null })
+    .eq("id", keywordId)
+    .eq("business_id", businessId);
+  return true;
+}

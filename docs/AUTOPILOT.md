@@ -96,7 +96,9 @@ already on the calendar when generation looks for it.
   article being written, written, held, failed or published. At most 7
   articles are taken off and 200 topics merged per run; free. The count is
   `topicsMerged` on the run record. There is no screen where a person
-  picks the keeper.
+  picks the keeper. The same free resolution also runs every day for every
+  site, Autopilot on or off, in the overlap sweep, which goes on to the
+  written and live overlaps (docs/LIFECYCLE.md, "Overlapping articles").
 - **Never for an owner who does not pay.** The sweep runs on the service
   role, where the screens' paywall does not reach, so it asks
   `hasPaidAccess` (`lib/paid-access.ts`, the paywall's own rule) once per

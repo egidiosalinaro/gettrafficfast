@@ -334,7 +334,7 @@ function figures(text: string): string[] {
 export type MetaCheck = { ok: true; text: string } | { ok: false; reason: string };
 
 function checkMeta(
-  kind: "title" | "description",
+  kind: "title" | "description" | "headline",
   proposed: string | null | undefined,
   context: { mainQuery: string; articleText: string; current: string | null; min: number; max: number }
 ): MetaCheck {
@@ -351,6 +351,19 @@ function checkMeta(
   if (invented.length > 0) return { ok: false, reason: `the ${kind} states a figure the article does not (${invented[0]})` };
   if (context.current && fold(context.current) === fold(text)) return { ok: false, reason: `the ${kind} is unchanged` };
   return { ok: true, text };
+}
+
+export const HEADLINE_MIN = 20;
+export const HEADLINE_MAX = 110;
+
+/**
+ * A headline (the page's H1) rewritten around a search: 20 to 110
+ * characters and the same rules as a meta title (the search in it, no
+ * clickbait, no figure the article lacks, not the same as before). Used by
+ * the overlap fixes' retarget (lib/jobs/workflows/fix-overlap.ts).
+ */
+export function checkHeadline(proposed: string | null | undefined, context: { mainQuery: string; articleText: string; current: string | null }): MetaCheck {
+  return checkMeta("headline", proposed, { ...context, min: HEADLINE_MIN, max: HEADLINE_MAX });
 }
 
 /** A meta title for search results: 20 to 60 characters, the main query in it, no clickbait, no figure the article lacks. */

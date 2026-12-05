@@ -53,7 +53,15 @@ const STOP_WORDS = new Set([
   "el", "los", "las", "de", "para", "por", "y", "en", "que", "como", "os", "do", "dos", "das", "em", "um", "uma",
   "les", "des", "du", "pour", "avec", "et", "sur", "dans", "une", "comment",
   "der", "die", "das", "den", "und", "für", "fur", "mit", "von", "wie", "ein", "eine",
+  // Modifiers that change the ranking, never the topic: "best ecommerce
+  // garden platform" and "ecommerce garden platform" are one results
+  // page (2026-12-05, the owner's report). Only words a searcher adds to
+  // any topic; "free", "cheap" or "for beginners" narrow an intent and stay.
+  "best", "top", "ultimate", "complete", "definitive", "guide", "miglior", "migliori", "migliore", "mejor", "mejores", "meilleur", "meilleurs", "beste", "besten",
 ]);
+
+/** A year ("2026") narrows nothing a searcher means: "seo tools 2026" is "seo tools". */
+const YEAR = /^(?:19|20)\d{2}$/;
 
 /**
  * Category nouns a searcher uses interchangeably: "publishing tool" and
@@ -98,12 +106,12 @@ export function keywordTokens(phrase: string): string[] {
     .replace(/[̀-ͯ]/g, "")
     // Apostrophes vanish ("what's" → "whats"); every other mark separates.
     .replace(/['’‘`]/g, "")
-    .replace(/\be[- ]commerce\b/g, "ecommerce")
+    .replace(/\be[- ]?commerce\b/g, "ecommerce")
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
   const tokens = new Set<string>();
   for (const word of words) {
-    if (STOP_WORDS.has(word)) continue;
+    if (STOP_WORDS.has(word) || YEAR.test(word)) continue;
     const stem = stemToken(word);
     if (stem && !STOP_WORDS.has(stem)) tokens.add(stem);
   }

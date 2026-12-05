@@ -10,6 +10,7 @@ import { X_DISCOVERY, xDiscoveryWorkflow } from "./workflows/x-discovery";
 import { xCloseTrialWorkflow } from "./workflows/x-close-trial";
 import { PUSH_ARTICLE, pushArticleWorkflow } from "./workflows/push-article";
 import { X_OWN_POST, xOwnPostWorkflow } from "./workflows/x-own-post";
+import { FIX_OVERLAP, fixOverlapWorkflow } from "./workflows/fix-overlap";
 
 /**
  * Every workflow the platform can execute. Adding one (research-business,
@@ -28,6 +29,7 @@ const WORKFLOWS: Workflow[] = [
   xCloseTrialWorkflow,
   pushArticleWorkflow,
   xOwnPostWorkflow,
+  fixOverlapWorkflow,
 ];
 
 const BY_TYPE = new Map(WORKFLOWS.map((w) => [w.type, w]));
@@ -57,8 +59,10 @@ export function workflowTypes(): string[] {
  * retired `x-close-trial` type does nothing and is not here.
  * Push page 3 (`push-article`) asks the model for a title and links.
  * The day's posts of the site's own on X (`x-own-post`) are one model call each.
+ * An overlap fix (`fix-overlap`) asks the model for a retargeted headline;
+ * a consolidation asks none, and waits out a pause with the rest.
  */
-const LLM_BOUND = new Set<string>([PRODUCE_ARTICLE, REFRESH_ARTICLE, PLACEMENT_DISCOVERY, PLACEMENT_DRAFT, BACKLINK_ARTICLE, X_DISCOVERY, PUSH_ARTICLE, X_OWN_POST]);
+const LLM_BOUND = new Set<string>([PRODUCE_ARTICLE, REFRESH_ARTICLE, PLACEMENT_DISCOVERY, PLACEMENT_DRAFT, BACKLINK_ARTICLE, X_DISCOVERY, PUSH_ARTICLE, X_OWN_POST, FIX_OVERLAP]);
 
 export function isLlmBoundJob(type: string): boolean {
   return LLM_BOUND.has(type);
