@@ -676,6 +676,19 @@ Replies queue (`/placements`, `components/placements/`).
   the person added ("Yours") and the platform's finds ("Found for you").
 - **A progress card**: replies marked as posted today against the daily
   goal, in the person's time zone (`postedToday`, `dayIn`).
+- **An empty To do says what GTF did today** (2026-12-06,
+  `lib/today/gtf-day.ts`): "Nothing left to reply to." is followed by one
+  sentence of what GTF did today (articles of today's calendar day
+  published, overlapping pages fixed, post drafts made for the site's X
+  account, conversations found that passed the qualifier, on platforms the
+  site replies on) and one of what it does next (the next search on X when
+  it runs for the site, else the next web search; the next queued article).
+  `get_today` returns it as `gtfToday` (`line`, `next` and the counts), and
+  `daily_routine` says it instead of "nothing urgent". A count that could
+  not be read is null and left out of the sentence, never written as zero;
+  with every count unreadable the sentence says so. The case: Run my day
+  answered "nothing urgent today" on a day GTF had published an article,
+  fixed overlaps and drafted a post on X.
 - **One open item** (`ReplyItem`): the post (`post-preview.tsx`, with its
   images and quoted post), the draft, **Reply on X** (X's web intent) or
   copy and open the original, **I posted it**, Skip, Snooze, Fix it, Voice.

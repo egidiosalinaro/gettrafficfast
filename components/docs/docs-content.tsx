@@ -238,7 +238,9 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             replies&apos;, and shown apart in Growth.
           </li>
           <li>
-            <Strong>Three views.</Strong> To do is what waits for you. Posted is the replies you posted, with their
+            <Strong>Three views.</Strong> To do is what waits for you; when nothing does, it says what GTF did today
+            (articles published, overlapping pages fixed, a post drafted for your X account, conversations found) and
+            what it does next. Posted is the replies you posted, with their
             link and their numbers on X. Archive is what you set aside, and you can bring it back. A post past the
             time a reply still matters leaves To do for Archive by itself: an X post after two days, a LinkedIn post
             after two weeks. Your agent&apos;s To do (list_reply_inbox) follows the same rule.

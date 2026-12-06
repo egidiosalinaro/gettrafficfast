@@ -60,7 +60,7 @@ export const getToday = defineTool({
   name: "get_today",
   title: "Get Today",
   description:
-    "The Today screen, the first of the day: progress (replies marked as posted today in timeZone, the daily goal, and where their links stand: how many saved, found on X by GTF, still looked for on X, to paste), counts (rows in each tab: todo = open to reply now, posted = posted and still up, archive = skipped, filtered out, expired, removed; list them with list_reply_inbox status open, published_manually or archive), and alsoToday: what else needs a gesture today, each with the tools that resolve it and where the screen does. Kinds: fact_stale (a dated About you sentence over 30 days old: confirm_about_you_fact or update_voice_settings), reply_link (a reply on X whose link GTF stopped looking for: set_reply_link), article_push (a Push page 3 proposal to apply on the site: resolve_article_push). No article held or failed is listed: its production job repairs it or skips its day, and get_content shows it. Empty when there is nothing. postOfTheDay: the day's post drafts for the site's own X account (GTF never posts them on its own). Reads only; no model, no paid API.",
+    "The Today screen, the first of the day: progress (replies marked as posted today in timeZone, the daily goal, and where their links stand: how many saved, found on X by GTF, still looked for on X, to paste), counts (rows in each tab: todo = open to reply now, posted = posted and still up, archive = skipped, filtered out, expired, removed; list them with list_reply_inbox status open, published_manually or archive), and alsoToday: what else needs a gesture today, each with the tools that resolve it and where the screen does. Kinds: fact_stale (a dated About you sentence over 30 days old: confirm_about_you_fact or update_voice_settings), reply_link (a reply on X whose link GTF stopped looking for: set_reply_link), article_push (a Push page 3 proposal to apply on the site: resolve_article_push). No article held or failed is listed: its production job repairs it or skips its day, and get_content shows it. Empty when there is nothing. postOfTheDay: the day's post drafts for the site's own X account (GTF never posts them on its own). gtfToday: what GTF did today (articles published, overlapping pages fixed, post drafts made, conversations found) and what it does next (the next search on X, the next article), with the screen's line and next: what to say when To do is empty. Reads only; no model, no paid API.",
   input: z.object({
     timeZone: z
       .string()
@@ -93,6 +93,21 @@ export const getToday = defineTool({
       .nullable()
       .describe("Rows in each tab; null when they could not be counted (unknown, not zero)."),
     alsoToday: z.array(AlsoTodayItem),
+    gtfToday: z
+      .object({
+        published: z.number().nullable().describe("Articles of today's calendar day that are published."),
+        overlapsFixed: z.number().nullable().describe("Overlapping pages GTF fixed today."),
+        postDrafts: z.number().nullable().describe("Post drafts GTF made today for the site's own X account."),
+        found: z.number().nullable().describe("Conversations found today that passed the rules and the qualifier, on platforms the site replies on."),
+        nextXSearchAt: z.string().nullable().describe("The next search on X (ISO); null when it does not run for this site."),
+        nextWebSearchAt: z.string().nullable().describe("The next search of the web (ISO); null when it does not run."),
+        nextArticleOn: z.string().nullable().describe("The next queued article's day (YYYY-MM-DD); null with none."),
+        line: z.string().describe("What GTF did today, in one sentence, as the screen says it under an empty To do."),
+        next: z.string().nullable().describe("What GTF does next, in one sentence; null with nothing scheduled."),
+      })
+      .describe(
+        "What GTF did today and does next: say line and next when To do is empty, instead of \"nothing urgent\". Counts are null when they could not be read (not measured, never zero) and are left out of line."
+      ),
     postOfTheDay: PostOfTheDay.nullable().describe(
       "Post of the day: the posts GTF drafted for the site's own X account, waiting for post_on_x with postDraftId (ask first), edit_x_post_draft or skip_x_post_draft; note says why there is none today. Empty without a connected X account. Null when they could not be read."
     ),

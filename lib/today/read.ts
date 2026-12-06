@@ -16,6 +16,9 @@ import { todayLinks, type TodayLinks, type TodayReply } from "@/lib/placements/t
 import { parseVoiceSettings } from "@/lib/voice/settings";
 import { staleFacts } from "@/lib/voice/staleness";
 import { loadPostOfTheDay, type PostOfTheDay } from "@/lib/x-posts/store";
+import { getDiscoveryProviders } from "@/lib/providers/discovery/registry";
+import { isXApiEnabled } from "@/lib/providers/x/api";
+import { loadGtfDay, type GtfDay } from "./gtf-day";
 import { alsoTodayItems, type AlsoTodayItem, type PushProposal } from "./also-today";
 
 /**
@@ -29,6 +32,7 @@ import { alsoTodayItems, type AlsoTodayItem, type PushProposal } from "./also-to
  * - `alsoToday`: what else needs a gesture today (./also-today.ts).
  * - `postOfTheDay`: the post drafts of the site's own on X waiting for Post
  *   on X, Edit or Skip, or why there is none today (docs/X_POSTS.md).
+ * - `gtfToday`: what GTF did today and does next (./gtf-day.ts).
  *
  * Through the caller's client: RLS is the access control, `business_id`
  * the scope. Nothing here calls a model or a paid API. Whether GTF looks for
@@ -49,6 +53,12 @@ export interface TodayScreen {
   alsoToday: AlsoTodayItem[];
   /** Null when the drafts could not be read: unknown, and the card is not shown. */
   postOfTheDay: PostOfTheDay | null;
+  /**
+   * What GTF did today and what it does next (./gtf-day.ts), said when To do
+   * is empty so the day does not read as empty. Counts are null when they
+   * could not be read.
+   */
+  gtfToday: GtfDay;
 }
 
 type Row = Record<string, unknown>;
@@ -109,21 +119,28 @@ async function loadUnlinkedReplies(supabase: SupabaseClient, businessId: string,
   return (await loadTodayReplies(supabase, businessId, live, null)) ?? [];
 }
 
-/** How many rows each tab holds; null when the rows could not be read. */
-async function loadTabCounts(supabase: SupabaseClient, businessId: string, now: Date): Promise<Record<TodayViewId, number> | null> {
+/**
+ * How many rows each tab holds, null when the rows could not be read; and
+ * the platforms the site does not reply on (empty when unknown).
+ */
+async function loadTabCounts(
+  supabase: SupabaseClient,
+  businessId: string,
+  now: Date
+): Promise<{ counts: Record<TodayViewId, number> | null; silenced: Set<string> }> {
   const [counted, removals, citations, business] = await Promise.all([
     readAllCountRows(supabase, businessId),
     loadRemovals(supabase, businessId),
     loadAiCitations(supabase, businessId),
     supabase.from("businesses").select("voice_settings").eq("id", businessId).maybeSingle(),
   ]);
-  if (counted.error) return null;
+  if (counted.error) return { counts: null, silenced: new Set() };
   // A platform the site does not reply on is not To do (2026-12-06): the
   // rule the inbox lists with (`platformUseOf`).
   const excluded = parseVoiceSettings((business.data as { voice_settings?: unknown } | null)?.voice_settings).excludedSurfaces;
   const { silenced } = platformUseOf(counted.data, citations, excluded, now.getTime());
   const rows = counted.data.map((row) => viewRowOf(withPlatformOff(withRemoval(row, removals), silenced), citations));
-  return todayViewCounts(viewCounts(rows, now.getTime()));
+  return { counts: todayViewCounts(viewCounts(rows, now.getTime())), silenced };
 }
 
 export async function loadTodayScreen(
@@ -137,7 +154,7 @@ export async function loadTodayScreen(
   }
 ): Promise<TodayScreen> {
   const now = options.now ?? new Date();
-  const [today, counts, unlinked, business, pushes, postOfTheDay] = await Promise.all([
+  const [today, { counts, silenced }, unlinked, business, pushes, postOfTheDay] = await Promise.all([
     loadToday(supabase, businessId, { timeZone: options.timeZone, now }),
     loadTabCounts(supabase, businessId, now),
     loadUnlinkedReplies(supabase, businessId, now),
@@ -155,6 +172,14 @@ export async function loadTodayScreen(
   );
   const finderOn = couldLook ? await replyLinkFinderFor(options.admin(), supabase, businessId, now) : false;
   const voice = parseVoiceSettings((business.data as { voice_settings?: unknown } | null)?.voice_settings);
+  const gtfToday = await loadGtfDay(supabase, businessId, {
+    now,
+    timeZone: today.timeZone,
+    // The daily X search runs where the platform reads X and X is not off for the site.
+    xSearch: isXApiEnabled() && !silenced.has("x"),
+    webSearch: getDiscoveryProviders().length > 0,
+    silenced,
+  });
 
   return {
     progress: {
@@ -171,5 +196,6 @@ export async function loadTodayScreen(
       pushes,
     }),
     postOfTheDay,
+    gtfToday,
   };
 }

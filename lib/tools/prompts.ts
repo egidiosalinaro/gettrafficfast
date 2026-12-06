@@ -135,7 +135,7 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
   name: "daily_routine",
   title: "Run my day",
   description:
-    "Today, emptied with you: progress toward the daily goal, then each reply in To do (approve, fix or skip; you post it on X yourself, or, for a post that mentions you, GTF posts it from your connected X account once you say yes), the post of the day GTF drafted for your own X account (post, edit or skip, posted only on your yes), then the other things that need a tap today. GTF and Claude never post on their own.",
+    "Today, emptied with you: progress toward the daily goal, then each reply in To do (approve, fix or skip; you post it on X yourself, or, for a post that mentions you, GTF posts it from your connected X account once you say yes), the post of the day GTF drafted for your own X account (post, edit or skip, posted only on your yes), then the other things that need a tap today. With nothing to answer, it says what GTF did today and does next. GTF and Claude never post on their own.",
   arguments: [
     {
       name: "timeZone",
@@ -183,7 +183,7 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
       ...siteLines(site, caller),
       ...grantLines(caller),
       "",
-      `1. Call get_today with timeZone "${zone}". In two or three lines: replies posted today against the goal (progress.posted of progress.goal; with no goal, just the count), where their links stand (progress.links.line), and how many wait in To do (counts.todo).`,
+      `1. Call get_today with timeZone "${zone}". In two or three lines: replies posted today against the goal (progress.posted of progress.goal; with no goal, just the count), where their links stand (progress.links.line), and how many wait in To do (counts.todo). When counts.todo is 0, do not say "nothing urgent" or anything like it: say gtfToday.line and gtfToday.next as given, in one or two lines (what GTF did today and what it does next), add no number they do not hold, and go on to step 3.`,
       "",
       `2. Call list_reply_inbox with status "open" and timeZone "${zone}". Take the targets one at a time, in exactly the order list_reply_inbox returns them: it is the order of To do on the Today screen, so the person and you are on the same reply. Never reorder them by score, relevance or anything else, and count them as the screen does ("1 of N"). For each, show the platform and the author, the post (title or excerpt, and its url) and the draft (the first in drafts whose auditStatus is passed, else warning, else blocked, as the screen picks it; if it is not passed, say what the gate flagged). Then ask me: approve, fix or skip. Wait for my answer before the next one.`,
       "   - Approve, when the target's xPostAllowed is true (its post mentions or quotes the X account this site connected) and this connection has the Write permission: offer to post it on X now. Only on my yes to that reply, call post_on_x with the targetId, the draftId and confirm true; it is recorded as posted with its link. If its answer has posted false, give me its intentUrl and go on as below from \"Tell me to post it myself\".",
@@ -200,7 +200,7 @@ export const DAILY_ROUTINE: PromptDefinition<typeof dailyArgs> = {
       "   - reply_link: ask me for the link of my reply and save it with set_reply_link; several links at once go to paste_reply_links.",
       "   - fact_stale: read me the sentence. If I say it is still true, call confirm_about_you_fact with the sentence exactly as quoted. If not, ask me what changed, in my words, and call update_about_you_fact with the sentence and those words (one rewrite of About you, capped daily); read me the new sentence it wrote. If it is refused, or I would rather write it myself, save my wording with update_voice_settings. Never confirm a fact I did not confirm.",
       "",
-      "5. End with one line: posted today against the goal, and what is left.",
+      "5. End with one line: posted today against the goal, and what is left; with nothing left, gtfToday.next.",
     ].join("\n");
   },
 };

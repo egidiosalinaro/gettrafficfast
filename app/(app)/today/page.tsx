@@ -71,6 +71,7 @@ import { rowSwipeActions, rowSwipes, type SwipeAction } from "@/components/place
 import { Toast, useToast } from "@/components/placements/toast";
 import { MoreMenu, Problem, TWO_PANES, useMediaQuery } from "@/components/placements/ui";
 import { cn } from "@/lib/utils";
+import { emptyTodoText } from "@/lib/today/gtf-day";
 
 /**
  * Today (`/today`, 2026-11-14): the first screen of the day, Overview and
@@ -113,6 +114,8 @@ interface ScreenResponse {
   alsoToday?: AlsoTodayItem[];
   /** Post of the day: the site's own X post drafts (docs/X_POSTS.md); null when unreadable. */
   postOfTheDay?: PostOfTheDayData | null;
+  /** What GTF did today and does next (lib/today/gtf-day.ts), said under an empty To do. */
+  gtfToday?: { line: string; next: string | null };
 }
 
 const POLL_MS = 5_000;
@@ -180,6 +183,7 @@ export default function TodayPage() {
   // "Also today", read apart (GET /api/today): null until it arrives, and when it could not be read.
   const [alsoToday, setAlsoToday] = useState<AlsoTodayItem[] | null>(null);
   const [postOfTheDay, setPostOfTheDay] = useState<PostOfTheDayData | null>(null);
+  const [gtfToday, setGtfToday] = useState<{ line: string; next: string | null } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   // True while a different list is being fetched: the old one stays visible, dimmed.
   const [refreshing, setRefreshing] = useState(false);
@@ -268,9 +272,11 @@ export default function TodayPage() {
       const payload = (await response.json().catch(() => ({}))) as ScreenResponse;
       setAlsoToday(response.ok && Array.isArray(payload.alsoToday) ? payload.alsoToday : null);
       setPostOfTheDay(response.ok && payload.postOfTheDay && Array.isArray(payload.postOfTheDay.drafts) ? payload.postOfTheDay : null);
+      setGtfToday(response.ok && payload.gtfToday && typeof payload.gtfToday.line === "string" ? payload.gtfToday : null);
     } catch {
       setAlsoToday(null);
       setPostOfTheDay(null);
+      setGtfToday(null);
     }
   }, []);
 
@@ -1227,9 +1233,11 @@ export default function TodayPage() {
       : data.view.aiCited
         ? "No open page a sampled AI answer cited."
         : tab === "todo"
-          ? data.today && data.today.posted > 0
-            ? "Done for today: nothing left to reply to."
-            : "Nothing left to reply to."
+          ? // An empty To do says what GTF did today and does next (2026-12-06).
+            emptyTodoText(
+              data.today && data.today.posted > 0 ? "Done for today: nothing left to reply to." : "Nothing left to reply to.",
+              gtfToday
+            )
           : tab === "posted"
             ? "No posted reply yet."
             : "Nothing in the archive.";
