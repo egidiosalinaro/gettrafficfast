@@ -144,7 +144,9 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
           <li>
             <Strong>Choose your image style.</Strong> In <Place>Settings → Autopilot</Place>, under Images and video,
             pick how the images of your articles look and save. Every new article then gets a featured image; until
-            you do, articles go out without images.
+            you do, articles go out without images. With a custom style, write what you do not want as &ldquo;no
+            &hellip;&rdquo; (&ldquo;no people, no office scenes&rdquo;): every image is checked against it before it is
+            made, the featured image included, and one that cannot follow it is left out rather than drawn against it.
           </li>
           <li>
             <Strong>Connect Search Console.</Strong> In <Place>Settings → Connections</Place>, sign in with Google and

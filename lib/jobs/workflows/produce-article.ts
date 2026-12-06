@@ -1059,6 +1059,9 @@ export const produceArticleWorkflow: Workflow = {
                   businessName: production.businessName,
                   businessNiche: production.businessNiche,
                   businessDescription: production.businessDescription,
+                  // The scene must fit the chosen look, and a custom
+                  // style's "no X" rules are checked on it (2026-12-06).
+                  look: { style: settings.style, styleInstructions: settings.styleInstructions },
                   maxInline: inlineImageAllowance(
                     canonical.headings.filter((h) => h.level === 2).length,
                     settings.inlineImagesPerArticle

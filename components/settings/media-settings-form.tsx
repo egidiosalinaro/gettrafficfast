@@ -330,8 +330,10 @@ export function MediaSettingsForm() {
               />
               <div className="flex items-start justify-between gap-4">
                 <p className="text-xs text-muted-foreground">
-                  Write your own style. Tip: include what to avoid, e.g. &quot;Do NOT
-                  create diagrams.&quot;
+                  Write your own style. What an image must never show, write
+                  as &quot;no &hellip;&quot;, e.g. &quot;No people, no office
+                  scenes.&quot;: every image, the featured one included, is
+                  checked against it before it is made.
                 </p>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {settings.styleInstructions.length}/{STYLE_INSTRUCTIONS_MAX}

@@ -1,4 +1,5 @@
 import { ImageStyle, MediaSettings } from "./settings";
+import { styleConstraintsOf } from "./style-constraints";
 
 /**
  * Whether the business has something a camera can be pointed at. Decided by
@@ -54,6 +55,15 @@ const DIGITAL_CONSTRAINTS =
   "No text, no words, no letters, no numbers, no logos, no watermarks, no user interfaces, no charts, no signs. Any laptop or monitor screen is out of focus and shows only soft blurred shapes, never legible text.";
 
 /**
+ * For a custom style that itself asks for interface shapes, charts or
+ * abstract motifs (2026-12-06): "no user interfaces, no charts" would
+ * contradict the business's own words. What stays is the part every look
+ * keeps: nothing legible.
+ */
+const CUSTOM_MOTIF_CONSTRAINTS =
+  "No text, no words, no letters, no numbers, no logos, no watermarks: any interface shape, card or chart carries no legible writing.";
+
+/**
  * The look this render gets. Photography needs a photographable subject, so
  * a digital business that is set to photography (the default nobody chose,
  * as often as not) gets the editorial illustration instead. Every other
@@ -92,7 +102,20 @@ export function composeImagePrompt(
       `Color palette leaning on ${settings.brandPalette.join(", ")} — as accents, never flooding the scene.`
     );
   }
-  parts.push(subject === "digital" ? DIGITAL_CONSTRAINTS : UNIVERSAL_CONSTRAINTS);
+  const look = resolveImageLook(settings, subject);
+  const constraints = look === "custom" ? styleConstraintsOf(settings) : null;
+  parts.push(
+    constraints && constraints.allowed.length > 0
+      ? CUSTOM_MOTIF_CONSTRAINTS
+      : subject === "digital"
+        ? DIGITAL_CONSTRAINTS
+        : UNIVERSAL_CONSTRAINTS
+  );
+  // The style's own "no X" rules, said last and plainly: the scene was
+  // checked against them, and the render is told them again.
+  if (constraints && constraints.forbidden.length > 0) {
+    parts.push(`Strictly none of: ${constraints.forbidden.map((rule) => rule.label).join(", ")}.`);
+  }
 
   return parts.join(" ");
 }

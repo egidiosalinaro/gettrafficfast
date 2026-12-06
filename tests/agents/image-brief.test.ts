@@ -351,6 +351,81 @@ describe("image-brief agent", () => {
     });
   });
 
+  describe("the scene follows the chosen look (2026-12-06)", () => {
+    // A fictional parcel app whose own style forbids people and office scenes.
+    const LOOK = {
+      style: "custom",
+      styleInstructions:
+        "Dark slate backdrop, frosted glass panels, one teal accent with a soft glow. Abstract interface motifs: route cards, flow nodes, small charts. No people, no office stock scenes, no text.",
+    };
+    // The kind of hero production rendered against such a style.
+    const STOCK_DESK = {
+      scene: "Two colleagues reviewing a printed parcel sorting plan at a wooden desk, a closed laptop beside them, soft window light",
+      alt: "Two colleagues reviewing a parcel sorting plan",
+      caption: null,
+    };
+    const MOTIF = {
+      scene: "Frosted glass route cards for parcel sorting linked by glowing flow nodes on a dark backdrop, a small abstract chart beside them",
+      alt: "Glass route cards for parcel sorting linked by flow nodes",
+      caption: null,
+    };
+
+    it("tells the model the style, what it forbids and what it asks for, and no desk scene", async () => {
+      const llm = sequence([{ subject: "digital", hero: MOTIF, inline: [] }]);
+      setLlmProvider(llm.provider);
+      await runAgent(imageBriefAgent, input({ look: LOOK, maxInline: 0 }), ctx());
+      const prompt = llm.prompts[0];
+      expect(prompt).toContain(LOOK.styleInstructions);
+      expect(prompt).toMatch(/The look FORBIDS: people, office scenes, stock scenes/);
+      expect(prompt).toMatch(/The look ASKS FOR: .*abstract/);
+      expect(prompt).not.toMatch(/person working at a desk with a laptop or a monitor is fine/);
+      expect(prompt).not.toMatch(/Two colleagues/);
+    });
+
+    it("takes a motif scene the style asks for, though the scene check alone would refuse it", async () => {
+      const llm = sequence([{ subject: "digital", hero: MOTIF, inline: [] }]);
+      setLlmProvider(llm.provider);
+      const result = await runAgent(imageBriefAgent, input({ look: LOOK, maxInline: 0 }), ctx());
+      expect(llm.prompts).toHaveLength(1);
+      expect(result.hero?.scene).toBe(MOTIF.scene);
+    });
+
+    it("asks again for a hero with people at a desk, and takes the rewrite", async () => {
+      const llm = sequence([
+        { subject: "digital", hero: STOCK_DESK, inline: [] },
+        { subject: "digital", hero: MOTIF, inline: [] },
+      ]);
+      setLlmProvider(llm.provider);
+      const result = await runAgent(imageBriefAgent, input({ look: LOOK, maxInline: 0 }), ctx());
+      expect(llm.prompts).toHaveLength(2);
+      expect(llm.prompts[1]).toContain("the image style forbids people");
+      expect(result.hero?.scene).toBe(MOTIF.scene);
+    });
+
+    it("never renders a hero against the style: still people after the second ask, it is dropped", async () => {
+      const llm = sequence([{ subject: "digital", hero: STOCK_DESK, inline: [] }]);
+      setLlmProvider(llm.provider);
+      const result = await runAgent(imageBriefAgent, input({ look: LOOK, maxInline: 0 }), ctx());
+      expect(result.hero).toBeNull();
+      expect(result.rejected[0].slot).toBe("hero");
+      expect(result.rejected[0].problems.join(" ")).toMatch(/forbids people/);
+    });
+
+    it("does not fall back to the desk scene when the style forbids it", async () => {
+      const OFF_TOPIC_MOTIF = {
+        scene: "Frosted glass cards stacked on a dark backdrop with a teal accent",
+        alt: "Frosted glass cards on a dark backdrop",
+        caption: null,
+      };
+      const llm = sequence([{ subject: "digital", hero: OFF_TOPIC_MOTIF, inline: [] }]);
+      setLlmProvider(llm.provider);
+      const result = await runAgent(imageBriefAgent, input({ look: LOOK, maxInline: 0 }), ctx());
+      expect(result.hero).toBeNull();
+      expect(result.fallbacks).toEqual([]);
+      expect(result.rejected[0].problems.join(" ")).toMatch(/off-topic/);
+    });
+  });
+
   it("rejects a scene that is too short to render meaningfully", async () => {
     const llm = sequence([{ hero: { scene: "Box", alt: "A box on a table", caption: null }, inline: [] }]);
     setLlmProvider(llm.provider);

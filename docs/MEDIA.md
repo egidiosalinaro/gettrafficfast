@@ -13,7 +13,8 @@ canonical article (validated, audited)
   → image-brief agent      WHAT each image shows (scene, alt, caption, slot), what KIND
                            of business it is (physical | digital), from the section text
   → scene check            abstract vocabulary and text-bearing surfaces rejected in code,
-                           and a scene that shares no concept with the article (2026-11-12);
+                           and a scene that shares no concept with the article (2026-11-12),
+                           and a scene that breaks the custom style's "no X" (2026-12-06);
                            one re-ask; still failing = not rendered, an off-topic hero = the
                            fixed desk scene (lib/media/scene-check.ts)
   → composeImagePrompt     the look, applied deterministically in code, coherent with the subject
@@ -159,6 +160,58 @@ Tests: `tests/media/scene-check.test.ts` ("a digital subject's laptop", "the
 scene belongs to the article", with the florist production rendered),
 `tests/agents/image-brief.test.ts` ("never gives an AI SEO article a
 florist"), `tests/media/settings-and-prompt.test.ts`.
+
+## The scene follows the chosen look (2026-12-06)
+
+The case: a site with a custom style that said, in its own words, "no
+people, no office stock scenes, no text" and asked for abstract interface
+motifs got a featured image of two people at a wooden desk beside a closed
+laptop. The render prompt did carry the style, after the scene; but the
+scene came from the image-brief agent, which had never been told the style,
+and whose own prompt suggested "two colleagues reviewing a printed draft at
+a desk" for a digital business. An image model draws the scene it is given.
+The in-article image of the same article happened to follow the style; the
+hero, asked to be "the article's core idea", went to the suggested desk.
+Nothing in code compared the scene with the style.
+
+What is true since:
+
+- **The agent is told the look** (`look` on its input: the style and, for a
+  custom style, the business's own words) and that every scene must fit it.
+  The desk suggestion is gone from its prompt unless the style allows people
+  and offices; with "no people" it is asked for objects and motifs only.
+  Image-brief version 7.
+- **A custom style's "no X" clauses are checked in code on every scene**,
+  hero and in-article alike (`lib/media/style-constraints.ts`). Each clause
+  that starts with no, without, never, avoid, exclude or "do not show" is a
+  rule. Known concepts are matched by their everyday words: "people" refuses
+  a person, colleagues, a team, a merchant, a customer, hands, a face;
+  "office" refuses a desk, an office, a workspace, a meeting room; "stock"
+  refuses handshakes, colleagues and the wooden desk; "laptops" or "devices"
+  refuses devices. Anything else is matched by the clause's own nouns ("no
+  cars" refuses "car"). Text and logos are refused for every style by the
+  scene check already. A scene that breaks a rule is asked again once, like
+  any refused scene, then dropped and reported (`brief_rejected`).
+- **The fixed desk scene is not used when the style forbids what it
+  shows.** A hero still off-topic after the second ask is then refused, not
+  drawn against the style: a missing image the owner is told about is
+  better than the stock picture they excluded.
+- **What a custom style asks for is allowed in its scenes.** A style that
+  asks for abstract motifs, nodes, charts or interface shapes lifts those
+  labels of the scene check for its own scenes (the rest of the check still
+  applies), and the render's constraint line no longer says "no user
+  interfaces, no charts", which contradicted it. It never lifts text:
+  every render still says no text, words, letters, numbers or logos.
+- **The render is told the rules again**: a custom style's prompt ends with
+  "Strictly none of: people, office scenes, …".
+
+Only a custom style has words to read: a preset style is applied by its
+fixed directive and adds no rule. The parse is deliberately literal: a
+person writes "no people", not "keep it human-free". The settings help text
+and the public docs say so.
+
+Tests: `tests/media/style-constraints.test.ts`,
+`tests/agents/image-brief.test.ts` ("the scene follows the chosen look").
 
 ## When media cannot be produced
 

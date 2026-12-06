@@ -8,7 +8,14 @@ import {
   relevanceProblems,
   sceneProblems,
 } from "@/lib/media/scene-check";
-import { MAX_INLINE_IMAGES } from "@/lib/media/settings";
+import { IMAGE_STYLES, MAX_INLINE_IMAGES } from "@/lib/media/settings";
+import {
+  NO_STYLE_CONSTRAINTS,
+  StyleConstraints,
+  styleConstraintsOf,
+  styleForbids,
+  styleProblems,
+} from "@/lib/media/style-constraints";
 import { getLlmProvider } from "@/lib/providers/llm/registry";
 import { Agent, AgentContext, AgentResult } from "./contract";
 
@@ -43,9 +50,20 @@ import { Agent, AgentContext, AgentResult } from "./contract";
  * title. For a digital subject a laptop or monitor is allowed when its
  * screen shows only blurred shapes.
  *
- * It renders nothing and knows nothing about providers or brand styling: the
- * scene is inference, the look is settings, the rendering is a provider call —
- * three concerns, three places.
+ * Since 6 December 2026 it is told the look the business chose (`look`),
+ * and a custom style's explicit "no X" rules ("no people, no office
+ * scenes") are checked in code on every scene, like the abstract
+ * vocabulary (lib/media/style-constraints.ts): a scene that breaks one is
+ * asked again, then dropped. The fixed desk scene is not used when the
+ * style forbids what it shows. That day a site whose style said "no
+ * people, no office stock scenes" got two people at a wooden desk as its
+ * featured image: the agent had never seen the style, and its own prompt
+ * suggested exactly that scene. What a custom style asks for (abstract
+ * motifs, charts, nodes) is allowed in its scenes; legible text never is.
+ *
+ * It renders nothing and knows nothing about providers: the scene is
+ * inference, the look is settings applied by code, the rendering is a
+ * provider call — three concerns, three places.
  */
 
 export const ImageBriefInput = z.object({
@@ -64,6 +82,14 @@ export const ImageBriefInput = z.object({
   businessName: z.string().optional(),
   businessNiche: z.string().optional(),
   businessDescription: z.string().optional(),
+  /**
+   * The look the business chose (its media settings' style and, for a custom
+   * style, its own words). The scene must fit it; a custom style's "no X"
+   * rules are checked in code. Absent: no style rules beyond the scene check.
+   */
+  look: z
+    .object({ style: z.string(), styleInstructions: z.string().default("") })
+    .optional(),
   /** Ceiling for in-article images: the business's cap and the article's shape. */
   maxInline: z.number().int().min(0).max(MAX_INLINE_IMAGES),
 });
@@ -152,14 +178,36 @@ interface Candidate {
  * has one — would trigger a paid render for an image the body can never
  * embed. Neither leaves the agent.
  */
+function constraintsOf(input: ImageBriefInput): StyleConstraints {
+  return input.look ? styleConstraintsOf(input.look) : NO_STYLE_CONSTRAINTS;
+}
+
+/**
+ * Every reason a scene may not be rendered for this article and this style:
+ * the scene check (less what the style itself asks for), relevance, and the
+ * style's explicit "no X" rules.
+ */
+export function briefSceneProblems(
+  scene: string,
+  subject: "physical" | "digital",
+  article: { title: string; keyword: string; heading?: string },
+  constraints: StyleConstraints
+): string[] {
+  const allowed = new Set(constraints.allowed);
+  return [
+    ...sceneProblems(scene, subject).filter((label) => !allowed.has(label)),
+    ...relevanceProblems(scene, article),
+    ...styleProblems(scene, constraints),
+  ];
+}
+
 function candidatesOf(plan: LlmPlan, input: ImageBriefInput): Candidate[] {
   const headingIds = new Set(input.headings.map((h) => h.id));
   const subject = plan.subject;
   const article = { title: input.title, keyword: input.keyword };
-  const problemsOf = (scene: string, heading?: string) => [
-    ...sceneProblems(scene, subject),
-    ...relevanceProblems(scene, { ...article, heading }),
-  ];
+  const constraints = constraintsOf(input);
+  const problemsOf = (scene: string, heading?: string) =>
+    briefSceneProblems(scene, subject, { ...article, heading }, constraints);
   const used = new Set<string>();
   const inline = plan.inline
     .filter((item) => {
@@ -183,7 +231,35 @@ function candidatesOf(plan: LlmPlan, input: ImageBriefInput): Candidate[] {
   ];
 }
 
+/** What the agent is told about the look, and what it may not show. */
+function lookSection(input: ImageBriefInput, constraints: StyleConstraints): string {
+  if (!input.look) return "";
+  const preset = IMAGE_STYLES.find((s) => s.value === input.look?.style);
+  const own = input.look.style === "custom" ? input.look.styleInstructions.trim() : "";
+  const lines = [
+    own
+      ? `The look the images will be rendered in, as the business wrote it:\n"${own}"`
+      : `The look the images will be rendered in: ${preset ? `${preset.label} (${preset.description})` : input.look.style}.`,
+    "Every scene must fit this look: describe what a picture in this look would show. The look itself is applied later, so write no style words.",
+  ];
+  if (constraints.forbidden.length > 0) {
+    lines.push(
+      `The look FORBIDS: ${constraints.forbidden.map((rule) => rule.label).join(", ")}. A scene with any of these is refused, even in the background; never put them in a scene.`
+    );
+  }
+  if (constraints.allowed.length > 0) {
+    lines.push(
+      `The look ASKS FOR: ${constraints.allowed.join(", ")}. These are allowed in a scene despite the rules below, as long as nothing in it carries legible writing.`
+    );
+  }
+  return `\n${lines.join("\n")}\n`;
+}
+
 function buildPrompt(input: ImageBriefInput, feedback: Candidate[]): string {
+  const constraints = constraintsOf(input);
+  const noPeople = styleForbids(constraints, "people");
+  const deskAllowed =
+    !noPeople && !styleForbids(constraints, "office scenes") && !styleForbids(constraints, "stock scenes");
   const outline = input.headings
     .map((h) => {
       const text = input.sections[h.id];
@@ -211,13 +287,14 @@ ${feedback
       `- [${item.slot}] ${item.brief ? `"${item.brief.scene}"` : "(missing)"} — problem: ${item.problems.join(", ")}`
   )
   .join("\n")}
-Write the whole plan again. For each rejected slot describe a DIFFERENT scene: real people, places and objects only, none of the things named as problems, and do not mention those things even to say they are absent. An off-topic scene is replaced by one about this article's subject, or by a person working at a desk with a laptop.`;
+Write the whole plan again. For each rejected slot describe a DIFFERENT scene: ${noPeople ? "places, objects and motifs only" : "real people, places and objects only"}, none of the things named as problems, and do not mention those things even to say they are absent. An off-topic scene is replaced by one about this article's subject${deskAllowed ? ", or by a person working at a desk with a laptop" : ""}.`;
 
   return `You are an art director planning images for a blog article.
 
 The business this article is published by:
 ${business || "(not described)"}
 
+${lookSection(input, constraints)}
 Article title: ${input.title}
 Target keyword: ${input.keyword}
 Excerpt: ${input.excerpt}
@@ -238,10 +315,18 @@ Plan:
   }
 
 Rules for every scene (write scenes in English):
-- A scene is something that could be in front of a camera: real people, places, tools, materials, objects, with a setting, a composition and a mood.
+- A scene is something that could be in front of a camera: ${noPeople ? "places, tools, materials, objects (NO people, no hands, no faces)" : "real people, places, tools, materials, objects"}, with a setting, a composition and a mood.
 - The scene is about THIS article's subject, "${input.title}" (keyword: ${input.keyword}): it shows something the title or the keyword names. A florist, a café, a garden, a shop or any other business is NOT allowed unless the article is about that business, even when such businesses are among the publisher's customers.
-- For a "physical" business: show the business's own world as the article describes it: its workplace, its products, its customers, the work being done.
-- For a "digital" business: show the person the article is about doing that work. A person working at a desk with a laptop or a monitor is fine: describe the screen as out of focus, showing only soft blurred shapes. Two colleagues reviewing a printed draft at a desk, a writer with a notebook beside a laptop: the situation of the article, not the software.
+${
+    noPeople
+      ? `- For a "physical" business: show the business's own world as the article describes it, without people: its products, its tools, its materials, its place.
+- For a "digital" business: show the objects and motifs of the article's subject${deskAllowed ? "" : ", never a desk or an office"}, without people.`
+      : deskAllowed
+        ? `- For a "physical" business: show the business's own world as the article describes it: its workplace, its products, its customers, the work being done.
+- For a "digital" business: show the person the article is about doing that work. A person working at a desk with a laptop or a monitor is fine: describe the screen as out of focus, showing only soft blurred shapes. A writer with a notebook beside a laptop: the situation of the article, not the software.`
+        : `- For a "physical" business: show the business's own world as the article describes it: its products, its customers, the work being done, never an office.
+- For a "digital" business: show the objects and motifs of the article's subject, never a desk, an office or a meeting.`
+  }
 - NEVER anything abstract or invented: nothing glowing, holographic, futuristic or floating, no brains, robots, networks, nodes, data streams, digital landscapes, icons or symbols, and no scene that "represents" or "symbolises" an idea. If the idea cannot be photographed, show a person or an object from the situation the article describes instead.
 - NEVER anything that carries legible writing: no dashboards, apps, websites, user interfaces, charts, graphs, spreadsheets, calendars, planners, signs, posters, whiteboards, logos, text, words or numbers. A screen or monitor only for a "digital" business and only out of focus, with soft blurred shapes on it; a closed laptop or one seen from the side or behind is fine for anyone.
 - Describe only what IS in the frame. Do not list what is absent.
@@ -253,7 +338,7 @@ Rules for every scene (write scenes in English):
 
 export const imageBriefAgent: Agent<ImageBriefInput, ImageBriefOutput> = {
   name: "image-brief",
-  version: 6,
+  version: 7,
   inputSchema: ImageBriefInput,
   outputSchema: ImageBriefOutput,
 
@@ -288,9 +373,12 @@ export const imageBriefAgent: Agent<ImageBriefInput, ImageBriefOutput> = {
 
     // A hero that is still about something else gets the one fixed desk
     // scene: a picture that fits a software article, never a florist.
+    // Not when the style forbids what that scene shows ("no people", "no
+    // office scenes"): the hero is then refused, never drawn against the style.
     const fallbacks: ImageBriefOutput["fallbacks"] = [];
+    const fallbackFits = styleProblems(FALLBACK_HERO_SCENE.scene, constraintsOf(input)).length === 0;
     candidates = candidates.map((c) => {
-      if (c.slot !== "hero" || !c.brief || !c.problems.includes(OFF_TOPIC)) return c;
+      if (c.slot !== "hero" || !c.brief || !c.problems.includes(OFF_TOPIC) || !fallbackFits) return c;
       fallbacks.push({ slot: c.slot, scene: clampText(c.brief.scene, 600), problems: c.problems });
       return { slot: c.slot, brief: { ...FALLBACK_HERO_SCENE }, problems: [] };
     });
