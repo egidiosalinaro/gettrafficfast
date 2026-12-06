@@ -67,7 +67,12 @@ Same layering as the rest of the platform:
 
 **The gate is the product.** A draft is refused if it is promotional, if it
 does not answer the post, or if it fails the test *is this answer still
-useful with any link deleted?*
+useful with any link deleted?* A refused draft is never posted on its own,
+but it is not thrown away either (since 2026-12-06): when no variant passes
+after the rewrites, the best one is kept on the card with the checks it
+failed (`bestOfRefused`), so the person can Fix it, edit it, or Reply anyway,
+instead of being left with "No draft was saved" after a paid draft. An
+approved or published target keeps the draft it already has.
 
 ## The flow
 

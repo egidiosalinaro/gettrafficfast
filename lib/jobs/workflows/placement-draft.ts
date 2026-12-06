@@ -135,6 +135,19 @@ export function removedTellsProblem(tells: readonly string[]): string | null {
     : null;
 }
 
+/**
+ * The variant to keep when none passed: the fewest checks that count toward
+ * the verdict not passing, warnings before blocks, then the first offered.
+ */
+export function bestOfRefused<T extends { audit: AuditResult }>(audits: readonly T[]): T[] {
+  if (audits.length === 0) return [];
+  const score = (audit: AuditResult) =>
+    audit.checks.filter((check) => check.status === "fail" && countsTowardVerdict(check)).length * 10 +
+    audit.checks.filter((check) => check.status === "warn" && countsTowardVerdict(check)).length;
+  const ranked = [...audits].sort((a, b) => score(a.audit) - score(b.audit));
+  return [ranked[0]];
+}
+
 /** What the card says when every variant is still short of a pass. Nothing was saved. */
 export function draftsRefusedMessage(audits: Array<{ variant: { variant: string }; audit: AuditResult }>): string {
   const parts = audits.map(({ variant, audit }) => {
@@ -653,24 +666,22 @@ export const placementDraftWorkflow: Workflow = {
         const now = new Date().toISOString();
         const movable = ["qualified", "drafted", "needs_review"].includes(target.status as string);
 
-        if (passing.length === 0) {
-          // An approved or published target keeps the draft it already has.
-          // Everywhere else the refused text is not left on the card.
-          if (movable) {
-            await supabase.from("placements").delete().eq("target_id", targetId).eq("business_id", businessId);
-            if (target.status !== "qualified") {
-              await supabase.from("placement_targets").update({ status: "qualified", updated_at: now }).eq("id", targetId);
-            }
-          }
-          throw new TerminalStepError(draftsRefusedMessage(audits));
-        }
-
+        // When no variant passes every check, the best one is still kept
+        // (2026-12-06): a card that says "No draft was saved" leaves the
+        // person with nothing, after a paid draft, over one phrase a rewrite
+        // or their own edit fixes in seconds. The kept draft carries its
+        // audit, so the card shows what to fix, and Fix or Reply anyway act
+        // on it; it is never posted on its own.
+        // An approved or published target keeps the draft it already has.
+        if (passing.length === 0 && !movable) throw new TerminalStepError(draftsRefusedMessage(audits));
+        const kept = passing.length > 0 ? passing : bestOfRefused(audits);
         // Idempotent: a resumed audit replaces this job's earlier rows rather
-        // than adding a second set. Variants that did not pass are not in it.
+        // than adding a second set. Variants that did not pass are not in it,
+        // unless none did: then only the best of them is.
         await supabase.from("placements").delete().eq("target_id", targetId).eq("business_id", businessId);
 
         const { error } = await supabase.from("placements").insert(
-          passing.map(({ variant, audit }) => ({
+          kept.map(({ variant, audit }) => ({
             user_id: target.user_id as string,
             business_id: businessId,
             target_id: targetId,
@@ -688,17 +699,18 @@ export const placementDraftWorkflow: Workflow = {
         if (error) throw new Error(`placements insert failed: ${error.message}`);
 
         // A target already approved or published is not demoted by a redraft.
+        const verdict = kept[0]?.audit.status ?? "passed";
         if (movable) {
           await supabase
             .from("placement_targets")
-            .update({ status: statusAfterAudit("passed"), updated_at: now })
+            .update({ status: statusAfterAudit(verdict), updated_at: now })
             .eq("id", targetId);
         }
 
         return {
-          variants: passing.map((a) => ({ variant: a.variant.variant, audit: a.audit.status })),
-          omitted: audits.filter((a) => a.audit.status !== "passed").map((a) => a.variant.variant),
-          status: movable ? statusAfterAudit("passed") : target.status,
+          variants: kept.map((a) => ({ variant: a.variant.variant, audit: a.audit.status })),
+          omitted: audits.filter((a) => !kept.includes(a)).map((a) => a.variant.variant),
+          status: movable ? statusAfterAudit(verdict) : target.status,
           requalified: drafted.requalified ?? null,
           writes: drafted.writes ?? 1,
         };

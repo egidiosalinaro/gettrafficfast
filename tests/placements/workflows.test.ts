@@ -769,7 +769,7 @@ describe("placement-draft workflow", () => {
     expect(db.tables.placements.every((row) => row.audit_status === "passed")).toBe(true);
   });
 
-  it("saves nothing when every variant is still short of a pass, and says which check stopped it", async () => {
+  it("keeps the best variant with its checks when none passes, instead of leaving the card empty (2026-12-06)", async () => {
     db.tables.placements.push({
       id: "old",
       target_id: "t-1",
@@ -788,14 +788,13 @@ describe("placement-draft workflow", () => {
       expertise: ["answer engine optimization"],
       writes: 3,
     };
-    const error = await step(placementDraftWorkflow, "audit")
-      .run(ctx(db, { businessId: "biz-1", targetId: "t-1" }, { draft: drafted }))
-      .catch((err: unknown) => err);
-    expect(error).toBeInstanceOf(TerminalStepError);
-    expect((error as Error).message).toContain("No draft was saved");
-    expect((error as Error).message).toContain("thread's own words");
-    expect(db.tables.placements).toHaveLength(0);
-    expect(db.tables.placement_targets[0].status).toBe("qualified");
+    await step(placementDraftWorkflow, "audit").run(ctx(db, { businessId: "biz-1", targetId: "t-1" }, { draft: drafted }));
+    // One draft, the earlier one replaced, carrying what to fix.
+    expect(db.tables.placements).toHaveLength(1);
+    expect(db.tables.placements[0].body).toBe(generic);
+    expect(db.tables.placements[0].audit_status).not.toBe("passed");
+    expect(JSON.stringify(db.tables.placements[0].audit)).toContain("thread's own words");
+    expect(["drafted", "needs_review"]).toContain(db.tables.placement_targets[0].status);
   });
 
   it("writes a blocked variant again with the failing checks named, and keeps the rewrite the gate prefers", async () => {
@@ -984,7 +983,7 @@ describe("placement-draft workflow", () => {
     expect(calls).toBe(1);
   });
 
-  it("does not save a draft the gate refused, and names the check that stopped it", async () => {
+  it("keeps the less refused variant when the gate refuses both, with the check that stopped it", async () => {
     setLlmProvider(
       stubLlm({
         variants: [
@@ -995,14 +994,11 @@ describe("placement-draft workflow", () => {
     );
     const input = { businessId: "biz-1", targetId: "t-1" };
     const drafted = await step(placementDraftWorkflow, "draft").run(ctx(db, input));
-    const error = await step(placementDraftWorkflow, "audit")
-      .run(ctx(db, input, { draft: drafted }))
-      .catch((err: unknown) => err);
-    expect(error).toBeInstanceOf(TerminalStepError);
-    expect((error as Error).message).toContain("No draft was saved");
-    expect((error as Error).message).toContain("opening names the business");
-    expect(db.tables.placements).toHaveLength(0);
-    expect(db.tables.placement_targets[0].status).toBe("qualified");
+    await step(placementDraftWorkflow, "audit").run(ctx(db, input, { draft: drafted }));
+    expect(db.tables.placements).toHaveLength(1);
+    expect(db.tables.placements[0].audit_status).toBe("blocked");
+    expect(JSON.stringify(db.tables.placements[0].audit)).toContain("opening names the business");
+    expect(db.tables.placement_targets[0].status).toBe("needs_review");
   });
 
   it("writes in the business's voice and in the approach dealt for this job, and records the approach", async () => {
@@ -1548,7 +1544,7 @@ describe("placement-draft workflow", () => {
     expect(saved.audit.checks.find((check) => check.id === "repeats_recent_fact")).toMatchObject({ status: "fail", advisory: true });
   });
 
-  it("saves nothing when every write leads with the other product's number, and says why", async () => {
+  it("keeps the reply that leads with the other product's number, blocked, with the reason showing", async () => {
     xTarget(HACKATHON_POST);
     db.tables.businesses[0].voice_settings = OWNER_VOICE;
     const prompts: string[] = [];
@@ -1556,10 +1552,10 @@ describe("placement-draft workflow", () => {
     const input = { businessId: "biz-1", targetId: "t-1" };
     const drafted = await step(placementDraftWorkflow, "draft").run(ctx(db, input));
     expect(prompts).toHaveLength(MAX_WRITES);
-    await expect(step(placementDraftWorkflow, "audit").run(ctx(db, input, { draft: drafted }))).rejects.toThrow(
-      /No draft was saved, because none passed the check\. short comment — Uses a fact about another product: "12 paying stores"/
-    );
-    expect(db.tables.placements).toHaveLength(0);
+    await step(placementDraftWorkflow, "audit").run(ctx(db, input, { draft: drafted }));
+    expect(db.tables.placements).toHaveLength(1);
+    expect(db.tables.placements[0].audit_status).toBe("blocked");
+    expect(JSON.stringify(db.tables.placements[0].audit)).toContain("Uses a fact about another product");
   });
 
   it("asks a sentence-case reply again when the notes ask for lowercase, and keeps the lowercase rewrite", async () => {
