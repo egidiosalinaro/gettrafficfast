@@ -17,7 +17,7 @@ anchors stable.
 | `SERVICE_PROVIDERS` | Processors of personal data for the hosted service, each with purpose, data, privacy URL and `evidence` (a file that must still contain a marker). |
 | `PUBLIC_SOURCES` | Public platforms read for public data (Reddit, GitHub, Hacker News, Stack Exchange, DEV). |
 | `DISABLED_INTEGRATIONS` | In the code, off in production because their key is not set: Reddit Data API, Resend. (Perplexity and OpenAI are in `SERVICE_PROVIDERS`, below.) The page says so. |
-| `PROVIDER_MODULES` | Every file under `lib/providers`, classified `provider`, `source`, `disabled` or `internal`. |
+| `PROVIDER_MODULES` | Every file under `lib/providers`, classified `provider`, `source`, `disabled`, `own-site` or `internal`. `own-site` (since 2026-12-06: IndexNow) calls a vendor only with this deployment's own public page addresses, no personal data and nothing about any account, so it is not a processor and not on the page. |
 
 The provider list was checked on 2026-12-01 against the production
 environment's variable names (Vercel): set are Gemini, Anthropic, OpenAI

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PlanCard } from "@/components/landing/plan-card";
 import { PricingAction } from "@/components/pricing/pricing-action";
 import { enabledAnswerEngines } from "@/components/landing/enabled-engines";
+import { planFeatureList } from "@/components/landing/plan-features";
 import { jsonLdScript } from "@/lib/blog/structured-data";
 import { softwareApplicationJsonLd } from "@/lib/seo/json-ld";
 import { pageMetadata, PRICING_TITLE } from "@/lib/seo/page-metadata";
@@ -24,11 +25,12 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default function PricingPage() {
+  const engines = enabledAnswerEngines();
   return (
     <div className="min-h-screen bg-background">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLdScript(softwareApplicationJsonLd()) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdScript(softwareApplicationJsonLd(planFeatureList(engines))) }}
       />
       <div className="w-full max-w-[1400px] mx-auto px-5 py-12">
         {/* Header */}
@@ -48,7 +50,7 @@ export default function PricingPage() {
             </p>
           </div>
 
-          <PlanCard headingLevel="h2" engines={enabledAnswerEngines()} action={<PricingAction />} />
+          <PlanCard headingLevel="h2" engines={engines} action={<PricingAction />} />
 
           <p className="text-center text-sm text-muted-foreground">
             Questions before you start? Write to{" "}

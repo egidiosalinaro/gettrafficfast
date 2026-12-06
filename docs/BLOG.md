@@ -38,6 +38,8 @@ lib/blog/related.ts  the post template's Read next
 lib/blog/revalidate.ts  what a stored post makes stale
 app/sitemap.ts       every post and the public pages (lib/seo/sitemap.ts), at /sitemap.xml
 app/robots.ts        points crawlers at that sitemap, names the AI crawlers
+app/about/           what the product is, who makes it (see "Entity data")
+lib/seo/recrawl.ts   IndexNow: the post and the fixed pages, bounded
 app/llms.txt/        the public site and the posts as text for models
 ```
 
@@ -97,13 +99,106 @@ that every page without its own would inherit.
 
 Structured data (`lib/seo/json-ld.ts`), only what the page shows:
 
-- home: `Organization`, `WebSite`, and `FAQPage` built from the same items
+- home: `Organization`, `WebSite`, and `FAQPage` (with `url` and `@id`
+  `/#faq` since 2026-12-06) built from the same items
   the visible FAQ renders (`components/landing/faq-items.ts`); every answer
   is in the HTML, closed ones included, and
   `tests/seo/json-ld.test.tsx` compares the rendered text with the JSON-LD;
-- `/pricing`: `SoftwareApplication` with one `Offer` (the plan's name,
-  `PLAN_PRICE_USD` in USD per month, and the same trial line the price card
-  prints, from `TRIAL_DAYS`). No rating or review: there is none.
+- `/pricing`: `SoftwareApplication` (`@id` `/#software`,
+  `applicationCategory` BusinessApplication, `operatingSystem` Web) with
+  one `Offer` (the plan's name, `PLAN_PRICE_USD` in USD per month, and the
+  same trial line the price card prints, from `TRIAL_DAYS`) and, since
+  2026-12-06, a `featureList`: the price card's feature lines exactly as
+  the page prints them (`planFeatureList`,
+  `components/landing/plan-features.ts`). No rating or review: there is none;
+- `/about`: `AboutPage` whose `mainEntity` is the `Organization` (same
+  `@id`), below.
+
+### Entity data: who is behind the site (2026-12-06)
+
+A GEO/AEO review found the `Organization` with no founder and no `sameAs`,
+and no page saying who makes the product. The repository is public, so the
+founder's name and the profile URLs come from the deployment, never from
+the code:
+
+| Variable | Used for | Unset |
+| --- | --- | --- |
+| `NEXT_PUBLIC_FOUNDER_NAME` | `Organization.founder` (a `Person`) and the "Who makes it" line on `/about` | no `founder`; `/about` says "its maintainer" |
+| `NEXT_PUBLIC_ORG_SAME_AS` | `Organization.sameAs` and the "Official profiles" list on `/about`, comma-separated absolute URLs (`parseSameAs`, lib/site.ts: anything that is not an http(s) URL is dropped, duplicates once) | no `sameAs`, no list |
+
+`NEXT_PUBLIC_OPERATOR_NAME` stays what it was: the first name in the FAQ's
+"Who is behind this?". The founder is a separate variable because it is a
+full name stated as a fact about the organization, and neither is guessed
+from the other. List only profiles that exist and belong to the product or
+its founder (the public repository, X, LinkedIn...): `sameAs` tells a search
+engine "this is the same entity". The logo is `/icon.png`. Both variables
+are `NEXT_PUBLIC_`, so a change takes a redeploy.
+
+### /about (2026-12-06)
+
+`app/about/page.tsx`, body `components/about/about-content.tsx`. Short and
+factual, every line from a source another page already states: what it
+does (`SITE_SUMMARY`, the opening of `/docs` and `/llms.txt`), who it is
+for (`SITE_AUDIENCE`, also in `/llms.txt`), the plan's feature list
+(`planGroups`, the list `/pricing` prints) with the trial and price line,
+who makes it (`NEXT_PUBLIC_FOUNDER_NAME`), the source code link, the contact
+inbox (`NEXT_PUBLIC_CONTACT_EMAIL`) and the official profiles
+(`NEXT_PUBLIC_ORG_SAME_AS`). No result is promised and no number of the
+product's own is quoted. Its `AboutPage` JSON-LD states the summary as
+description and the `Organization` as main entity, and
+`tests/seo/entity.test.tsx` checks that the founder and every `sameAs` URL
+are on the page. Allowed in robots.txt (`CRAWLABLE_PREFIXES`), in the
+sitemap, in `/llms.txt` (Product) and in the footer (Company). Static,
+regenerated hourly like `/pricing`.
+
+The public Citation Index is not coming back as a reference page: it was
+removed on purpose (2026-11-16) and redirects to `/` (below).
+
+### IndexNow (2026-12-06)
+
+Bing (which also feeds Copilot and ChatGPT search), Yandex, Naver, Seznam
+and the other engines that take IndexNow are told when a page changes,
+instead of waiting for their crawl. Provider `lib/providers/indexnow.ts`,
+bounds `lib/seo/recrawl.ts`.
+
+- **On when `INDEXNOW_KEY` is set**, a deployment-level switch: 8 to 128
+  characters of `a-z A-Z 0-9 -` (for example `openssl rand -hex 16`). An
+  invalid value is treated as unset. Read at build time too, so a new key
+  takes a redeploy.
+- **The key file** is `/<key>.txt` at the root, body the key: a rewrite in
+  `next.config.ts` (`indexNowRewrites`) to `app/api/indexnow/key/route.ts`.
+  `robots.txt` allows it in every user-agent group (a group without it would
+  keep that engine from verifying the key). The key is public by design: it
+  proves the host is ours, it is not a secret.
+- **Posts**: after the receiver stores a post and revalidates the pages, it
+  sends the post's URL (`recrawlAfterResponse`, run after the response with
+  `after()`). A refusal or a network error is logged and reported to the
+  operator (`reportProviderError`, provider `indexnow`) and never fails the
+  delivery.
+- **Fixed pages after a deploy**: `POST /api/indexnow` with
+  `Authorization: Bearer <CRON_SECRET>` sends the sitemap's fixed pages
+  (`publicPageUrls`: home, `/pricing`, `/about`, `/blog`, the docs, the
+  legal pages). Run it by hand or from a deploy step after a deploy that
+  changed them; it is not on a cron, since resubmitting unchanged pages
+  daily is what IndexNow asks not to do.
+- **Bounds**: one POST per call to `https://api.indexnow.org/indexnow`, at
+  most 100 URLs (`RECRAWL_BATCH_MAX`), only URLs on this site's host, each
+  URL at most once an hour (`RECRAWL_INTERVAL_MS`). The hour is remembered
+  per server instance, so two instances could each send the same URL once;
+  a post is delivered rarely, so that is the accepted worst case rather
+  than a table. IndexNow is free; nothing is billed.
+- Only this site's own public URLs are sent, nothing about any account,
+  so IndexNow is classified `own-site` in `lib/legal.ts`, not a processor
+  (docs/LEGAL.md).
+
+Registering the site in Bing Webmaster Tools (importing it from Search
+Console) is the owner's step, not code; with IndexNow on, Bing reports the
+submissions there.
+
+Tests: `tests/providers/indexnow.test.ts`, `tests/seo/recrawl.test.ts`
+(bounds, key file, robots.txt, the fixed pages' route),
+`tests/blog/receiver-route.test.ts` (sent on store, once an hour, a refusal
+never fails the delivery), `tests/seo/entity.test.tsx`.
 
 ### AI crawlers in robots.txt
 
@@ -139,7 +234,10 @@ tested) is a plain-text map of the public site in the llmstxt.org format:
 - `# GetTrafficFast`, a one-line `>` tagline, and `SITE_SUMMARY`
   (`lib/site.ts`), the same paragraph that opens `/docs`;
 - `## Docs`: one link per docs section, from `components/docs/sections.ts`;
-- `## Product`: pricing, with no number in the notes;
+- after the summary, who it is for (`SITE_AUDIENCE`) and the plan's
+  feature lines (`planGroups`, the list `/pricing` prints), before the
+  first section (2026-12-06);
+- `## Product`: pricing and `/about`, with no number in the notes;
 - `## Blog`: the blog index, then the published posts, newest first, at most
   `LLMS_TXT_POST_CAP` (50), each `- [title](url): meta description`.
 
@@ -367,7 +465,7 @@ shared header asked the server who was signed in (`cookies()`), which alone
 makes a page dynamic. Measured from Asia the home page took over a second
 to its first byte.
 
-Now the home page, `/pricing`, `/docs`, `/docs/mcp`, `/blog`, its pages, the
+Now the home page, `/pricing`, `/about`, `/docs`, `/docs/mcp`, `/blog`, its pages, the
 posts and the sitemap are static and regenerated (`revalidate = 3600`): the
 CDN serves a copy and Next.js rebuilds it in the background at most hourly.
 The legal pages and the 404 are fully static.

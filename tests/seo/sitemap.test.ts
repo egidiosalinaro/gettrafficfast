@@ -31,13 +31,14 @@ function fictionalPosts(count: number): BlogPostListing[] {
 }
 
 describe("the sitemap's contents", () => {
-  it("lists every post, past the old cap of 50, after the seven public pages", () => {
+  it("lists every post, past the old cap of 50, after the eight public pages", () => {
     const posts = fictionalPosts(68);
     const entries = buildSitemap({ baseUrl: BASE, posts, builtAt: "2026-12-01T10:00:00.000Z" });
     const urls = entries.map((entry) => entry.url);
-    expect(urls.slice(0, 7)).toEqual([
+    expect(urls.slice(0, 8)).toEqual([
       BASE,
       `${BASE}/pricing`,
+      `${BASE}/about`,
       `${BASE}/blog`,
       `${BASE}/docs`,
       `${BASE}/docs/mcp`,

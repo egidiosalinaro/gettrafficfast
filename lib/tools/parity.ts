@@ -145,6 +145,7 @@ export const ROUTE_PARITY: Readonly<Record<string, ParityEntry>> = {
   // Public, machines and the surfaces themselves
   "POST /api/stripe-webhook": { except: "machine", note: "Stripe, signed." },
   "POST /api/gettrafficfast": { except: "machine", note: "This site's own blog receiver, signed." },
+  "POST /api/indexnow": { except: "machine", note: "Recrawl requests for this site's fixed pages after a deploy, behind CRON_SECRET." },
   "POST /api/jobs/tick": { except: "machine", note: "The job worker; its jobs are what the paid tools start." },
   "POST /api/cron/autopilot": CRON,
   "POST /api/cron/fix-overlaps": CRON,

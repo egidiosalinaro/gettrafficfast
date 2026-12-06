@@ -256,12 +256,16 @@ export type ModuleDisclosure =
   | { kind: "provider"; ids: ProviderId[] }
   | { kind: "source"; ids: PublicSourceId[] }
   | { kind: "disabled"; id: DisabledId }
+  | { kind: "own-site"; note: string }
   | { kind: "internal" };
 
 const INTERNAL: ModuleDisclosure = { kind: "internal" };
 
 /**
  * Every file under lib/providers, and what it means for the legal pages.
+ * "own-site" files call a vendor only about this deployment's own public
+ * pages (their addresses), with no personal data and nothing about any
+ * account, so the vendor is not a processor and is not listed on the page.
  * "internal" files call no vendor (types, registries, parsers) or call one
  * already disclosed through another file. tests/legal.test.ts fails on a
  * file missing here.
@@ -294,6 +298,10 @@ export const PROVIDER_MODULES: Record<string, ModuleDisclosure> = {
   "lib/providers/images/openai.ts": { kind: "provider", ids: ["openai"] },
   "lib/providers/images/registry.ts": INTERNAL,
   "lib/providers/images/types.ts": INTERNAL,
+  "lib/providers/indexnow.ts": {
+    kind: "own-site",
+    note: "IndexNow: the addresses of this site's own public pages, sent so search engines recrawl them.",
+  },
   "lib/providers/llm/anthropic.ts": { kind: "provider", ids: ["anthropic"] },
   "lib/providers/llm/bound.ts": INTERNAL,
   "lib/providers/llm/fallback.ts": INTERNAL,

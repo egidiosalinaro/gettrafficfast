@@ -57,7 +57,18 @@ vi.mock("next/cache", () => ({
   },
 }));
 
+// `after` runs the task at once here and keeps its promise, so a test can
+// wait for the recrawl request the receiver queues after its response.
+const afterTasks = vi.hoisted(() => [] as Array<Promise<unknown>>);
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (task: () => Promise<unknown>) => {
+    afterTasks.push(Promise.resolve().then(task));
+  },
+}));
+
 import { POST } from "@/app/api/gettrafficfast/route";
+import { resetRecrawlMemory } from "@/lib/seo/recrawl";
 
 const SECRET = "blog-secret";
 const payload = {
@@ -94,6 +105,10 @@ beforeEach(() => {
   m.missingDeliveries = false;
   m.upserts = [];
   revalidated.length = 0;
+  afterTasks.length = 0;
+  resetRecrawlMemory();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("POST /api/gettrafficfast: the timestamped signature and replays", () => {
@@ -209,5 +224,61 @@ describe("POST /api/gettrafficfast: the cached pages (2026-12-05)", () => {
     expect((await deliver(payload, "someone-else")).status).toBe(401);
     expect((await deliver({ event: "test" })).status).toBe(200);
     expect(revalidated).toEqual([]);
+  });
+});
+
+describe("POST /api/gettrafficfast: IndexNow (2026-12-06)", () => {
+  const KEY = "fictional-indexnow-key-0001";
+
+  function mockIndexNow(status = 200) {
+    const fetchMock = vi.fn(async () => new Response("", { status }));
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("sends the stored post's URL to IndexNow after answering, with the key file's location", async () => {
+    vi.stubEnv("INDEXNOW_KEY", KEY);
+    const fetchMock = mockIndexNow(202);
+    expect((await deliver(payload)).status).toBe(200);
+    await Promise.all(afterTasks);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.indexnow.org/indexnow");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      host: "gettrafficfa.st",
+      key: KEY,
+      keyLocation: `https://gettrafficfa.st/${KEY}.txt`,
+      urlList: ["https://gettrafficfa.st/blog/how-answer-engines-pick-sources"],
+    });
+  });
+
+  it("sends a redelivered post at most once an hour", async () => {
+    vi.stubEnv("INDEXNOW_KEY", KEY);
+    const fetchMock = mockIndexNow();
+    expect((await deliver(payload)).status).toBe(200);
+    expect((await deliver(payload)).status).toBe(200);
+    await Promise.all(afterTasks);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("still answers 200 with the post's URL when IndexNow refuses or cannot be reached", async () => {
+    vi.stubEnv("INDEXNOW_KEY", KEY);
+    mockIndexNow(403);
+    const refused = await deliver(payload);
+    expect(refused.status).toBe(200);
+    expect(await refused.json()).toEqual({ url: "https://gettrafficfa.st/blog/how-answer-engines-pick-sources" });
+    resetRecrawlMemory();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("network down"); }));
+    expect((await deliver(payload)).status).toBe(200);
+    await expect(Promise.all(afterTasks)).resolves.toBeDefined();
+  });
+
+  it("sends nothing without INDEXNOW_KEY", async () => {
+    vi.stubEnv("INDEXNOW_KEY", "");
+    const fetchMock = mockIndexNow();
+    expect((await deliver(payload)).status).toBe(200);
+    await Promise.all(afterTasks);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

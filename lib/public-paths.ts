@@ -21,6 +21,7 @@ const AUTH_PREFIXES = ["/auth/sign-up", "/auth/confirm", "/auth/error", "/auth/s
 /** Indexed, and listed for crawlers. Checkout return pages are reachable but not these. */
 export const CRAWLABLE_PREFIXES = [
   "/pricing",
+  "/about",
   "/blog",
   "/docs",
   "/privacy-policy",

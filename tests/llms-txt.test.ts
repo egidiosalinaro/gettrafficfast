@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildLlmsTxt, LLMS_TXT_POST_CAP, type LlmsTxtInput, type LlmsTxtPost } from "@/lib/llms-txt";
 import { DOC_SECTIONS } from "@/components/docs/sections";
-import { SITE_SUMMARY } from "@/lib/site";
+import { SITE_AUDIENCE, SITE_SUMMARY } from "@/lib/site";
+import { planGroups } from "@/components/landing/plan-features";
 
 /**
  * /llms.txt is built from what the site publishes: the docs' sections, the
@@ -88,5 +89,24 @@ describe("buildLlmsTxt", () => {
     expect(text).toContain("## Docs");
     expect(text).toContain("- [Blog](https://gettrafficfa.st/blog)");
     expect(text).not.toContain("/blog/");
+  });
+});
+
+describe("buildLlmsTxt, who it is for and what the plan includes (2026-12-06)", () => {
+  it("states the audience and the plan card's own feature lines before the first section, and links /about", () => {
+    const groups = planGroups(["gemini"]);
+    const text = buildLlmsTxt({ ...input([]), audience: SITE_AUDIENCE, features: groups });
+    const head = text.slice(0, text.indexOf("## Docs"));
+    expect(head).toContain(SITE_AUDIENCE);
+    for (const group of groups) {
+      for (const feature of group.features) expect(head).toContain(`- ${group.title}: ${feature}\n`);
+    }
+    expect(text).toContain("- [About](https://gettrafficfa.st/about): ");
+  });
+
+  it("leaves both out when they are not given", () => {
+    const text = buildLlmsTxt(input([]));
+    expect(text).not.toContain("What the plan includes");
+    expect(text).not.toContain(SITE_AUDIENCE);
   });
 });

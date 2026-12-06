@@ -13,7 +13,7 @@ import { LEGAL_LAST_UPDATED } from "@/lib/legal";
  * - a post: when the receiver last stored it (`updated_at`), else its day;
  * - /blog: the newest of those, since it lists them;
  * - the privacy policy and the terms: LEGAL_LAST_UPDATED, the date they say;
- * - the home page, /pricing and the docs: when this deployment was built
+ * - the home page, /pricing, /about and the docs: when this deployment was built
  *   (SITE_BUILT_AT, next.config.ts), since their text ships with the code;
  *   left out when that is unknown rather than guessed.
  */
@@ -45,6 +45,8 @@ export function buildSitemap({ baseUrl, posts, builtAt }: SitemapInput): Metadat
   const routes: MetadataRoute.Sitemap = [
     { url: baseUrl, ...withLastModified(built), changeFrequency: "daily", priority: 1 },
     { url: `${baseUrl}/pricing`, ...withLastModified(built), changeFrequency: "weekly", priority: 0.9 },
+    // What the product is, who it is for and who makes it (app/about).
+    { url: `${baseUrl}/about`, ...withLastModified(built), changeFrequency: "monthly", priority: 0.6 },
     { url: `${baseUrl}/blog`, ...withLastModified(newestPost), changeFrequency: "daily", priority: 0.8 },
     // The documentation: how the product works and how it measures, read by
     // people and by agents deciding whether to connect it.
@@ -69,3 +71,12 @@ export function buildSitemap({ baseUrl, posts, builtAt }: SitemapInput): Metadat
   return [...routes, ...blog];
 }
 
+
+/**
+ * The fixed public pages' URLs, in the sitemap's order: what POST
+ * /api/indexnow sends for recrawl after a deploy (lib/seo/recrawl.ts). The
+ * posts are sent by the receiver when stored, so none is listed here.
+ */
+export function publicPageUrls(baseUrl: string): string[] {
+  return buildSitemap({ baseUrl, posts: [], builtAt: null }).map((entry) => entry.url);
+}

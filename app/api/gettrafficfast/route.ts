@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { SITE_URL } from "@/lib/site";
 import { SEO_COLUMNS, deliveryIdOf, toBlogPostRow, withoutSeoColumns, type WebhookArticlePayload } from "@/lib/blog/receive";
 import { revalidateBlog } from "@/lib/blog/revalidate";
+import { recrawlAfterResponse } from "@/lib/seo/recrawl";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, verifyTimestamped } from "@/lib/publishing/webhook-signature";
 
 /**
@@ -127,6 +128,13 @@ export async function POST(request: NextRequest) {
   // hour (lib/blog/revalidate.ts).
   revalidateBlog(row.slug);
 
+  // And the search engines that take IndexNow (Bing among them) are told
+  // the post is new or changed, after the response, at most once an hour
+  // per URL; off without INDEXNOW_KEY, and never a reason to fail the
+  // delivery (lib/seo/recrawl.ts).
+  const postUrl = `${SITE_URL}/blog/${row.slug}`;
+  recrawlAfterResponse([postUrl], { surface: "blog-receiver" });
+
   // The URL comes back to GetTrafficFast and becomes the article's live URL.
-  return NextResponse.json({ url: `${SITE_URL}/blog/${row.slug}` });
+  return NextResponse.json({ url: postUrl });
 }

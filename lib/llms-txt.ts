@@ -32,6 +32,10 @@ export interface LlmsTxtInput {
   tagline: string;
   /** The paragraph that says what the product is. */
   summary: string;
+  /** Who it is for, one paragraph; left out when absent. */
+  audience?: string;
+  /** What the plan includes, grouped as the price card groups it; left out when absent. */
+  features?: ReadonlyArray<{ title: string; features: readonly string[] }>;
   docSections: ReadonlyArray<{ id: string; title: string }>;
   /** Published blog posts, newest first; null when they could not be read. */
   posts: ReadonlyArray<LlmsTxtPost> | null;
@@ -78,6 +82,14 @@ export function buildLlmsTxt(input: LlmsTxtInput): string {
   const site = input.siteUrl.replace(/\/+$/, "");
   const lines: string[] = [`# ${oneLine(input.siteName)}`, "", `> ${oneLine(input.tagline)}`, "", oneLine(input.summary), ""];
 
+  if (input.audience) lines.push(oneLine(input.audience), "");
+
+  // Before the first H2, the format allows any Markdown but a heading.
+  const features = (input.features ?? []).flatMap((group) =>
+    group.features.map((feature) => `- ${oneLine(group.title)}: ${oneLine(feature)}`)
+  );
+  if (features.length > 0) lines.push("What the plan includes:", "", ...features, "");
+
   lines.push("## Docs", "");
   for (const section of input.docSections) {
     lines.push(item(section.title, `${site}/docs#${pathSegment(section.id)}`));
@@ -94,6 +106,7 @@ export function buildLlmsTxt(input: LlmsTxtInput): string {
 
   lines.push("## Product", "");
   lines.push(item("Pricing", `${site}/pricing`, "The plan, its price and what it includes."));
+  lines.push(item("About", `${site}/about`, "What GetTrafficFast is, who it is for, who makes it, and how to reach them."));
   lines.push("");
 
   lines.push("## Blog", "");

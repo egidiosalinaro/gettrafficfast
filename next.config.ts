@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs/config";
 import { LEGACY_REDIRECTS } from "./lib/legacy-redirects";
+import { indexNowRewrites } from "./lib/providers/indexnow";
 
 const nextConfig: NextConfig = {
   // When this deployment was built, fixed into the bundle at build time: the
@@ -12,6 +13,11 @@ const nextConfig: NextConfig = {
   // Pages that moved keep their old links working (lib/legacy-redirects.ts).
   async redirects() {
     return [...LEGACY_REDIRECTS];
+  },
+  // The IndexNow key file at /<INDEXNOW_KEY>.txt, from the key set at build
+  // time; none without it (lib/providers/indexnow.ts, docs/BLOG.md).
+  async rewrites() {
+    return indexNowRewrites();
   },
   // `next dev` detects a coding agent and appends a managed block of Next.js
   // rules to AGENTS.md. AGENTS.md is this repository's engineering contract,

@@ -68,6 +68,44 @@ export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "support@e
 export const OPERATOR_NAME = process.env.NEXT_PUBLIC_OPERATOR_NAME || "";
 
 /**
+ * Who it is for, in one sentence: /about and /llms.txt. A description of
+ * the customer, not a promise of a result.
+ */
+export const SITE_AUDIENCE =
+  "It is for a business with a website that wants to be found on Google, in AI answers and in the threads where its buyers ask questions. One plan covers one site.";
+
+/**
+ * The full name of the person who founded and builds the product, for /about
+ * and the Organization's `founder` (NEXT_PUBLIC_FOUNDER_NAME). Unset, both
+ * leave the name out; it is never guessed from another variable. The
+ * repository is public, so the name lives in the deployment, not here.
+ */
+export const FOUNDER_NAME = (process.env.NEXT_PUBLIC_FOUNDER_NAME ?? "").trim();
+
+/**
+ * The organization's official profiles (`sameAs` and the /about list) from
+ * a comma-separated list of URLs. Only absolute http(s) URLs are kept, each
+ * once, in the order given; anything else is dropped rather than repaired.
+ */
+export function parseSameAs(value: string | undefined): string[] {
+  const out: string[] = [];
+  for (const part of (value ?? "").split(",")) {
+    const candidate = part.trim();
+    if (!candidate) continue;
+    try {
+      const url = new URL(candidate);
+      if ((url.protocol === "https:" || url.protocol === "http:") && !out.includes(url.href)) out.push(url.href);
+    } catch {
+      // Not a URL: left out.
+    }
+  }
+  return out;
+}
+
+/** The official profiles from NEXT_PUBLIC_ORG_SAME_AS; empty when unset. */
+export const ORG_SAME_AS: readonly string[] = parseSameAs(process.env.NEXT_PUBLIC_ORG_SAME_AS);
+
+/**
  * This site's own webhook receiver. Customer sites store the shared secret as
  * GTF_WEBHOOK_SECRET; this repo uses BLOG_WEBHOOK_SECRET because it is both
  * the platform and the receiving site.

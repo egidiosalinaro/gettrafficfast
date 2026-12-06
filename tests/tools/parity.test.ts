@@ -87,6 +87,7 @@ describe("every route that changes something is a tool, or says why not", () => 
         "POST /api/create-billing-portal-session",
         "POST /api/create-checkout-session",
         "POST /api/gettrafficfast",
+        "POST /api/indexnow",
         "POST /api/integrations/webhook/connect",
         "POST /api/integrations/wordpress/connect",
         "POST /api/jobs/tick",

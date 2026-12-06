@@ -165,7 +165,13 @@ setting them for writing turns their answer engine on too.
 
 Variables used only by the hosted service's own blog and marketing
 (`BLOG_WEBHOOK_SECRET`, `OWN_BLOG_OWNER_USER_IDS`, `MCP_REGISTRY_AUTH`)
-can stay unset. The X close-trial variables (`X_CLOSE_TRIAL_*`) are gone:
+can stay unset. So can the public site's entity and recrawl variables
+(docs/BLOG.md): `NEXT_PUBLIC_FOUNDER_NAME` (the founder's full name on
+/about and in the Organization JSON-LD), `NEXT_PUBLIC_ORG_SAME_AS`
+(comma-separated URLs of your official profiles) and `INDEXNOW_KEY`
+(8-128 characters of `a-z A-Z 0-9 -`; turns on IndexNow for your own
+public pages, read at build time). Unset, the name and profiles are left
+out and nothing is sent to IndexNow. The X close-trial variables (`X_CLOSE_TRIAL_*`) are gone:
 the close accounts are part of the daily X run (docs/PLACEMENTS.md).
 `PLATFORM_OWNER_USER_IDS` lists the user ids that see the platform's cost
 page (Settings, Platform); set it to your own user id if you want it.

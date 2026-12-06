@@ -1,7 +1,9 @@
 import { DOC_SECTIONS } from "@/components/docs/sections";
 import { listPosts } from "@/lib/blog/posts";
 import { buildLlmsTxt, LLMS_TXT_POST_CAP, type LlmsTxtPost } from "@/lib/llms-txt";
-import { SITE_NAME, SITE_SUMMARY, SITE_URL } from "@/lib/site";
+import { SITE_AUDIENCE, SITE_NAME, SITE_SUMMARY, SITE_URL } from "@/lib/site";
+import { enabledAnswerEngines } from "@/components/landing/enabled-engines";
+import { planGroups } from "@/components/landing/plan-features";
 
 /**
  * /llms.txt: the public site as a plain-text list for language models and
@@ -39,6 +41,9 @@ export async function GET(): Promise<Response> {
     siteName: SITE_NAME,
     tagline: TAGLINE,
     summary: SITE_SUMMARY,
+    audience: SITE_AUDIENCE,
+    // The plan card's own list, the one /pricing prints and its JSON-LD states.
+    features: planGroups(enabledAnswerEngines()),
     docSections: DOC_SECTIONS,
     posts,
   });
