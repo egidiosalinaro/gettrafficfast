@@ -859,6 +859,18 @@ This PR adds GetTrafficFast to the list of AI autonomous agents. It covers keywo
     expect(failing(result)).not.toContain("human_voice");
   });
 
+  it("lets a short, human reply on X through: four words is the floor there, not fifteen (2026-12-06)", () => {
+    const xCtx = { ...ctx, thread: { ...ctx.thread, surface: "x", kind: "post" } };
+    const short = auditDraft(draft({ variant: "short_comment", body: "need to log the rest days so the chart stays honest" }), xCtx);
+    expect(short.checks.find((c) => c.id === "platform_fit")?.status).toBe("pass");
+    const tiny = auditDraft(draft({ variant: "short_comment", body: "same here" }), xCtx);
+    expect(tiny.checks.find((c) => c.id === "platform_fit")?.status).toBe("fail");
+    expect(tiny.checks.find((c) => c.id === "platform_fit")?.detail).toContain("reply on X (at least 4)");
+    // Elsewhere the floor is unchanged.
+    const forum = auditDraft(draft({ variant: "short_comment", body: "need to log the rest days so the chart stays honest" }), ctx);
+    expect(forum.checks.find((c) => c.id === "platform_fit")?.status).toBe("fail");
+  });
+
   it("counts a link as 23 characters on X, as X does", () => {
     const xCtx = { ...ctx, thread: { ...ctx.thread, surface: "x", kind: "post" } };
     const url = "https://gettrafficfa.st/blog/answer-first-sections-for-answer-engines";

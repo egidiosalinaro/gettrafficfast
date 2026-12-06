@@ -538,7 +538,10 @@ variant, in code. Checks: `answers_first`, `useful_without_link`,
 status and a sentence a person can act on; some are advisory (they show a
 note but never block). A variant that fails a blocking check is stored as
 blocked with the reason, and the job rewrites it once with the problems
-listed; it never loops.
+listed; it never loops. `platform_fit` checks length: on X a reply needs at
+least 4 words and at most 280 characters as X counts them (since
+2026-12-06; the 15-word floor of a short comment elsewhere blocked every
+short, human-sounding rewrite a person asked for with "sounds like AI").
 
 - **A fact only where it fits** (`factProblems`,
   `lib/placements/fact-fit.ts`): a number or a named fact from About you is

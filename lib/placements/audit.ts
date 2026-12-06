@@ -682,6 +682,13 @@ const LENGTH_LIMITS: Record<PlacementVariant, { minWords: number; maxChars: numb
 
 /** X's limit for a reply, and what X counts a link as: every URL is wrapped to 23 characters. */
 export const X_LIMIT = 280;
+/**
+ * The floor for a reply on X (2026-12-06). Replies there are short by
+ * nature, and the person's own "sounds like AI" correction makes them
+ * shorter still: a 15-word floor blocked every human-sounding rewrite. Four
+ * words still rules out an empty "nice" or "+1".
+ */
+export const X_MIN_WORDS = 4;
 const X_URL_LENGTH = 23;
 
 /** The length X measures: characters, with every link counted as 23 whatever its own length. */
@@ -1192,14 +1199,15 @@ export function auditDraft(draft: DraftForAudit, ctx: AuditContext): AuditResult
   const onX = ctx.thread.surface === "x" && draft.variant === "short_comment";
   const maxChars = onX ? X_LIMIT : limits.maxChars;
   const length = onX ? xLength(body) : body.length;
-  const tooShort = bodyWords < limits.minWords;
+  const floorWords = onX ? X_MIN_WORDS : limits.minWords;
+  const tooShort = bodyWords < floorWords;
   const tooLong = length > maxChars;
   checks.push({
     id: "platform_fit",
     label: "Fits the platform's length and tone",
     status: tooShort || tooLong ? "fail" : "pass",
     detail: tooShort
-      ? `${bodyWords} words is too short for a ${draft.variant.replace("_", " ")} (at least ${limits.minWords}).`
+      ? `${bodyWords} words is too short for a ${onX ? "reply on X" : draft.variant.replace("_", " ")} (at least ${floorWords}).`
       : tooLong
         ? `${length} characters is too long for ${ctx.thread.surface} (at most ${maxChars}${onX ? ", a link counting as 23" : ""}).`
         : `${bodyWords} words, ${length} characters.`,
