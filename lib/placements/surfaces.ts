@@ -31,6 +31,14 @@ const LABEL: Record<string, string> = {
  */
 const SURFACE_ORDER = ["x", "reddit", "linkedin", "github", "hackernews", "devto", "indiehackers", "quora", "stackexchange", "web"];
 
+/**
+ * The platforms GTF finds conversations on, in the inbox's order: what
+ * Settings → Voice and facts, "Where you reply", lists and
+ * `excludedSurfaces` takes (2026-12-06). "web" is a page an AI answer cited.
+ */
+export const REPLY_SURFACES = ["x", "reddit", "linkedin", "github", "hackernews", "devto", "indiehackers", "quora", "stackexchange", "web"] as const;
+export type ReplySurface = (typeof REPLY_SURFACES)[number];
+
 const SURFACE_RANK = new Map(SURFACE_ORDER.map((surface, index) => [surface, index]));
 
 export function compareSurfaces(a: string, b: string): number {

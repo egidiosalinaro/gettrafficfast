@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { AlertCircle, CheckCircle2, FileText, Loader2, MessageSquareText, Target, UserRound } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileText, Globe, Loader2, MessageSquareText, Target, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -17,6 +17,7 @@ import {
   VOICE_PRESETS,
   type VoiceSettings,
 } from "@/lib/voice/settings";
+import { REPLY_SURFACES, surfaceLabel, type ReplySurface } from "@/lib/placements/surfaces";
 import { FACT_PARAM, aboutYouFacts, confirmationLabel, factRange, quoteShort, staleFacts, type FactConfirmations } from "@/lib/voice/staleness";
 
 /** The goal as typed: a whole number from 1 to the maximum, or none. An empty or unreadable field is no goal. */
@@ -196,6 +197,75 @@ export function ArticleFactsField({ value, onChange }: { value: string; onChange
   );
 }
 
+/** A platform as "Where you reply" shows it: GET /api/business/voice-settings `platforms`. */
+export interface PlatformRow {
+  surface: string;
+  label: string;
+  posted: number;
+  passedOver: number;
+  state: "on" | "off" | "quiet";
+  line: string | null;
+}
+
+/** The list with one platform turned on or off, in the platforms' order. */
+export function toggleExcluded(excluded: readonly string[], surface: ReplySurface, on: boolean): ReplySurface[] {
+  const next = new Set(excluded);
+  if (on) next.delete(surface);
+  else next.add(surface);
+  return REPLY_SURFACES.filter((s) => next.has(s));
+}
+
+/**
+ * "Where you reply" (2026-12-06): one box per platform, all on by default.
+ * Turned off, GTF does not search it and its finds leave To do. A platform
+ * can also be paused by GTF, with the line that says why: never a reply
+ * posted there after 10 proposals went by. It is shown with its box on,
+ * because the person did not turn it off; a reply posted there ends it.
+ */
+export function PlatformsField({
+  excluded,
+  platforms,
+  onChange,
+}: {
+  excluded: readonly string[];
+  platforms: PlatformRow[] | null;
+  onChange: (excluded: ReplySurface[]) => void;
+}) {
+  const bySurface = new Map((platforms ?? []).map((p) => [p.surface, p]));
+  return (
+    <fieldset className="space-y-2">
+      <legend className="sr-only">Platforms you reply on</legend>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {REPLY_SURFACES.map((surface) => {
+          const on = !excluded.includes(surface);
+          return (
+            <label key={surface} className="flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm">
+              <input
+                type="checkbox"
+                checked={on}
+                onChange={(e) => onChange(toggleExcluded(excluded, surface, e.target.checked))}
+                className="h-4 w-4"
+              />
+              {surfaceLabel(surface)}
+            </label>
+          );
+        })}
+      </div>
+      <ul className="space-y-1">
+        {REPLY_SURFACES.map((surface) => {
+          const row = bySurface.get(surface);
+          if (!row || row.state !== "quiet" || excluded.includes(surface)) return null;
+          return (
+            <li key={surface} className="text-xs leading-snug text-muted-foreground">
+              {row.line}
+            </li>
+          );
+        })}
+      </ul>
+    </fieldset>
+  );
+}
+
 /**
  * Tone of voice.
  *
@@ -211,6 +281,7 @@ export function ArticleFactsField({ value, onChange }: { value: string; onChange
 export function VoiceSettingsForm() {
   const [settings, setSettings] = useState<VoiceSettings>(DEFAULT_VOICE_SETTINGS);
   const [hasBusiness, setHasBusiness] = useState(true);
+  const [platforms, setPlatforms] = useState<PlatformRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -239,6 +310,7 @@ export function VoiceSettingsForm() {
         if (cancelled) return;
         setSettings(data.settings);
         setHasBusiness(data.hasBusiness);
+        setPlatforms(Array.isArray(data.platforms) ? data.platforms : null);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -452,6 +524,25 @@ export function VoiceSettingsForm() {
             className="h-11 w-32 rounded-md border border-input bg-background px-3 text-base"
           />
         </div>
+      </Card>
+
+      <Card className="p-6 space-y-4">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <Globe className="h-5 w-5" />
+            <h2 className="text-xl font-semibold">Where you reply</h2>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            The platforms GTF looks for conversations on. Turn off one you never post on: GTF stops searching
+            it, and what it found there leaves To do for the Archive. GTF also pauses a platform where you never
+            posted a reply after 10 proposals went by.
+          </p>
+        </div>
+        <PlatformsField
+          excluded={settings.excludedSurfaces ?? []}
+          platforms={platforms}
+          onChange={(excluded) => set("excludedSurfaces", excluded)}
+        />
       </Card>
 
       <Button type="submit" size="lg" disabled={saving || !hasBusiness} className="w-full sm:w-auto">

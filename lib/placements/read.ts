@@ -14,6 +14,7 @@ import { loadRemovals, removalBySurface, withRemoval, type SurfaceRemoval } from
 import { linkSourceOf, loadLinkSearches, withLinkSearch, type LinkSearchRecord, type LinkSource } from "./reply-link";
 import { mostFrequentHandle } from "./x-handle";
 import { ARCHIVE_STATUS, inView, orderInbox, viewCounts, type InboxViewId, type ViewRow } from "./inbox-view";
+import { silencedSurfaces, surfaceUse, type SurfaceUse } from "./surface-use";
 import {
   postedTodayRows,
   safeTimeZone,
@@ -52,6 +53,13 @@ export interface PlacementDraftRecord {
 
 export interface PlacementTargetRecord {
   id: string;
+  /**
+   * On a platform this site does not reply on (turned off, or quiet: never
+   * a reply posted there after proposals went by; lib/placements/surface-use.ts).
+   * Such an open row is in the Archive as "Platform off", not in To do.
+   * Absent on an older payload, read as no.
+   */
+  platformOff?: boolean;
   surface: string;
   kind: string;
   url: string;
@@ -279,6 +287,13 @@ export interface PlacementsInbox {
   /** Replies marked as posted with no link recorded yet, removed ones aside. Absent on an older payload. */
   missingLinkCount?: number;
   /**
+   * Per platform the site has rows on (and every one it turned off): replies
+   * posted, proposals passed over, and whether it is proposed (`on`),
+   * turned off (`off`) or quiet (lib/placements/surface-use.ts). Absent on an
+   * older payload.
+   */
+  platforms?: SurfaceUse[];
+  /**
    * Per surface, posted replies and how many were marked as removed, with
    * the rate (null when nothing was posted there). Absent on an older
    * payload, or when the removals could not be read: unknown, not zero.
@@ -437,6 +452,7 @@ export function mapTarget(row: Row, drafts: PlacementDraftRecord[] = []): Placem
     ...("published_text" in row ? { publishedText: str(row.published_text) } : {}),
     aeoQueryId: str(row.aeo_query_id),
     ...("ai_citation" in row ? { aiCitation: parseAiCitation(row.ai_citation) } : {}),
+    ...("platform_off" in row ? { platformOff: row.platform_off === true } : {}),
     ...("media" in row
       ? { media: parseMedia(row.media), mediaUnread: typeof row.media_unread === "boolean" ? row.media_unread : null }
       : {}),
@@ -589,7 +605,49 @@ export function viewRowOf(row: Row, citations: Map<string, AiCitation> | null): 
     publishedUrl: (row.published_url as string | null) ?? null,
     removedAt: typeof row.removed_at === "string" ? row.removed_at : null,
     aiCitation: citations?.get(row.id as string) ?? null,
+    platformOff: row.platform_off === true,
   };
+}
+
+/**
+ * Where the site replies, from its count rows and its settings
+ * (lib/placements/surface-use.ts): each platform's use and the set not
+ * proposed now (turned off, or quiet).
+ */
+export function platformUseOf(
+  rows: readonly Row[],
+  citations: Map<string, AiCitation> | null,
+  excluded: readonly string[],
+  now: number
+): { use: SurfaceUse[]; silenced: Set<string> } {
+  const use = surfaceUse(
+    rows.map((row) => viewRowOf(row, citations)),
+    excluded,
+    now
+  );
+  return { use, silenced: silencedSurfaces(use) };
+}
+
+/** A row marked with whether its platform is off for this site. */
+export function withPlatformOff(row: Row, silenced: ReadonlySet<string>): Row {
+  return { ...row, platform_off: silenced.has(String(row.surface ?? "")) };
+}
+
+/**
+ * The platforms a site's searches skip now and their use, read the way the
+ * inbox reads them: every count row and the site's settings. Null when the
+ * rows could not be read: then nothing is skipped (a failed read never
+ * turns a platform off).
+ */
+export async function loadPlatformUse(
+  supabase: SupabaseClient,
+  businessId: string,
+  excluded: readonly string[],
+  now: Date = new Date()
+): Promise<{ use: SurfaceUse[]; silenced: Set<string> } | null> {
+  const counted = await readAllCountRows(supabase, businessId);
+  if (counted.error) return null;
+  return platformUseOf(counted.data, null, excluded, now.getTime());
 }
 
 /** Ids per `.in()` read: a list of uuids travels in the URL, kept well under its limit. */
@@ -785,11 +843,13 @@ export async function loadInbox(
       .limit(MINE_LIMIT)
   );
   // Read first: the list may be narrowed to the rows that carry a sighting.
-  const [citations, removals, replyMetrics] = await Promise.all([
+  const [citations, removals, replyMetrics, { data: businessRow }] = await Promise.all([
     loadAiCitations(supabase, businessId),
     loadRemovals(supabase, businessId),
     loadReplyMetrics(supabase, businessId),
+    supabase.from("businesses").select("voice_settings, name, website_url").eq("id", businessId).maybeSingle(),
   ]);
+  const voice = parseVoiceSettings(businessRow?.voice_settings);
   if (filter.source === AI_CITED_FILTER) {
     query = query.in("id", [...(citations?.keys() ?? [])]);
     mineQuery = mineQuery.in("id", [...(citations?.keys() ?? [])]);
@@ -800,10 +860,13 @@ export async function loadInbox(
   // read by id (`archiveIds`): the count rows are read first, and once.
   const archive = filter.status === ARCHIVE_STATUS;
   const counted = archive ? await readAllCountRows(supabase, businessId) : null;
+  const archiveSilenced = counted
+    ? platformUseOf(counted.data, citations, voice.excludedSurfaces, now.getTime()).silenced
+    : null;
   const archived = counted
     ? archiveIds(
         counted.data
-          .map((row) => withRemoval(row, removals))
+          .map((row) => withPlatformOff(withRemoval(row, removals), archiveSilenced ?? new Set()))
           .filter(
             (row) =>
               (!filter.surface || row.surface === filter.surface) &&
@@ -830,7 +893,6 @@ export async function loadInbox(
     { data: jobRows },
     { data: xJobRows },
     { data: queryRows },
-    { data: businessRow },
     { data: includedRows },
     { data: draftJobRows },
     { data: draftHistoryRows },
@@ -854,7 +916,6 @@ export async function loadInbox(
         .order("created_at", { ascending: false })
         .limit(5),
       supabase.from("aeo_queries").select("id, query").eq("business_id", businessId).order("query"),
-      supabase.from("businesses").select("voice_settings, name, website_url").eq("id", businessId).maybeSingle(),
       includeQuery,
       supabase
         .from("jobs")
@@ -885,16 +946,23 @@ export async function loadInbox(
   // API and MCP answered every open status, expired rows included, newest
   // post first, so X posts a week old led an agent's To do while the screen
   // had them in Archive. Rows asked for by id (`include`) are kept as asked.
+  // A platform the site does not reply on (turned off, or quiet after
+  // proposals nobody answered, 2026-12-06) is not To do either: its open
+  // rows are marked and go to the Archive as "Platform off".
   const nowMs = now.getTime();
+  const { use: platformUse, silenced } = platformUseOf((countRows ?? []) as Row[], citations, voice.excludedSurfaces, nowMs);
   const answerable = (row: Row) =>
     filter.status !== "open" || inView(viewRowOf(row, citations), "to_reply", nowMs);
-  const listed = [...newest, ...((mineRows ?? []) as Row[]).filter((t) => !newestIds.has(t.id as string))].filter(
-    answerable
-  );
+  const listed = [...newest, ...((mineRows ?? []) as Row[]).filter((t) => !newestIds.has(t.id as string))]
+    .map((row) => withPlatformOff(row, silenced))
+    .filter(answerable);
   const listedIds = new Set(listed.map((t) => t.id as string));
-  const targets = [...listed, ...((includedRows ?? []) as Row[]).filter((t) => !listedIds.has(t.id as string))];
+  const targets = [
+    ...listed,
+    ...((includedRows ?? []) as Row[]).filter((t) => !listedIds.has(t.id as string)).map((row) => withPlatformOff(row, silenced)),
+  ];
   const ids = targets.map((t) => t.id as string);
-  const countedRows = ((countRows ?? []) as Row[]).map((row) => withRemoval(row, removals));
+  const countedRows = ((countRows ?? []) as Row[]).map((row) => withPlatformOff(withRemoval(row, removals), silenced));
   const timeZone = safeTimeZone(filter.timeZone);
   const pickedToday = postedTodayRows(countedRows, now, timeZone);
   const [{ data: draftRows }, media, referenced, todayList, linkSearches] = await Promise.all([
@@ -937,7 +1005,6 @@ export async function loadInbox(
   const web = searchRunState(webJobs, nextScheduledRun(WEB_DISCOVERY_SCHEDULE, now).toISOString(), (job) =>
     discoveryProgressText({ status: job.status as string, currentStep: (job.current_step as string | null) ?? null, result: job.result })
   );
-  const voice = parseVoiceSettings(businessRow?.voice_settings);
   const xHandle = voice.xHandle ?? xHandleOf(countedRows);
   return {
     targets: orderInbox(
@@ -993,6 +1060,7 @@ export async function loadInbox(
     },
     draftingTargetIds: draftingTargetIdsFromJobs((draftJobRows ?? []) as { input?: unknown }[]),
     lastDraftFailures: lastDraftFailuresFromJobs((draftHistoryRows ?? []) as Row[]),
+    platforms: platformUse,
     missingLinkCount: countMissingLinks(countedRows),
     removalBySurface: removals ? removalBySurface(countedRows) : undefined,
   };

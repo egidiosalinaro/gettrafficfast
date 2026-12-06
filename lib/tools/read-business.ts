@@ -224,7 +224,7 @@ export const getVoiceSettings = defineTool({
   name: "get_voice_settings",
   title: "Get voice settings",
   description:
-    "Settings → Voice: how the site sounds when the platform writes in its name. preset (tone), person (I, we, or whatever fits), aboutYou (the only facts a reply draft may state about the writer; drafting refuses while it is empty), articleFacts (Facts for articles: the only first-hand facts a public article may state; articles never read aboutYou, and with articleFacts empty they state no results or numbers of the writer's own) and instructions (the writer's own notes and rules); xHandle is the site's X account when the person gave it (null otherwise). presets and persons list the choices. staleFacts lists the sentences of aboutYou whose date, or the day the person last confirmed them as still true (settings.confirmedFacts, written by confirm_about_you_fact), is more than staleAfterDays old: a draft states those as of their date, never as current, and nothing edits them but the owner.",
+    "Settings → Voice: how the site sounds when the platform writes in its name. preset (tone), person (I, we, or whatever fits), aboutYou (the only facts a reply draft may state about the writer; drafting refuses while it is empty), articleFacts (Facts for articles: the only first-hand facts a public article may state; articles never read aboutYou, and with articleFacts empty they state no results or numbers of the writer's own) and instructions (the writer's own notes and rules); xHandle is the site's X account when the person gave it (null otherwise). excludedSurfaces and platforms: where the person replies; a platform turned off, or quiet (never a reply posted there after 10 proposals went by), is not searched and its finds leave To do. presets and persons list the choices. staleFacts lists the sentences of aboutYou whose date, or the day the person last confirmed them as still true (settings.confirmedFacts, written by confirm_about_you_fact), is more than staleAfterDays old: a draft states those as of their date, never as current, and nothing edits them but the owner.",
   input: z.object({}),
   output: z.object({
     settings: VoiceSettings,
@@ -249,6 +249,23 @@ export const getVoiceSettings = defineTool({
     staleAfterDays: z.number().int(),
     presets: z.array(z.object({ value: z.string(), label: z.string(), description: z.string() })),
     persons: z.array(z.object({ value: z.string(), label: z.string(), description: z.string() })),
+    platforms: z
+      .array(
+        z.object({
+          surface: z.string().describe("The platform's key, what settings.excludedSurfaces takes."),
+          label: z.string(),
+          posted: z.number().describe("Replies marked as posted there."),
+          passedOver: z.number().describe("Proposals there skipped or left to expire."),
+          state: z
+            .enum(["on", "off", "quiet"])
+            .describe(
+              "on: proposed. off: in excludedSurfaces, not searched. quiet: never a reply posted there after 10 proposals went by, so not searched until one is posted there (mark_reply_posted on an archived row, or add_x_post / a post added by hand)."
+            ),
+          line: z.string().nullable().describe("Why it is not proposed, as Settings says it; null when it is."),
+        })
+      )
+      .nullable()
+      .describe("Where you reply (Settings → Voice and facts): every platform GTF finds conversations on. Null when the site's rows could not be read. Turn one off or back on with update_voice_settings excludedSurfaces."),
   }),
   scope: "read",
   paid: false,
@@ -261,6 +278,7 @@ export const getVoiceSettings = defineTool({
       staleAfterDays: voice.staleAfterDays,
       presets: VOICE_PRESETS.map(({ value, label, description }) => ({ value, label, description })),
       persons: VOICE_PERSONS.map(({ value, label, description }) => ({ value, label, description })),
+      platforms: voice.platforms,
     };
   },
 });

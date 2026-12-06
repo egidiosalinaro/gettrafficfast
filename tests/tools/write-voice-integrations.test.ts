@@ -58,7 +58,7 @@ describe("update_voice_settings", () => {
     const run = await call(db, "update_voice_settings", { preset: "casual", person: "i" });
     expect(run).toEqual({
       ok: true,
-      output: { settings: { preset: "casual", person: "i", aboutYou: "I run Acme.", articleFacts: "", instructions: "Lowercase, short lines.", dailyReplyGoal: null, xHandle: null, xPostsPerDay: 1, confirmedFacts: {} } },
+      output: { settings: { preset: "casual", person: "i", aboutYou: "I run Acme.", articleFacts: "", instructions: "Lowercase, short lines.", dailyReplyGoal: null, xHandle: null, xPostsPerDay: 1, confirmedFacts: {}, excludedSurfaces: [] } },
     });
     expect(site(db).voice_settings).toMatchObject({ preset: "casual", instructions: "Lowercase, short lines." });
     expect(site(db, SITE_B).voice_settings).not.toMatchObject({ preset: "casual" });
@@ -66,7 +66,7 @@ describe("update_voice_settings", () => {
 
   it("changes the daily goal alone, or clears it, and keeps every other voice field (the Today sheet's write)", async () => {
     const db = seed();
-    const stored = { preset: "casual", person: "i", aboutYou: "I run Acme.", articleFacts: "", instructions: "Lowercase, short lines.", dailyReplyGoal: 5, xHandle: "postwren", xPostsPerDay: 1, confirmedFacts: {} };
+    const stored = { preset: "casual", person: "i", aboutYou: "I run Acme.", articleFacts: "", instructions: "Lowercase, short lines.", dailyReplyGoal: 5, xHandle: "postwren", xPostsPerDay: 1, confirmedFacts: {}, excludedSurfaces: [] };
     site(db).voice_settings = stored;
     expect(await call(db, "update_voice_settings", { dailyReplyGoal: 6 })).toMatchObject({ ok: true, output: { settings: { ...stored, dailyReplyGoal: 6 } } });
     expect(site(db).voice_settings).toEqual({ ...stored, dailyReplyGoal: 6 });
@@ -74,6 +74,17 @@ describe("update_voice_settings", () => {
     expect(site(db).voice_settings).toEqual({ ...stored, dailyReplyGoal: null });
     expect(await call(db, "update_voice_settings", { dailyReplyGoal: 51 })).toMatchObject({ ok: false, status: 400 });
     expect(site(db).voice_settings).toEqual({ ...stored, dailyReplyGoal: null });
+  });
+
+  it("turns platforms off and back on (2026-12-06), and refuses one it does not know", async () => {
+    const db = seed();
+    expect(await call(db, "update_voice_settings", { excludedSurfaces: ["linkedin", "quora"] })).toMatchObject({
+      ok: true,
+      output: { settings: { excludedSurfaces: ["linkedin", "quora"] } },
+    });
+    expect(site(db).voice_settings).toMatchObject({ excludedSurfaces: ["linkedin", "quora"] });
+    expect(await call(db, "update_voice_settings", { excludedSurfaces: ["myspace"] })).toMatchObject({ ok: false, status: 400 });
+    expect(await call(db, "update_voice_settings", { excludedSurfaces: [] })).toMatchObject({ ok: true, output: { settings: { excludedSurfaces: [] } } });
   });
 
   it("saves the site's X account alone, normalised, and refuses one X would not accept", async () => {

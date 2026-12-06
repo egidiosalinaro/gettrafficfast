@@ -83,6 +83,13 @@ export interface ViewRow {
   publishedUrl?: string | null;
   removedAt?: string | null;
   aiCitation?: unknown;
+  /**
+   * On a platform this site does not reply on (2026-12-06,
+   * lib/placements/surface-use.ts): turned off by the person, or quiet
+   * after proposals that were never answered there. Set by the server,
+   * which knows the site's settings and history; absent reads as no.
+   */
+  platformOff?: boolean;
 }
 
 const isOpen = (status: string) => (OPEN_STATUSES as readonly string[]).includes(status);
@@ -176,15 +183,28 @@ export function isExpired(row: ViewRow, now: number): boolean {
 }
 
 /**
+ * An open found row on a platform the site does not reply on (`platformOff`):
+ * not in To do, in the Archive as "Platform off", still answerable from
+ * there. A post the person chose is theirs whatever the platform.
+ */
+export function isPlatformOff(row: ViewRow): boolean {
+  return Boolean(row.platformOff) && isOpen(row.status) && !isMine(row);
+}
+
+/**
  * Why a row is in the Archive, as the small label on its row; null when it
  * is not archived. Skipped by the person, filtered out by a rule or the
  * qualifier, past its window (still answerable from there), or a posted
  * reply the person marked as removed.
  */
-export function archiveReason(row: ViewRow, now: number): "Skipped" | "Filtered out" | "Expired" | "Removed" | null {
+export function archiveReason(
+  row: ViewRow,
+  now: number
+): "Skipped" | "Filtered out" | "Expired" | "Removed" | "Platform off" | null {
   if (row.status === "dismissed") return "Skipped";
   if (row.status === "rejected") return "Filtered out";
   if (row.status === "published_manually") return row.removedAt ? "Removed" : null;
+  if (isPlatformOff(row)) return "Platform off";
   return isExpired(row, now) ? "Expired" : null;
 }
 
@@ -194,7 +214,7 @@ export function inView(row: ViewRow, view: InboxViewId, now: number): boolean {
     case "archive":
       return archiveReason(row, now) !== null;
     case "to_reply":
-      return isOpen(row.status) && !isSnoozed(row, now) && !isExpired(row, now);
+      return isOpen(row.status) && !isSnoozed(row, now) && !isExpired(row, now) && !isPlatformOff(row);
     case "snoozed":
       return isSnoozed(row, now);
     case "expired":

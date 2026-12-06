@@ -26,7 +26,7 @@ describe("parseVoiceSettings", () => {
   it("defaults to a plain voice that claims nothing about the writer", () => {
     expect(parseVoiceSettings(null)).toEqual(DEFAULT_VOICE_SETTINGS);
     expect(parseVoiceSettings({})).toEqual(DEFAULT_VOICE_SETTINGS);
-    expect(DEFAULT_VOICE_SETTINGS).toEqual({ preset: "plain", person: "auto", aboutYou: "", articleFacts: "", instructions: "", dailyReplyGoal: null, xHandle: null, xPostsPerDay: 1, confirmedFacts: {} });
+    expect(DEFAULT_VOICE_SETTINGS).toEqual({ preset: "plain", person: "auto", aboutYou: "", articleFacts: "", instructions: "", dailyReplyGoal: null, xHandle: null, xPostsPerDay: 1, confirmedFacts: {}, excludedSurfaces: [] });
   });
 
   it("prepares one post of the site's own a day by default, 0 to 3, and refuses more", () => {
@@ -48,6 +48,7 @@ describe("parseVoiceSettings", () => {
       xHandle: null,
       xPostsPerDay: 1,
       confirmedFacts: {},
+      excludedSurfaces: [],
     });
     expect(parseVoiceSettings({ preset: "shouty" })).toEqual(DEFAULT_VOICE_SETTINGS);
     expect(parseVoiceSettings("garbage")).toEqual(DEFAULT_VOICE_SETTINGS);
@@ -165,6 +166,7 @@ describe("describeVoice", () => {
       xHandle: null,
       xPostsPerDay: 1,
       confirmedFacts: {},
+      excludedSurfaces: [],
     }).join("\n");
     expect(lines).toContain("Casual:");
     expect(lines).toContain('Write as "I"');

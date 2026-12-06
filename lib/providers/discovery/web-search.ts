@@ -36,6 +36,13 @@ export interface SearchScope {
    * find it is paying to throw it away.
    */
   maxAgeDays?: number;
+  /**
+   * The platforms one scope covers, each with its own operator, when it
+   * covers several: a platform the site skips is left out of the OR, and
+   * the scope is not searched when every one is skipped. A scope without
+   * it covers the platform its `name` is.
+   */
+  sites?: ReadonlyArray<{ surface: string; operator: string }>;
 }
 
 export { REDDIT_ARCHIVE_DAYS };
@@ -50,8 +57,41 @@ export const DEFAULT_SCOPES: ReadonlyArray<SearchScope> = [
     name: "communities",
     operator:
       "site:news.ycombinator.com OR site:indiehackers.com OR site:stackexchange.com OR site:stackoverflow.com OR site:quora.com OR site:dev.to",
+    sites: [
+      { surface: "hackernews", operator: "site:news.ycombinator.com" },
+      { surface: "indiehackers", operator: "site:indiehackers.com" },
+      { surface: "stackexchange", operator: "site:stackexchange.com OR site:stackoverflow.com" },
+      { surface: "quora", operator: "site:quora.com" },
+      { surface: "devto", operator: "site:dev.to" },
+    ],
   },
 ];
+
+/**
+ * The scopes to search when the site skips some platforms (2026-12-06): a
+ * single-platform scope whose platform is skipped is dropped, and a scope
+ * of several keeps only the operators of the platforms not skipped. With
+ * nothing skipped, the scopes as they are: no request changes.
+ */
+export function scopesFor(scopes: ReadonlyArray<SearchScope>, skip: readonly string[] = []): SearchScope[] {
+  if (skip.length === 0) return [...scopes];
+  const skipped = new Set(skip);
+  const out: SearchScope[] = [];
+  for (const scope of scopes) {
+    if (!scope.sites) {
+      if (!skipped.has(scope.name)) out.push(scope);
+      continue;
+    }
+    const kept = scope.sites.filter((site) => !skipped.has(site.surface));
+    if (kept.length === 0) continue;
+    out.push(
+      kept.length === scope.sites.length
+        ? scope
+        : { ...scope, operator: kept.map((site) => site.operator).join(" OR "), sites: kept }
+    );
+  }
+  return out;
+}
 
 const EXCERPT_LIMIT = 600;
 
@@ -143,8 +183,11 @@ export class WebSearchDiscoveryProvider implements DiscoveryProvider {
 
     // The scopes run together: one vendor, five small requests, and a
     // discovery run has dozens of queries behind this one.
+    const scopes = scopesFor(this.scopes, query.skipSurfaces);
+    if (scopes.length === 0) return [];
+    const skipped = new Set(query.skipSurfaces ?? []);
     const outcomes = await Promise.all(
-      this.scopes.map(async (scope) => {
+      scopes.map(async (scope) => {
         try {
           const data = await this.serp.search({
             keyword: `${query.query} ${scope.operator}`,
@@ -186,6 +229,8 @@ export class WebSearchDiscoveryProvider implements DiscoveryProvider {
     return outcomes
       .flatMap((o) => o.discussions)
       .filter((d) => {
+        // A skipped platform's page that another scope surfaced is not kept.
+        if (skipped.has(d.surface)) return false;
         const key = `${d.surface}:${d.externalId}`;
         if (seen.has(key)) return false;
         seen.add(key);

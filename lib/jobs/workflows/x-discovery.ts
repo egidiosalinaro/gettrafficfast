@@ -22,6 +22,7 @@ import {
   loadBusiness,
   loadExpertise,
   qualifyProgress,
+  skippedSurfaces,
 } from "./placement-discovery";
 
 /** The X pre-filter's shape rules, which a post quoting a post GTF read is spared. */
@@ -69,6 +70,19 @@ const BATCH_TIME_MS = 25_000;
 /** Drafts started per run: the best of the day, not every find. */
 export const X_AUTO_DRAFTS_PER_RUN = 5;
 
+/**
+ * Whether X is off for this site (2026-12-06): turned off by the person, or
+ * quiet, never a reply posted there after proposals went by
+ * (lib/placements/surface-use.ts). Then nothing is searched, judged or
+ * drafted: every step of the run is a paid call. Worked out by the first
+ * step and carried in its output.
+ */
+const X_OFF = "X is off for this site: GTF does not look for posts there";
+
+function xOffIn(outputs: Record<string, unknown>): boolean {
+  return (outputs.search as { xOff?: unknown } | undefined)?.xOff === true;
+}
+
 function readInput(input: Record<string, unknown>): { businessId: string } {
   const businessId = typeof input.businessId === "string" ? input.businessId : "";
   if (!businessId) throw new Error(`${X_DISCOVERY} needs businessId`);
@@ -115,6 +129,7 @@ export function xFindSteps(sources: readonly string[]): WorkflowStep[] {
     {
       name: "rules",
       async run(ctx) {
+        if (xOffIn(ctx.outputs)) return { skipped: X_OFF };
         const { businessId } = readInput(ctx.input);
         const business = await loadBusiness(ctx.supabase, businessId);
         if (!business) return { skipped: "business not found" };
@@ -159,6 +174,7 @@ export function xFindSteps(sources: readonly string[]): WorkflowStep[] {
     {
       name: "qualify",
       async run(ctx) {
+        if (xOffIn(ctx.outputs)) return { skipped: X_OFF };
         const { businessId } = readInput(ctx.input);
         const business = await loadBusiness(ctx.supabase, businessId);
         if (!business) return { skipped: "business not found" };
@@ -217,6 +233,7 @@ export function xFindSteps(sources: readonly string[]): WorkflowStep[] {
     {
       name: "draft",
       async run(ctx) {
+        if (xOffIn(ctx.outputs)) return { skipped: X_OFF };
         const { businessId } = readInput(ctx.input);
         const business = await loadBusiness(ctx.supabase, businessId);
         if (!business) return { skipped: "business not found" };
@@ -280,6 +297,7 @@ export const xDiscoveryWorkflow: Workflow = {
         if (!business) return { skipped: "business not found" };
         const client = xApiClientFromEnv();
         if (!client) return { skipped: "the X API is not turned on for this deployment" };
+        if ((await skippedSurfaces(ctx.supabase, business)).includes("x")) return { skipped: X_OFF, xOff: true };
         const { keywords, entities } = await loadExpertise(ctx.supabase, businessId, 20);
         const outcome = await searchXForBusiness({
           supabase: ctx.supabase,
@@ -296,6 +314,7 @@ export const xDiscoveryWorkflow: Workflow = {
     {
       name: "close",
       async run(ctx) {
+        if (xOffIn(ctx.outputs)) return { skipped: X_OFF };
         const { businessId } = readInput(ctx.input);
         const business = await loadBusiness(ctx.supabase, businessId);
         if (!business) return { skipped: "business not found" };

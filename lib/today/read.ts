@@ -1,6 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { todayViewCounts, viewCounts, type TodayViewId } from "@/lib/placements/inbox-view";
-import { loadAiCitations, loadToday, loadTodayReplies, readAllCountRows, viewRowOf } from "@/lib/placements/read";
+import {
+  loadAiCitations,
+  loadToday,
+  loadTodayReplies,
+  platformUseOf,
+  readAllCountRows,
+  viewRowOf,
+  withPlatformOff,
+} from "@/lib/placements/read";
 import { loadRemovals, withRemoval } from "@/lib/placements/removed";
 import { linkFinding, X_RECENT_SEARCH_MS } from "@/lib/placements/reply-link";
 import { replyLinkFinderFor } from "@/lib/placements/reply-link-search";
@@ -103,13 +111,18 @@ async function loadUnlinkedReplies(supabase: SupabaseClient, businessId: string,
 
 /** How many rows each tab holds; null when the rows could not be read. */
 async function loadTabCounts(supabase: SupabaseClient, businessId: string, now: Date): Promise<Record<TodayViewId, number> | null> {
-  const [counted, removals, citations] = await Promise.all([
+  const [counted, removals, citations, business] = await Promise.all([
     readAllCountRows(supabase, businessId),
     loadRemovals(supabase, businessId),
     loadAiCitations(supabase, businessId),
+    supabase.from("businesses").select("voice_settings").eq("id", businessId).maybeSingle(),
   ]);
   if (counted.error) return null;
-  const rows = counted.data.map((row) => viewRowOf(withRemoval(row, removals), citations));
+  // A platform the site does not reply on is not To do (2026-12-06): the
+  // rule the inbox lists with (`platformUseOf`).
+  const excluded = parseVoiceSettings((business.data as { voice_settings?: unknown } | null)?.voice_settings).excludedSurfaces;
+  const { silenced } = platformUseOf(counted.data, citations, excluded, now.getTime());
+  const rows = counted.data.map((row) => viewRowOf(withPlatformOff(withRemoval(row, removals), silenced), citations));
   return todayViewCounts(viewCounts(rows, now.getTime()));
 }
 

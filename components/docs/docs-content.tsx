@@ -244,6 +244,12 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             after two weeks. Your agent&apos;s To do (list_reply_inbox) follows the same rule.
           </li>
           <li>
+            <Strong>Where you reply.</Strong> In <Place>Settings → Voice and facts</Place>, turn off a platform you never
+            post on: GTF stops searching it and its finds leave To do (your agent: update_voice_settings with
+            excludedSurfaces). GTF also pauses a platform by itself when you never posted a reply there after 10
+            proposals went by, and looks there again once you post one.
+          </li>
+          <li>
             <Strong>Your daily goal.</Strong> &ldquo;3 of 5 today&rdquo; counts the replies you marked as posted
             today. Set the goal in <Place>Settings → Voice and facts</Place>, or leave it empty for a plain count.
           </li>

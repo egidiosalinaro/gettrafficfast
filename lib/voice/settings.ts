@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { confirmWritten, liveConfirmations } from "./staleness";
+import { REPLY_SURFACES } from "@/lib/placements/surfaces";
 
 /**
  * How a business sounds when the platform writes in its name.
@@ -190,6 +191,22 @@ export const VoiceSettings = z.object({
    * (`withWrittenConfirmations`).
    */
   confirmedFacts: ConfirmedFacts.default({}),
+  /**
+   * Platforms the person does not reply on (2026-12-06), from Settings →
+   * Voice and facts, "Where you reply" (all on by default) or
+   * update_voice_settings. GTF does not search them, and their open finds
+   * leave To do for the Archive ("Platform off"). A platform can also go
+   * quiet on its own, without being listed here: never a reply posted
+   * there after `QUIET_AFTER` proposals went by (lib/placements/surface-use.ts).
+   */
+  excludedSurfaces: z
+    .array(z.enum(REPLY_SURFACES))
+    .max(REPLY_SURFACES.length)
+    .transform((list) => [...new Set(list)])
+    .default([])
+    .describe(
+      `Platforms this site does not reply on: GTF does not search them and their finds leave To do. One of ${REPLY_SURFACES.join(", ")}. [] (the default) is every platform.`
+    ),
 });
 
 export type VoiceSettings = z.infer<typeof VoiceSettings>;
@@ -244,7 +261,19 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = VoiceSettings.parse({});
 
 /** Tolerant parse: an unknown or invalid stored value falls back to the defaults. */
 export function parseVoiceSettings(raw: unknown): VoiceSettings {
-  const result = VoiceSettings.safeParse(raw ?? {});
+  // A stored platform this version does not know is dropped, not a reason
+  // to read every other setting as the defaults.
+  const known = new Set<string>(REPLY_SURFACES);
+  const cleaned =
+    raw && typeof raw === "object" && Array.isArray((raw as { excludedSurfaces?: unknown }).excludedSurfaces)
+      ? {
+          ...(raw as Record<string, unknown>),
+          excludedSurfaces: ((raw as { excludedSurfaces: unknown[] }).excludedSurfaces).filter(
+            (s): s is string => typeof s === "string" && known.has(s)
+          ),
+        }
+      : raw;
+  const result = VoiceSettings.safeParse(cleaned ?? {});
   return result.success ? result.data : DEFAULT_VOICE_SETTINGS;
 }
 

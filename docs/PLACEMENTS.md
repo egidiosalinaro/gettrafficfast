@@ -175,6 +175,47 @@ An undated row is judged against the per-platform reply windows
   rule (rows asked for by id with `include` are still returned as asked).
   Test: `tests/placements/open-is-to-do.test.ts`.
 
+### Where you reply (2026-12-06)
+
+A site replies on the platforms it uses, not on every one GTF can search.
+Two sources decide which platforms are proposed
+(`lib/placements/surface-use.ts`):
+
+- **The person's choice**: Settings → Voice and facts, "Where you reply",
+  one box per platform, all on by default (`voice_settings.excludedSurfaces`,
+  `update_voice_settings` `excludedSurfaces`, read back by
+  `get_voice_settings` `platforms`). No migration: a jsonb field, and a
+  stored platform this version does not know is dropped on read.
+- **What the site did**: a platform where no reply was ever marked as
+  posted, after `QUIET_AFTER` (10) proposals were passed over (skipped by
+  the person, or left until they expired; filtered out by the rules or the
+  qualifier does not count, nor a post the person added), is **quiet**. The
+  first reply marked as posted there (from the Archive, where its finds
+  still are, or a post the person adds) ends it, because posted replies are
+  counted first. Read at every use from the count rows, never stored.
+
+A platform turned off or quiet:
+
+- **is not searched**: the discovery job's `queries` step works the set out
+  once (`skippedSurfaces`) and every step reads it: the Reddit and GitHub
+  steps do not run for a skipped platform, web search leaves its scope out
+  of the request (`scopesFor`: the communities scope keeps only the
+  `site:` operators of the platforms not skipped, and is not sent when all
+  are), anything a provider returns from a skipped platform is not stored,
+  and the qualifier judges nothing there. The daily X search, close
+  accounts, rules, qualifier and drafts all stop for a site with X off.
+  When the rows cannot be read, only the platforms turned off are skipped:
+  a failed read never silences one.
+- **leaves To do**: its open finds carry `platformOff` and are in the
+  Archive as "Platform off", still answerable; the counts follow
+  (`get_today` `counts.todo`, `viewCounts`). A post the person chose
+  (`isMine`) stays in To do whatever the platform.
+
+The case: Run my day proposed LinkedIn posts to a person who had never
+posted a reply on LinkedIn. Tests: `tests/placements/surface-use.test.ts`,
+`tests/placements/x-discovery-workflow.test.ts` (X off),
+`tests/tools/write-voice-integrations.test.ts`.
+
 ### Qualification
 
 Deterministic rules first (`lib/placements/rules.ts`), each rejection

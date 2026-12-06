@@ -78,6 +78,21 @@ describe("search", () => {
     searchRecent.mockRestore();
   });
 
+  it("searches nothing, judges nothing and drafts nothing on a site that turned X off (2026-12-06)", async () => {
+    process.env.X_API_ENABLED = "1";
+    process.env.X_API_BEARER_TOKEN = "t";
+    const searchRecent = vi.spyOn(XApiClient.prototype, "searchRecent").mockResolvedValue({ posts: [], missingIds: [], billedPosts: 0, costUsd: 0 });
+    const db = new LedgerFake({ businesses: [business({ excludedSurfaces: ["x"] })], placement_targets: [], keywords: [], entities: [] });
+    const searched = (await step("search").run(ctx(db))) as Record<string, unknown>;
+    expect(searched).toMatchObject({ xOff: true });
+    expect(searchRecent).not.toHaveBeenCalled();
+    const later = { ...ctx(db), outputs: { search: searched } };
+    for (const name of ["close", "rules", "qualify", "draft"]) {
+      expect(await step(name).run(later)).toMatchObject({ skipped: expect.stringContaining("X is off") });
+    }
+    searchRecent.mockRestore();
+  });
+
   it("does nothing when X_API_ENABLED turns the X API off despite the token", async () => {
     process.env.X_API_ENABLED = "false";
     process.env.X_API_BEARER_TOKEN = "t";

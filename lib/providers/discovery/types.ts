@@ -24,6 +24,13 @@ export interface DiscoveryQuery {
   /** Ignore anything older: a dead thread is not worth an answer. */
   maxAgeDays?: number;
   limit?: number;
+  /**
+   * Platforms (canonical surface keys: "linkedin", "quora", …) the site does
+   * not reply on: a provider that can leave them out of its requests does,
+   * so nothing is paid to find them (2026-12-06). Whatever a provider
+   * returns from them anyway is dropped before it is stored.
+   */
+  skipSurfaces?: readonly string[];
   signal?: AbortSignal;
 }
 

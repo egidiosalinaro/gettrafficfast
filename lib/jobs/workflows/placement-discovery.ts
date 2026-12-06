@@ -28,6 +28,7 @@ import { dateUndatedTargets, withUrlDate } from "@/lib/placements/post-dates";
 import { PostDateLookup } from "@/lib/providers/post-dates";
 import { parseAeoSettings } from "@/lib/visibility/settings";
 import { parseVoiceSettings } from "@/lib/voice/settings";
+import { loadPlatformUse } from "@/lib/placements/read";
 import { StepIncomplete, type StepContext, type Workflow } from "@/lib/jobs/types";
 import { runBounded, type Admission } from "@/lib/jobs/bounded";
 
@@ -208,6 +209,25 @@ export async function loadBusiness(supabase: SupabaseClient, id: string): Promis
   return (data as BusinessRow | null) ?? null;
 }
 
+/**
+ * The platforms this site's searches skip now (2026-12-06): the ones the
+ * person turned off, and the quiet ones, where no reply was ever posted
+ * after proposals went by (lib/placements/surface-use.ts). When the site's
+ * rows cannot be read, only the ones turned off: a failed read never
+ * silences a platform.
+ */
+export async function skippedSurfaces(supabase: SupabaseClient, business: BusinessRow): Promise<string[]> {
+  const excluded = parseVoiceSettings(business.voice_settings).excludedSurfaces;
+  const use = await loadPlatformUse(supabase, business.id, excluded);
+  return use ? [...use.silenced].sort() : [...excluded];
+}
+
+/** The platforms the queries step said to skip; [] for a job queued before it said. */
+function skipOf(outputs: Record<string, unknown>): string[] {
+  const skip = (outputs.queries as { skipSurfaces?: unknown } | undefined)?.skipSurfaces;
+  return Array.isArray(skip) ? skip.filter((s): s is string => typeof s === "string") : [];
+}
+
 /** Every name the business goes by, so an angle that pitches it by name is caught. */
 export function businessBrandNames(business: { name: string | null; aeo_settings?: unknown }): string[] {
   return [business.name ?? "", ...parseAeoSettings(business.aeo_settings).brandNames].filter(Boolean);
@@ -311,8 +331,11 @@ export async function discoverWith(params: {
   signal?: AbortSignal;
   now?: Date;
   concurrency?: number;
+  /** Platforms the site does not reply on: not asked for, and not stored. */
+  skipSurfaces?: readonly string[];
 }): Promise<{ scanned: number; stored: number; notes: string[]; rateLimited: boolean }> {
   const { provider, business } = params;
+  const skip = new Set(params.skipSurfaces ?? []);
   let rateLimited = false;
 
   const outcome = await runBounded(
@@ -326,6 +349,7 @@ export async function discoverWith(params: {
           language: business.content_language ?? "en",
           maxAgeDays: MAX_AGE_DAYS,
           limit: PER_QUERY,
+          skipSurfaces: params.skipSurfaces,
           signal: timeout.signal,
         });
         const stored = await storeTargets({
@@ -334,7 +358,7 @@ export async function discoverWith(params: {
           businessId: business.id,
           // The URL's own date first (an X or LinkedIn id is a timestamp):
           // exact, free, and better than the engine's printed bound.
-          targets: prefilter(discussions).map((d) => ({
+          targets: prefilter(discussions.filter((d) => !skip.has(d.surface))).map((d) => ({
             ...withUrlDate(d, params.now),
             foundFor: query,
             foundVia: provider.name,
@@ -380,6 +404,11 @@ function discoveryStep(providerName: (typeof DISCOVERY_STEP_PROVIDERS)[number]) 
       const provider = getDiscoveryProviders().find((p) => p.name === providerName);
       if (!provider) return { skipped: "provider not configured" };
 
+      // A platform the site does not reply on is not searched: no request,
+      // no cost (2026-12-06). Web search leaves its scopes out instead.
+      const skipSurfaces = skipOf(ctx.outputs);
+      if (skipSurfaces.includes(providerName)) return { skipped: `${providerName} is off for this site` };
+
       const queries = (ctx.outputs.queries as { queries?: string[] } | undefined)?.queries ?? [];
       if (queries.length === 0) return { skipped: "nothing to search for" };
 
@@ -393,6 +422,7 @@ function discoveryStep(providerName: (typeof DISCOVERY_STEP_PROVIDERS)[number]) 
         queries: queries.slice(0, QUERY_CAP[providerName]),
         signal: ctx.signal,
         concurrency: QUERY_CONCURRENCY[providerName],
+        skipSurfaces,
       });
       return { ...result, notes: result.notes.slice(0, 10) };
     },
@@ -411,7 +441,11 @@ export const placementDiscoveryWorkflow: Workflow = {
         const { keywords, entities } = await loadExpertise(ctx.supabase, businessId, 10);
         // Nothing to search for means the customer has not told us what they
         // do yet. Searching the empty string would return the whole internet.
-        return { queries: buildQueries({ keywords, entities, niche: business.niche }, MAX_QUERIES) };
+        return {
+          queries: buildQueries({ keywords, entities, niche: business.niche }, MAX_QUERIES),
+          // Worked out once per run, read by every search step and the qualifier.
+          skipSurfaces: await skippedSurfaces(ctx.supabase, business),
+        };
       },
     },
     ...DISCOVERY_STEP_PROVIDERS.map(discoveryStep),
@@ -517,7 +551,9 @@ export const placementDiscoveryWorkflow: Workflow = {
         const brandNames = businessBrandNames(business);
         const discovered = ((targets ?? []) as TargetRow[]).map((r) => ({ ...r, kind: r.kind || "thread" }));
         const rejudge = await loadPitchAngled(ctx.supabase, businessId, brandNames);
-        const pool = [...discovered, ...rejudge].slice(0, MAX_QUALIFY_POOL);
+        // Nothing on a platform the site does not reply on is judged (paid).
+        const skip = new Set(skipOf(ctx.outputs));
+        const pool = [...discovered, ...rejudge].filter((r) => !skip.has(r.surface)).slice(0, MAX_QUALIFY_POOL);
         if (pool.length === 0) return { judged: 0, qualified: 0, rejected: 0, undecided: 0, rejudged: 0 };
 
         const { keywords, entities } = await loadExpertise(ctx.supabase, businessId, 20);
