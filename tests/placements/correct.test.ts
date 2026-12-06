@@ -222,7 +222,7 @@ describe("correctDraft", () => {
     return seeded;
   };
 
-  it("refuses the rewrite of 10 November: it answers the note and keeps what the note ruled out", async () => {
+  it("repairs the rewrite of 10 November: the sentences that answer the note and keep what it ruled out are deleted (2026-12-06)", async () => {
     db = danielSeed();
     setLlmProvider(provider(calls, { body: BAD_REWRITE }));
     const result = await run(OWNER_NOTE);
@@ -231,13 +231,15 @@ describe("correctDraft", () => {
     // The rewrite was shown how the draft had read the post, as the reading the note may overrule.
     expect(calls[0].prompt).toContain("How the post was read when that draft was written (sincere: He is frustrated at being called a scammer.)");
     expect(calls[0].prompt).toContain(`written to you, the writer, not to the poster. It may be in any language.`);
-    const check = result.audit.checks.find((c) => c.id === "follows_your_correction");
-    expect(check?.status).toBe("fail");
-    expect(check?.detail).toContain('you said it is not "struggle of getting traction"');
-    expect(check?.detail).toContain("Answers your correction as if the poster had written it");
-    // Saved with its refusal, as any rewrite the gate refuses is, so the card says why.
-    expect(result.audit.status).toBe("blocked");
-    expect(db.tables.placements[0]).toMatchObject({ body: BAD_REWRITE, audit_status: "blocked" });
+    // The gate quoted both sentences; code deleted them, and what is left passes, in one call.
+    const saved = db.tables.placements[0] as { body: string; audit_status: string };
+    expect(saved.body).not.toMatch(/struggle of getting traction/);
+    expect(saved.body).not.toMatch(/how i interpret/);
+    expect(saved.body).toBe("i'm still trying to get my blog articles past position 30-40, so i know the grind.");
+    expect(result.audit.checks.find((c) => c.id === "follows_your_correction")?.status).toBe("pass");
+    expect(result.audit.status).toBe("passed");
+    expect(saved.audit_status).toBe("passed");
+    expect(calls).toHaveLength(1);
     // The model gave no new reading, so the stored one stays.
     expect((db.tables.placements[0].audit as { reading?: unknown }).reading).toEqual({ tone: "sincere", means: "He is frustrated at being called a scammer." });
   });
@@ -267,6 +269,30 @@ describe("correctDraft", () => {
     expect(result.audit.status).toBe("blocked");
     expect(db.tables.placements[0].audit_status).toBe("blocked");
     expect(result.targetStatus).toBe("needs_review");
+  });
+
+  it("asks once more, told what the check refused, when the repaired rewrite still fails, and saves the pass (2026-12-06)", async () => {
+    db = seed({ status: "drafted" });
+    // The first answer is one pitch sentence: nothing is left to repair.
+    const answers = ["Check out Acme at https://acme.test, the best tool for this!", PASSING];
+    const base = provider(calls, { body: "unused" });
+    setLlmProvider({
+      ...base,
+      async generateStructured<T>(prompt: string, schema: z.ZodType<T>, options?: LlmOptions): Promise<LlmStructuredResult<T>> {
+        calls.push({ prompt, options });
+        return { value: schema.parse({ claims: [], body: answers[calls.length - 1] }), usage: { model: "stub", inputTokens: 500, outputTokens: 60, costUsd: 0.003 }, raw: "" };
+      },
+    });
+    const result = await run();
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(calls).toHaveLength(2);
+    expect(calls[0].prompt).not.toContain("The check refused the last version");
+    expect(calls[1].prompt).toContain("The check refused the last version for these");
+    expect(calls[1].prompt).toContain('Pitches the brand by name: "Check out Acme"');
+    expect(result.audit.status).toBe("passed");
+    expect(db.tables.placements[0]).toMatchObject({ body: PASSING, audit_status: "passed" });
+    expect(result.targetStatus).toBe("drafted");
   });
 
   it("rewrites the text the person edited, when they send it", async () => {

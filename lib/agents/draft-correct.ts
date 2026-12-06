@@ -74,6 +74,10 @@ import { DraftImageOutcome } from "./placement-draft";
  * what it replies to, as the drafter does from its version 23 (under
  * @hank_ships's "Naming is the hardest part of shipping", the joke was in the quoted post).
  *
+ * Version 7 (6 December 2026): a second call is told what the check still
+ * refused in the first (`problems`), after the repair code made
+ * (lib/placements/repair.ts), so a Fix ends with a text that passes.
+ *
  * It returns the new text and the claims in it. The claims are bookkeeping,
  * not extra prose: the gate reads every sentence with a number against the
  * declared claims, and the old draft's claims describe the old text, so "use
@@ -122,6 +126,12 @@ export const DraftCorrectInput = z.object({
   images: z.array(DraftImageInput).max(MAX_DRAFT_IMAGES).default([]),
   /** Images the post has that the rewrite is not handed: named to the model as unseen. */
   unseenImages: z.number().int().min(0).max(20).default(0),
+  /**
+   * Set on the second call only: the checks the first rewrite still failed
+   * after the repair, as the gate printed them (2026-12-06). The rewrite is
+   * told to fix them while it keeps to the correction.
+   */
+  problems: z.array(z.string().max(600)).max(6).default([]),
 });
 export type DraftCorrectInput = z.infer<typeof DraftCorrectInput>;
 
@@ -176,6 +186,9 @@ export function buildDraftCorrectPrompt(
     `The correction is not part of the conversation. Never quote it, never answer it, never agree or disagree with it, never mention that a note or a reading exists: no "that's how I read it too", no "as you said", no "you're right". The reply speaks to the poster, about the post, and to nobody else.`,
     `Words the correction says are wrong do not come back. If it says the post is "not X", neither X nor a paraphrase of X appears in the reply, not even to deny it.`,
     `If the correction says how the post is meant (ironic, a joke, mocking someone), that is how it is meant: write the reply a person who got the joke would write, playing along or adding a sharper example, with no sympathy and no advice for a problem the poster does not have.`,
+    input.problems.length
+      ? `The check refused the last version for these, so none of it may remain; a phrase quoted here must not appear in any form: ${input.problems.join(" ")}`
+      : null,
     `Rewrite as much as the correction needs; keep the draft's point only where the correction does not touch it. Write in the language of the draft, which is the post's, whatever language the correction is written in. Return the text only: no comment on the change, no quotes around it.`,
   ].filter((line): line is string => line !== null);
 
@@ -207,7 +220,7 @@ Return JSON, with "reading" first: { "reading": { "tone": ${POST_TONES.map((tone
 
 export const draftCorrectAgent: Agent<DraftCorrectInput, DraftCorrectOutput> = {
   name: "draft-correct",
-  version: 6,
+  version: 7,
   inputSchema: DraftCorrectInput,
   outputSchema: DraftCorrectOutput,
 

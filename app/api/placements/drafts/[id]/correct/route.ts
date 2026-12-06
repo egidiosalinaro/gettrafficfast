@@ -10,8 +10,9 @@ import { correctDraft } from "@/lib/placements/correct";
 
 /**
  * "Fix with a note" on a draft: the owner says why it is wrong, the note is
- * kept, and the draft is rewritten once following it and judged again by
- * the gate (lib/placements/correct.ts, docs/PLACEMENTS.md "Corrections").
+ * kept, and the draft is rewritten following it, judged again by the gate
+ * and repaired, with one more rewrite when it still fails a check
+ * (lib/placements/correct.ts, docs/PLACEMENTS.md "Corrections").
  *
  * Body: `{ reason, body? }`. `reason` is 3 to 300 characters; `body` is the
  * text as the person edited it, when they did, else the stored draft is

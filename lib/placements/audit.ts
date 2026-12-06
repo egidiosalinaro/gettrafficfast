@@ -717,6 +717,61 @@ export function fitXLength(text: string, limit = X_LIMIT): string {
     .trim();
 }
 
+/**
+ * The length a variant must have on a surface: the floor in words, the
+ * ceiling in characters, and how the ceiling is measured (X counts a link as
+ * 23). The same numbers `platform_fit` judges with, for the repair that trims.
+ */
+export function lengthLimit(variant: PlacementVariant, surface: string): { minWords: number; maxChars: number; measure: (text: string) => number } {
+  const onX = surface === "x" && variant === "short_comment";
+  const limits = LENGTH_LIMITS[variant];
+  return onX
+    ? { minWords: X_MIN_WORDS, maxChars: X_LIMIT, measure: xLength }
+    : { minWords: limits.minWords, maxChars: limits.maxChars, measure: (text: string) => text.length };
+}
+
+/**
+ * The words in one sentence that the gate refuses wherever they sit, or null:
+ * the sales close, a marketing phrase, unverifiable language, the maker
+ * speaking, the brand pitched by name, the "I use X for that" line, and, in
+ * a variant that names nothing, the business's name or a URL. Each of these
+ * fails a check on its own, so deleting the sentence (or softening the words,
+ * when that leaves nothing the gate refuses) is a repair code can make
+ * without a model (lib/placements/repair.ts). The same patterns the checks
+ * use, so the repair and the gate never disagree about a sentence.
+ */
+export function sentenceRefusal(
+  sentence: string,
+  options: { names: string[]; variant: PlacementVariant; surface: string; first?: boolean }
+): string | null {
+  const text = straightQuotes(sentence);
+  const { names, variant } = options;
+  const listEntry = variant === "github_pr_proposal";
+  const maker = makerByNamePattern(names);
+  const brandPitch = brandPitchPattern(names);
+  const found =
+    text.match(PITCH_PHRASES)?.[0] ??
+    text.match(SPAM_PHRASES)?.[0] ??
+    text.match(UNVERIFIABLE)?.[0] ??
+    text.match(MAKER_PHRASES)?.[0] ??
+    (maker ? text.match(maker)?.[0] : undefined) ??
+    (brandPitch ? text.match(brandPitch)?.[0] : undefined) ??
+    campaignMention(text, names) ??
+    (options.first && !listEntry ? text.match(PITCH_OPENERS)?.[0] : undefined) ??
+    null;
+  if (found) return found;
+  if (!variantNamesBusiness(variant)) {
+    const brand = brandPattern(names);
+    const named = brand ? text.match(brand)?.[0] : undefined;
+    if (named) return named.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  }
+  if (!variantCarriesLink(variant, options.surface)) {
+    const url = text.match(URL_PATTERN)?.[0];
+    if (url) return url;
+  }
+  return null;
+}
+
 function sentences(text: string): string[] {
   return text
     .replace(/\s+/g, " ")
@@ -748,7 +803,7 @@ export function withoutLink(body: string, linkUrl: string | null): string {
 }
 
 /** How a sentence starts, as far as case goes; null when its first word says nothing about it. */
-function sentenceStart(sentence: string): "upper" | "lower" | null {
+export function sentenceStart(sentence: string): "upper" | "lower" | null {
   const start = sentence.replace(/^[^\p{L}\p{N}@#]+/u, "");
   // A number, a handle or a hashtag: no case to read.
   if (!start || /^[\p{N}@#]/u.test(start)) return null;
@@ -808,6 +863,15 @@ function notesCheck(body: string, variant: PlacementVariant, instructions: strin
  * longer words, and nouns over verbs in -ing and adverbs in -ly, come first now.
  */
 const FILLER_WORDS = new Set(["sometimes", "sometime", "saying", "trying", "calling", "really", "actually", "honestly", "something", "anything", "everything", "someone", "people", "things", "thing", "being", "doing", "going", "getting", "making", "seeing"]);
+/** The longest reply on X that may answer the post without repeating its words. */
+const X_REACTION_WORDS = 30;
+
+/** Shared tokens, a token also meeting one with the same first five letters ("injured", "injury"). */
+function stemOverlap(a: Set<string>, b: Set<string>): string[] {
+  const stems = new Set([...b].filter((token) => token.length >= 5).map((token) => token.slice(0, 5)));
+  return [...a].filter((token) => b.has(token) || (token.length >= 5 && stems.has(token.slice(0, 5))));
+}
+
 function suggestWords(source: Set<string>, used: Set<string>): string[] {
   return [...source]
     .filter((token) => !used.has(token) && !FILLER_WORDS.has(token))
@@ -885,8 +949,23 @@ export function auditDraft(draft: DraftForAudit, ctx: AuditContext): AuditResult
   // was blocked for not repeating "sometimes", "calling", "saying". One
   // shared word is enough there, and a miss is a warning, never a block:
   // the reading of the post, not a word count, is what keeps it on topic.
+  //
+  // A short reply needs the thread or the angle, not both (2026-12-06). Of
+  // the drafts held back in the 14 days before, this check stopped 4 of 5
+  // and was the only warning on 3 of the 4 saved below a pass; most were
+  // one-line replies that answered the post in their own words, or touched
+  // the thread and not the angle. Words are matched on a five-letter stem
+  // too ("injured" meets "injury"). A reply on X of 30 words or fewer that
+  // shares no word with the post passes with that said: it sits under the
+  // post, a reaction there need not repeat it, and the drafter's reading of
+  // the post is what keeps it on topic. Every longer text is judged as before.
   const shortReply = draft.variant === "short_comment";
-  const specific = threadOverlap.length >= (shortReply ? 1 : 2) && (ctx.angle === null || angleOverlap.length >= 1);
+  const threadShared = shortReply ? stemOverlap(bodyTokens, threadTokens) : threadOverlap;
+  const angleShared = shortReply ? stemOverlap(bodyTokens, angleTokens) : angleOverlap;
+  const reactionOnX = shortReply && ctx.thread.surface === "x" && words(body) <= X_REACTION_WORDS;
+  const specific = shortReply
+    ? threadShared.length >= 1 || (ctx.angle !== null && angleShared.length >= 1) || reactionOnX
+    : threadOverlap.length >= 2 && (ctx.angle === null || angleOverlap.length >= 1);
   const missedThread = suggestWords(threadTokens, bodyTokens);
   const missedAngle = suggestWords(angleTokens, bodyTokens);
   checks.push({
@@ -894,8 +973,12 @@ export function auditDraft(draft: DraftForAudit, ctx: AuditContext): AuditResult
     label: "Speaks to this thread and its angle, not a generic topic",
     status: specific ? "pass" : shortReply ? "warn" : "fail",
     detail: specific
-      ? `Shares ${threadOverlap.length} terms with the thread${ctx.angle ? ` and ${angleOverlap.length} with the angle` : ""}.`
-      : threadOverlap.length < (shortReply ? 1 : 2)
+      ? shortReply && threadShared.length === 0 && angleShared.length === 0
+        ? "A short reaction under the post on X: it shares no word with the post, which a reply sitting under it need not. Read it against the post before you post it."
+        : `Shares ${shortReply ? threadShared.length : threadOverlap.length} terms with the thread${ctx.angle ? ` and ${shortReply ? angleShared.length : angleOverlap.length} with the angle` : ""}.`
+      : shortReply
+        ? `Barely overlaps with what the thread is about: it reads as a generic answer.${missedThread.length ? ` Use the thread's own words: ${missedThread.join(", ")}.` : ""}`
+        : threadOverlap.length < 2
         ? `Barely overlaps with what the thread is about: it reads as a generic answer.${missedThread.length ? ` Use the thread's own words: ${missedThread.join(", ")}.` : ""}`
         : `Does not touch the angle it was qualified for.${missedAngle.length ? ` Use words from the angle: ${missedAngle.join(", ")}.` : ""}`,
   });

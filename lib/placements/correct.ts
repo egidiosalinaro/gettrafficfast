@@ -9,7 +9,9 @@ import { domainOf } from "@/lib/providers/serp/types";
 import { parseAeoSettings } from "@/lib/visibility/settings";
 import { parseVoiceSettings } from "@/lib/voice/settings";
 import { staleFacts } from "@/lib/voice/staleness";
-import { auditDraft, withReading, type AuditResult, type PlacementVariant } from "./audit";
+import { asksForRewrite, auditDraft, withReading, type AuditContext, type AuditResult, type DraftClaim, type PlacementVariant } from "./audit";
+import { clampText } from "@/lib/content/text";
+import { auditPenalty, repairDraft } from "./repair";
 import { recordFeedback, recordRewrite } from "./feedback";
 import { MAX_DRAFT_IMAGES, draftImagePlan, draftImagesRecord, loadMedia, withImages } from "./media";
 import { loadReferenced, quotedImageInputs } from "./referenced";
@@ -27,10 +29,14 @@ import { OPEN_STATUSES, bestAuditStatus, draftPrerequisite, statusAfterAudit, ty
  * In order: the draft, its post and the site are read through the person's
  * client (RLS and `business_id` prove they are theirs); the note is stored
  * (`draft_feedback`, before anything is paid, so a failed rewrite still
- * keeps it and the daily cap counts it); ONE model call rewrites the text
- * (`draft-correct`, $0.05 budget, little thinking, recorded in `agent_runs`);
- * the link is placed and the gate run exactly as an edit is (`placeOwnLink`,
- * `auditDraft` with `draftAuditContext`); the row is saved through the
+ * keeps it and the daily cap counts it); one model call rewrites the text
+ * (`draft-correct`, little thinking, recorded in `agent_runs`); the link is
+ * placed and the gate run exactly as an edit is (`placeOwnLink`, `auditDraft`
+ * with `draftAuditContext`); what the gate refuses that code can fix is
+ * repaired (lib/placements/repair.ts); and when the text still does not
+ * pass, ONE more call is told the checks it failed, and is repaired too
+ * (2026-12-06), the better of the two kept. Both calls share the $0.05
+ * budget. The row is saved through the
  * person's client the way the edit route saves it, the post moves like an
  * edited one, and the rewrite is written on the note.
  *
@@ -40,7 +46,7 @@ import { OPEN_STATUSES, bestAuditStatus, draftPrerequisite, statusAfterAudit, ty
  * See docs/PLACEMENTS.md, "Corrections".
  */
 
-/** Ceiling on the one call: a short rewrite costs well under a cent. */
+/** Ceiling on the two calls at most: a short rewrite costs well under a cent. */
 export const CORRECTION_BUDGET_USD = 0.05;
 
 export const CORRECTION_FAILED_MESSAGE =
@@ -73,6 +79,14 @@ function log(level: "warn" | "error", fields: Record<string, unknown>) {
   const line = JSON.stringify({ level, event: "placement.correct", ...fields });
   if (level === "error") console.error(line);
   else console.warn(line);
+}
+
+/** The checks a rewrite is asked to fix, as the gate printed them, clamped to what the agent accepts. */
+function problemsFor(audit: AuditResult): string[] {
+  return audit.checks
+    .filter(asksForRewrite)
+    .map((check) => clampText(check.detail, 600))
+    .slice(0, 6);
 }
 
 export async function correctDraft(input: {
@@ -183,43 +197,42 @@ export async function correctDraft(input: {
   // advisory check "Repeats a recent fact" judges it (12 November 2026).
   // Two reads through the person's client; nothing read back from X.
   const recent = recentFacts(await loadRecentReplies(supabase, { businessId, excludeTargetId: targetId }), voice.aboutYou, clock);
+  const agentCtx = {
+    userId,
+    businessId,
+    language: (business.content_language as string | null) ?? "en",
+    runId: randomUUID(),
+    budget: createBudget(CORRECTION_BUDGET_USD),
+    signal: input.signal,
+  };
+  // agent_runs has no insert policy for users: the run is recorded by the
+  // service role, with the user and the site on the row.
+  const recorder = supabaseRecorder(admin);
   let rewritten: DraftCorrectOutput;
+  const correctInput = {
+    business: { name, site: homepage, niche: (business.niche as string | null) ?? null },
+    thread: {
+      surface,
+      kind: (target.kind as string) || "thread",
+      title: (target.title as string) || "(untitled)",
+      excerpt: (target.excerpt as string | null) ?? "",
+      author: (target.author as string | null) ?? null,
+    },
+    referenced,
+    variant,
+    draft: before,
+    reason,
+    aboutYou: voice.aboutYou,
+    notes: voice.instructions,
+    reading: storedReading,
+    staleFacts: staleFacts(voice.aboutYou, clock, { confirmations: voice.confirmedFacts }).map(({ sentence, dateLabel }) => ({ sentence, dateLabel })),
+    recentFacts: recent,
+    images: [...imagePlan.images, ...quotedImages],
+    unseenImages: imagePlan.unseen,
+    problems: [] as string[],
+  };
   try {
-    rewritten = await runAgent(
-      draftCorrectAgent,
-      {
-        business: { name, site: homepage, niche: (business.niche as string | null) ?? null },
-        thread: {
-          surface,
-          kind: (target.kind as string) || "thread",
-          title: (target.title as string) || "(untitled)",
-          excerpt: (target.excerpt as string | null) ?? "",
-          author: (target.author as string | null) ?? null,
-        },
-        referenced,
-        variant,
-        draft: before,
-        reason,
-        aboutYou: voice.aboutYou,
-        notes: voice.instructions,
-        reading: storedReading,
-        staleFacts: staleFacts(voice.aboutYou, clock, { confirmations: voice.confirmedFacts }).map(({ sentence, dateLabel }) => ({ sentence, dateLabel })),
-        recentFacts: recent,
-        images: [...imagePlan.images, ...quotedImages],
-        unseenImages: imagePlan.unseen,
-      },
-      {
-        userId,
-        businessId,
-        language: (business.content_language as string | null) ?? "en",
-        runId: randomUUID(),
-        budget: createBudget(CORRECTION_BUDGET_USD),
-        signal: input.signal,
-      },
-      // agent_runs has no insert policy for users: the run is recorded by
-      // the service role, with the user and the site on the row.
-      supabaseRecorder(admin)
-    );
+    rewritten = await runAgent(draftCorrectAgent, correctInput, agentCtx, recorder);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (isLlmBillingRefusal(err)) {
@@ -236,28 +249,41 @@ export async function correctDraft(input: {
   // Saved the way an edit is: the link placed by code where the variant
   // carries one, then the same gate with the same context.
   const settings = parseAeoSettings(business.aeo_settings);
-  const placed = placeOwnLink({
-    body: rewritten.body,
-    variant,
-    surface,
-    requested: (draft.link_url as string | null) ?? null,
-    homepage,
-    names: [(business.name as string | null) ?? "", ...settings.brandNames],
-  });
   // The gate, told the note: a rewrite that quotes it, answers it or keeps
-  // what it ruled out is refused. The reading the correction leaves
-  // standing replaces the stored one; with none returned, the old one stays.
-  // What the rewrite saw of the post's images replaces what the draft saw.
-  const audit = withImages(
-    withReading(
-      auditDraft(
-        { variant, body: placed.body, linkUrl: placed.linkUrl, claims: rewritten.claims },
-        { ...draftAuditContext({ target, business, keywords, entities, referenced }, clock), correction: reason, recentFacts: recent }
-      ),
-      rewritten.reading ?? storedReading
-    ),
-    draftImagesRecord(imagePlan, rewritten.images)
-  );
+  // what it ruled out is refused.
+  const auditCtx: AuditContext = { ...draftAuditContext({ target, business, keywords, entities, referenced }, clock), correction: reason, recentFacts: recent };
+  const judged = (output: DraftCorrectOutput) => {
+    const placed = placeOwnLink({
+      body: output.body,
+      variant,
+      surface,
+      requested: (draft.link_url as string | null) ?? null,
+      homepage,
+      names: [(business.name as string | null) ?? "", ...settings.brandNames],
+    });
+    const text = { variant, body: placed.body, linkUrl: placed.linkUrl, claims: output.claims };
+    const repaired = repairDraft(text, auditDraft(text, auditCtx), auditCtx);
+    return { output, body: repaired.draft.body, linkUrl: repaired.draft.linkUrl, claims: repaired.draft.claims as DraftClaim[], audit: repaired.audit };
+  };
+  let best = judged(rewritten);
+  if (best.audit.status !== "passed") {
+    // Still refused after the repair: one more call, told exactly what.
+    try {
+      const again = judged(
+        await runAgent(draftCorrectAgent, { ...correctInput, draft: best.body, problems: problemsFor(best.audit) }, agentCtx, recorder)
+      );
+      if (auditPenalty(again.audit) < auditPenalty(best.audit)) best = again;
+    } catch (err) {
+      // The first rewrite, repaired, is still the better text than none.
+      log("warn", { outcome: "second_rewrite_failed", draft_id: draftId, error: (err instanceof Error ? err.message : String(err)).slice(0, 300) });
+    }
+  }
+  if (best.audit.status !== "passed") log("warn", { outcome: "correction_not_passing", draft_id: draftId, checks: best.audit.checks.filter(asksForRewrite).map((check) => check.id) });
+  const placed = { body: best.body, linkUrl: best.linkUrl };
+  // The reading the correction leaves standing replaces the stored one;
+  // with none returned, the old one stays. What the rewrite saw of the
+  // post's images replaces what the draft saw.
+  const audit = withImages(withReading(best.audit, best.output.reading ?? storedReading), draftImagesRecord(imagePlan, best.output.images));
 
   const at = clock.toISOString();
   const { data: updated, error } = await supabase
@@ -265,7 +291,7 @@ export async function correctDraft(input: {
     .update({
       body: placed.body,
       link_url: placed.linkUrl,
-      claims: rewritten.claims,
+      claims: best.claims,
       audit,
       audit_status: audit.status,
       updated_at: at,

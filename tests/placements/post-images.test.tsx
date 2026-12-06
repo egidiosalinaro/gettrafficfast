@@ -109,7 +109,7 @@ describe("the cass_builds post: the drafter sees the screenshot", () => {
     // Seen: the check passes, as a note.
     const record = draftImagesRecord(plan, result.output.images);
     expect(record).toEqual({ inPost: 1, seen: 1, note: null });
-    expect(placementDraftAgent.version).toBe(24);
+    expect(placementDraftAgent.version).toBe(25);
   });
 
   it("says the rule in the words the owner asked for, with the poster's alt text", () => {
@@ -161,7 +161,7 @@ describe("the cass_builds post: the drafter sees the screenshot", () => {
     expect(seen[0].prompt).toContain(IMAGE_RULE);
     expect(buildDraftCorrectPrompt(input)).toContain("The post includes 1 image");
     expect(result.output.images).toEqual({ seen: 1, failed: 0, failures: [] });
-    expect(draftCorrectAgent.version).toBe(6);
+    expect(draftCorrectAgent.version).toBe(7);
   });
 });
 

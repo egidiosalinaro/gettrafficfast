@@ -206,7 +206,9 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
         <Bullets>
           <li>
             <Strong>Replies.</Strong> The posts and threads worth answering, best first, each with a draft in your
-            voice. Read it. Fix it says what is wrong, and the draft is rewritten once. Reply on X opens X with the
+            voice that passed every check: what a check refuses is fixed before you see it, and in the rare case
+            nothing passes, the best draft shows the checks it missed. Read it. Fix it says what is wrong, and the
+            draft is rewritten to pass. Reply on X opens X with the
             draft typed in; anywhere else, copy it and open the thread. You post it, then tap I posted it.
             A Reddit thread also gets an original post for that subreddit, on the same topic and with no product
             or link, because Reddit removes replies from profiles that have not posted: Copy &amp; open subreddit fills

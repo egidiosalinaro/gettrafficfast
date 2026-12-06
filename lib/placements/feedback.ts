@@ -8,7 +8,7 @@ import { INSTRUCTIONS_MAX, VoiceSettings } from "@/lib/voice/settings";
  *
  * When a draft is wrong the owner says why in a sentence ("too generic",
  * "sounds like AI", "never start with It's", "use one of my real numbers").
- * Two things follow: the draft is rewritten once following the note
+ * Two things follow: the draft is rewritten following the note
  * (lib/placements/correct.ts), and the note is kept here, so later drafts can
  * be told what was already corrected (`recentFeedback`) and so the owner can
  * make a note permanent in Settings → Voice (`promoteToNotes`).

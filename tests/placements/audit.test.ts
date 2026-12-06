@@ -1146,3 +1146,56 @@ describe("a short reply that answers the post in its own words (2026-11-12)", ()
     expect(result.checks.find((c) => c.id === "specific_angle")?.status).toBe("pass");
   });
 });
+
+/**
+ * "Speaks to this thread" on a short reply, after the drafts held back in
+ * the 14 days to 6 December 2026: the check stopped 4 of 5, and most were
+ * one-line replies that answered the post in their own words, or touched
+ * the thread and not the angle. Fictional texts.
+ */
+describe("specific_angle on a short reply (2026-12-06)", () => {
+  const running: AuditContext = {
+    thread: {
+      surface: "x",
+      kind: "post",
+      title: "ramping my weekly mileage back up after four months injured. mostly zone 2, very cautious this time.",
+      excerpt: "ramping my weekly mileage back up after four months injured. mostly zone 2, very cautious this time.",
+    },
+    business: { name: "Quillpost", domains: ["quillpost.test"], brandNames: [] },
+    angle: "Patience after an injury is a skill of its own.",
+    expertise: ["newsletter"],
+    writer: { aboutYou: "" },
+  };
+  const reply = (body: string): DraftForAudit => ({ variant: "short_comment", body, linkUrl: null, claims: [] });
+  const check = (body: string, ctx: AuditContext) => auditDraft(reply(body), ctx).checks.find((c) => c.id === "specific_angle");
+
+  it("passes a short reaction on X that shares no word with the post, and says so", () => {
+    const result = check("feels like our bodies forgot we used to chase things for a living", running);
+    expect(result?.status).toBe("pass");
+    expect(result?.detail).toContain("shares no word with the post");
+  });
+
+  it("still warns a longer reply on X that shares nothing with the post", () => {
+    const long = Array.from({ length: 4 }, () => "the best part of any season is the people you meet on the trail and the coffee after.").join(" ");
+    expect(check(long, running)?.status).toBe("warn");
+  });
+
+  it("passes a short reply that touches the angle and not the thread's words", () => {
+    const forum: AuditContext = { ...running, thread: { ...running.thread, surface: "reddit" } };
+    expect(check("patience is the hard part, honestly. the legs come back faster than the head does, in my case at least.", forum)?.status).toBe("pass");
+  });
+
+  it("matches a word on its stem: injury meets injured", () => {
+    const forum: AuditContext = { ...running, angle: null, thread: { ...running.thread, surface: "reddit" } };
+    expect(check("an injury teaches you to listen to small aches before they turn into big ones, and to rest early.", forum)?.status).toBe("pass");
+  });
+
+  it("judges a detailed answer as before: two words of the thread and one of the angle", () => {
+    const forum: AuditContext = { ...running, thread: { ...running.thread, surface: "reddit" } };
+    const answer = auditDraft(
+      { variant: "detailed_answer", body: "an injury teaches you to listen. ".repeat(20), linkUrl: null, claims: [] },
+      forum
+    ).checks.find((c) => c.id === "specific_angle");
+    expect(answer?.status).toBe("fail");
+  });
+});

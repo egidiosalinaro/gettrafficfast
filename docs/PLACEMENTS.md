@@ -67,12 +67,15 @@ Same layering as the rest of the platform:
 
 **The gate is the product.** A draft is refused if it is promotional, if it
 does not answer the post, or if it fails the test *is this answer still
-useful with any link deleted?* A refused draft is never posted on its own,
-but it is not thrown away either (since 2026-12-06): when no variant passes
-after the rewrites, the best one is kept on the card with the checks it
-failed (`bestOfRefused`), so the person can Fix it, edit it, or Reply anyway,
-instead of being left with "No draft was saved" after a paid draft. An
-approved or published target keeps the draft it already has.
+useful with any link deleted?* The owner's rule (2026-12-06): every draft
+job ends with a text that passes every check. So the job repairs, rewrites
+and, last, writes simply (see "Every draft ends passing" below). A refused
+draft is never posted on its own, but it is not thrown away either: when
+even the simple write does not pass, the best variant is kept on the card
+with the checks it failed (`bestOfRefused`), so the person can Fix it, edit
+it, or Reply anyway, and the operator is told, every time
+(`reportDraftMiss`). An approved or published target keeps the draft it
+already has.
 
 ## The flow
 
@@ -595,9 +598,8 @@ variant, in code. Checks: `answers_first`, `useful_without_link`,
 `follows_your_notes`, `follows_your_correction`, `manual_publish`, plus
 `repeats_recent_fact` when the history was read. Each check returns a
 status and a sentence a person can act on; some are advisory (they show a
-note but never block). A variant that fails a blocking check is stored as
-blocked with the reason, and the job rewrites it once with the problems
-listed; it never loops. `platform_fit` checks length: on X a reply needs at
+note but never block). A variant that fails a check is repaired by code and
+rewritten, a bounded number of times (below). `platform_fit` checks length: on X a reply needs at
 least 4 words and at most 280 characters as X counts them (since
 2026-12-06; the 15-word floor of a short comment elsewhere blocked every
 short, human-sounding rewrite a person asked for with "sounds like AI").
@@ -620,10 +622,72 @@ short, human-sounding rewrite a person asked for with "sounds like AI").
 **Re-check**, the save button a blocked draft shows even when nothing was
 edited, runs the gate again (and places a missing link where one belongs).
 
+`specific_angle` on a short reply (since 2026-12-06) asks for one word of
+the thread **or** of the angle, not both, matched on a five-letter stem too
+("injured" meets "injury"); a reply on X of 30 words or fewer that shares no
+word with the post passes, with that said in its detail, because it sits
+under the post and the drafter's reading keeps it on topic. A longer reply,
+and every other variant, is judged as before. Why: in the 14 days before,
+the check stopped 4 of the 5 draft jobs that saved nothing and was the only
+fault on 3 of the 4 drafts saved below a pass (the other failures: a sales
+phrase once, a reply cut to nothing by the tells once); most of those were
+one-line replies that answered the post in their own words.
+
+### Every draft ends passing
+
+The draft step (`lib/jobs/workflows/placement-draft.ts`) runs, per job:
+
+1. **Write** (quality tier), then for each variant `withoutMentions` and
+   `withoutTells` (the "I use X for that" line and a model's tells out),
+   the gate, and **`repairDraft`** (`lib/placements/repair.ts`).
+2. **Repair, in code, no model.** The gate quotes what tripped it, so code
+   fixes what is mechanical: a sales close is softened where the softer
+   words are refused by nothing ("definitely worth testing" becomes "worth
+   testing") or its sentence is deleted; so is a sentence with a marketing
+   phrase, unverifiable language, the maker speaking, the brand pitched by
+   name, the use line, the business's name or a URL in a reply (a Markdown
+   link keeps its words), a sentence the claims check quotes (an undeclared
+   number, an experience About you does not record, a fact about another
+   product, an unverified claim), or one the correction check quotes. The
+   next sentence loses a connector that pointed at the deleted one ("But",
+   "And", "So", "Also"), keeping its capital. One-word tells become plain
+   words ("crucial" is "important"); shouting is lowercased; exclamation
+   marks after the first become full stops; a text over the platform's
+   limit loses whole sentences from the end, then words; and when the
+   writer's notes ask for lowercase, every sentence opens lowercase (names,
+   acronyms and "I" kept). Nothing is ever added. The repaired text is
+   judged again and kept only when the gate scores it better
+   (`auditPenalty`), up to three rounds: a repair that cuts a reply below
+   its floor, or leaves the opening naming the product, is worse and is
+   dropped. What was taken out is named to the next rewrite.
+3. **Rewrite** what still fails, with the failing checks quoted, up to
+   `MAX_WRITES` = 5 writes in all: the first and two rewrites on the
+   quality tier (`QUALITY_WRITES` = 3), the rest on the fast tier
+   (`tierFor`). Each rewrite is repaired and judged the same way.
+4. **The simple write.** While nothing has passed, the fifth write is kept
+   for it: the shortest prompt there is (`buildSimpleDraftPrompt`, agent
+   version 25, fast tier, no images): one or two plain sentences in the
+   thread's words, no product, no link, no number, no experience beyond
+   About you, the failing checks quoted. On a surface with a short reply
+   only that variant is asked, since its floor is what a plain answer
+   reaches. It is repaired and judged like the others.
+5. **The miss.** If nothing passes even then, the best variant is saved
+   with its checks, and the audit step calls `reportDraftMiss`: a log line
+   (`placement.draft_miss`) and an operator alert (`lib/alerts/operator.ts`,
+   one per job, under the dispatcher's daily email cap).
+
+**Cost per draft.** At most 5 draft calls (3 quality, 2 fast) plus, for an
+agent-qualified row with no usable angle, up to 2 angle calls. The job's
+budget (`BUDGET_USD`) stops every call past **$0.75**, whatever the loop
+wants. On the models in use in December 2026 a draft call cost $0.002 on
+average and $0.006 at most, so the worst case is about $0.04 and a typical
+draft, which passes on the first write or after the repair, one call. The
+repair itself is code and costs nothing.
+
 ### Corrections
 
 **Fix it** on a draft takes a short note ("too generic", "sounds like AI")
-and does two things: the draft is rewritten once, now, following the note
+and does two things: the draft is rewritten now, following the note
 and judged by the same gate; and the note is stored, so later drafts are
 told what was already corrected.
 
@@ -633,8 +697,13 @@ The route requires a signed-in user, paid access, the selected business, a
 valid note and the daily correction cap; `correctDraft`
 (`lib/placements/correct.ts`) reads through the person's client (RLS and
 `business_id`), refuses a post that is not open (a posted reply's text is
-the record of what went out), calls `draft-correct` once (one call, a small
-budget), and stores the result as a new draft with the note.
+the record of what went out), calls `draft-correct`, places the link,
+judges and repairs the result (`repairDraft`, as above); when it still does
+not pass, it calls `draft-correct` once more, told the checks it failed
+(`problems`, agent version 7), repairs that too and keeps the better of the
+two. Two calls at most, one $0.05 budget for both. It stores the result as
+a new draft with the note. "Sounds like AI" is a note like any other and
+ends the same way.
 `recentFeedback(supabase, businessId, { limit = 10 })` gives the drafter the
 last notes. `correct_reply_draft` is the same on the API and MCP.
 

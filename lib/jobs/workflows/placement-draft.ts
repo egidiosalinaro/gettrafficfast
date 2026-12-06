@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { AgentBudgetExceeded, createBudget, type AgentContext } from "@/lib/agents/contract";
 import { LlmError } from "@/lib/providers/llm/types";
 import { runAgent, supabaseRecorder } from "@/lib/agents/runner";
-import { CORRECTIONS_LIMIT, PROBLEM_MAX_CHARS, placementDraftAgent, type DraftVariant } from "@/lib/agents/placement-draft";
+import { CORRECTIONS_LIMIT, PROBLEM_MAX_CHARS, placementDraftAgent, type DraftVariant, type PlacementDraftInput } from "@/lib/agents/placement-draft";
 import { placementQualifyAgent } from "@/lib/agents/placement-qualify";
 import { clampText } from "@/lib/content/text";
 import { domainOf } from "@/lib/providers/serp/types";
@@ -14,7 +14,6 @@ import {
   auditDraft,
   withReading,
   countsTowardVerdict,
-  isAdvisory,
   tellsIn,
   withoutTells,
   type AuditResult,
@@ -24,7 +23,8 @@ import { recentFeedback } from "@/lib/placements/feedback";
 import { MAX_DRAFT_IMAGES, draftImagePlan, draftImagesRecord, loadMedia, parseDraftImages, withImages } from "@/lib/placements/media";
 import { excerptWithReferenced, loadReferenced, quotedImageInputs } from "@/lib/placements/referenced";
 import { parseReading, type PostReading } from "@/lib/placements/reading";
-import { repairDraft } from "@/lib/placements/repair";
+import { auditPenalty, repairDraft, withoutMentions } from "@/lib/placements/repair";
+import { notifyOperator, utcDay } from "@/lib/alerts/operator";
 import { pickVoiceExamples, readPostedReplies } from "@/lib/placements/voice-examples";
 import { loadRecentReplies, recentFacts } from "@/lib/placements/recent-facts";
 import { RecentFacts } from "@/lib/voice/fact-rules";
@@ -67,12 +67,15 @@ import { TerminalStepError, type Workflow } from "@/lib/jobs/types";
  *           that passed every check is written. A warning is not a pass,
  *           except a style rule's (`STYLE_CHECKS`, the owner's notes),
  *           which the loop asks a rewrite to fix but the verdict ignores.
- *           The draft step already ran the same gate: a variant that did
- *           not pass was written again with the failing checks named, up
- *           to MAX_WRITES times, and the sentences the voice check refuses
- *           are deleted before it is judged again. When nothing passed,
- *           nothing is saved and the job says which checks stopped it.
- *           The inbox does not show a draft the gate refused.
+ *           The draft step already ran the same gate: every write is
+ *           repaired by code first (lib/placements/repair.ts: the refused
+ *           words and sentences out, the length trimmed, the notes'
+ *           lowercase applied), and a variant that still did not pass was
+ *           written again with the failing checks named, up to MAX_WRITES
+ *           writes; when nothing passed after the rewrites, the last write
+ *           is the simple one (`buildSimpleDraftPrompt`). If even that
+ *           fails, the best variant is kept with its checks and the
+ *           operator is told (`reportDraftMiss`), every time.
  *
  * The gate ships in the same job as the writer, never after it. A drafting
  * step without a gate is a spam generator with a delay.
@@ -86,13 +89,21 @@ export const PLACEMENT_DRAFT = "placement-draft";
  * check, at this count, at the budget, or when the job's deadline would not
  * fit another call.
  */
-export const MAX_WRITES = 3;
+export const MAX_WRITES = 5;
 
 /**
- * Dollars per draft job: MAX_WRITES quality-tier calls with room to spare.
- * The budget throws past this, whatever the loop wants.
+ * Writes on the quality tier: the first and two rewrites. The ones after,
+ * the simple write included, run on the fast tier: they are told exactly
+ * what to avoid, and cost a fraction (2026-12-06).
  */
-const BUDGET_USD = 0.75;
+export const QUALITY_WRITES = 3;
+
+/**
+ * Dollars per draft job, the angle calls included: three quality-tier
+ * calls and two fast ones with room to spare. The budget throws past this,
+ * whatever the loop wants. docs/PLACEMENTS.md states the cost per draft.
+ */
+export const BUDGET_USD = 0.75;
 
 /**
  * What the person reads when the agent that owns angles finds nothing to
@@ -173,22 +184,6 @@ interface Input {
 }
 
 /**
- * Lower is a draft closer to something a person can copy. A style rule's
- * warning counts here, so a rewrite that follows the notes is preferred to
- * one that does not, though neither changes the verdict.
- */
-function auditPenalty(audit: AuditResult): number {
-  const counted = audit.checks.filter((check) => !isAdvisory(check));
-  const fails = counted.filter((check) => check.status === "fail").length;
-  const warns = counted.filter((check) => check.status === "warn").length;
-  const base = audit.status === "passed" ? 0 : audit.status === "warning" ? 100 : 200;
-  // A repeated fact weighs like a warning, so a rewrite that says something
-  // new is kept over the first write it was asked to replace.
-  const repeats = audit.checks.filter(asksForOneRewrite).length;
-  return base + fails * 10 + warns + repeats;
-}
-
-/**
  * True while a variant still has something a rewrite is asked to fix. A
  * check asked for once (`REWRITE_ONCE_CHECKS`: a fact repeated from the
  * recent replies) counts only before the first rewrite.
@@ -204,11 +199,63 @@ interface Judged<T> {
   removed: string | null;
 }
 
-function judgeVariants<T extends DraftForAudit>(
+/** The model tier of the write after `writes` writes: quality first, fast for the extra ones. */
+export function tierFor(writes: number): PlacementDraftInput["tier"] {
+  return writes < QUALITY_WRITES ? "quality" : "fast";
+}
+
+/** What the repair deleted or softened, as a problem for the rewrite; null when nothing. */
+export function repairedProblem(fixes: readonly string[]): string | null {
+  return fixes.length
+    ? `Deleted or changed before judging, as words the check refuses: ${fixes.join(", ")}. Write none of them again, in any form.`
+    : null;
+}
+
+/**
+ * Judged, then repaired by code where the gate's refusals are mechanical
+ * (lib/placements/repair.ts), and judged again. The repaired text replaces
+ * the write only when the gate scores it better; what was taken out is
+ * named to the next rewrite.
+ */
+export function judgeVariants<T extends DraftForAudit>(
   variants: Array<{ variant: T; removed: string | null }>,
   ctx: Parameters<typeof auditDraft>[1]
 ): Array<Judged<T>> {
-  return variants.map(({ variant, removed }) => ({ variant, audit: auditDraft(variant, ctx), removed }));
+  return variants.map(({ variant, removed }) => {
+    const audit = auditDraft(variant, ctx);
+    const repaired = repairDraft(variant, audit, ctx);
+    if (repaired.fixes.length === 0) return { variant, audit, removed };
+    const problems = [removed, repairedProblem(repaired.fixes)].filter(Boolean).join(" ");
+    return { variant: { ...variant, ...repaired.draft }, audit: repaired.audit, removed: problems || null };
+  });
+}
+
+/** True when at least one variant passed every check that counts. */
+function anyPassed(items: ReadonlyArray<{ audit: AuditResult }>): boolean {
+  return items.some((item) => item.audit.status === "passed");
+}
+
+/**
+ * Tells the operator that a draft job ended without a passing variant. One
+ * alert per job (the key carries its id), so the owner hears of every miss;
+ * the operator dispatcher's daily cap still bounds the email. Never throws.
+ */
+export async function reportDraftMiss(
+  supabase: Parameters<typeof notifyOperator>[0],
+  input: { jobId: string; businessId: string; targetId: string; surface: string; audits: Array<{ variant: { variant: string }; audit: AuditResult }>; writes: number }
+): Promise<void> {
+  const detail = draftsRefusedMessage(input.audits).replace(/^No draft was saved, because none passed the check\. /, "");
+  console.warn(JSON.stringify({ level: "warn", event: "placement.draft_miss", job_id: input.jobId, business_id: input.businessId, target_id: input.targetId, writes: input.writes, detail: detail.slice(0, 500) }));
+  await notifyOperator(supabase, {
+    key: `placement-draft-miss:${input.jobId}`,
+    period: utcDay(new Date()),
+    level: "warning",
+    headline: "A reply draft was kept without passing every check",
+    detail: `After ${input.writes} writes and the repair, no variant of the draft for a ${input.surface} post passed. The best one is in the inbox with its checks. ${detail}`,
+    fingerprint: ["placement-draft-miss"],
+    tags: { surface: input.surface },
+    extra: { job_id: input.jobId, business_id: input.businessId, target_id: input.targetId, writes: input.writes },
+  });
 }
 
 function readInput(input: Record<string, unknown>): Input {
@@ -493,11 +540,12 @@ export const placementDraftWorkflow: Workflow = {
         // text the gate scored best. Sentences the voice check already
         // refuses (the "I use X for that" line, the tells) are deleted
         // before the judgement, because the model pastes them again once
-        // they are named; nothing is put in their place. A reply that still
-        // names the product or carries a URL is refused by the gate and
-        // written again with that named. What still does not pass is not
-        // saved: the audit step writes only a pass. What was deleted as a
-        // tell is named to the rewrite (`removed`), since no check sees it.
+        // they are named; nothing is put in their place. What the gate
+        // still refuses that code can fix (a sales close, the product's
+        // name or a URL in a reply, a quoted claim, the length, the notes'
+        // lowercase) is repaired next (`judgeVariants`, repairDraft). What
+        // was deleted is named to the rewrite (`removed`), since no check
+        // sees it any more.
         const ready = (drafts: DraftVariant[]) =>
           drafts.map((variant) => {
             if (variant.variant === "github_pr_proposal") return { variant, removed: null };
@@ -507,7 +555,7 @@ export const placementDraftWorkflow: Workflow = {
               // is cleaned, and only when a tell was actually removed.
               const split = splitOriginalPost(variant.body);
               const source = split?.text ?? variant.body;
-              const repaired = repairDraft(source, brandNames);
+              const repaired = withoutMentions(source, brandNames);
               const cleaned = withoutTells(repaired, variant.variant);
               const flat = repaired.replace(/\s+/g, " ").trim();
               const text = cleaned === flat ? repaired.trim() : cleaned;
@@ -515,7 +563,7 @@ export const placementDraftWorkflow: Workflow = {
               const removed = text === repaired.trim() ? null : removedTellsProblem(tellsIn(repaired, variant.variant));
               return { variant: { ...variant, linkUrl: null, body }, removed };
             }
-            const repaired = repairDraft(variant.body, brandNames);
+            const repaired = withoutMentions(variant.body, brandNames);
             const body = withoutTells(repaired, variant.variant);
             const removed = body === repaired ? null : removedTellsProblem(tellsIn(repaired, variant.variant));
             return { variant: { ...variant, body }, removed };
@@ -530,7 +578,8 @@ export const placementDraftWorkflow: Workflow = {
         // the rewrites answer the same post.
         let reading: PostReading | null = output.reading;
 
-        while (writes < MAX_WRITES) {
+        // The last write is kept for the simple one while nothing has passed.
+        while (writes < MAX_WRITES - (anyPassed(best) ? 0 : 1)) {
           // A style rule the notes set (lowercase) is asked for again even
           // on a pass; the best write is kept whatever it scores.
           // A repeated fact asks for the first rewrite only.
@@ -548,6 +597,8 @@ export const placementDraftWorkflow: Workflow = {
                   variant: item.variant.variant,
                   problems: problemsOf(item.audit, item.removed),
                 })),
+                tier: tierFor(writes),
+                simple: false,
               },
               agentCtx,
               recorder
@@ -570,6 +621,42 @@ export const placementDraftWorkflow: Workflow = {
           writes += 1;
         }
 
+        // Nothing passed after the rewrites: one more write, with the
+        // simplest instruction set there is (one or two plain sentences in
+        // the thread's words, no product, no link), repaired like every
+        // other. A short reply is the variant asked for when the surface has
+        // one: it is the one whose floor a plain answer reaches.
+        let simpleWrite = false;
+        if (!anyPassed(best) && writes < MAX_WRITES && timeForAnotherWrite(ctx.deadline, lastWriteMs)) {
+          const wanted = best.some((item) => item.variant.variant === "short_comment")
+            ? best.filter((item) => item.variant.variant === "short_comment")
+            : best;
+          try {
+            const plain = await runAgent(
+              placementDraftAgent,
+              {
+                ...draftInput,
+                variants: wanted.map((item) => item.variant.variant),
+                revisions: wanted.map((item) => ({ variant: item.variant.variant, problems: problemsOf(item.audit, item.removed) })),
+                tier: tierFor(QUALITY_WRITES),
+                simple: true,
+              },
+              agentCtx,
+              recorder
+            );
+            reading = reading ?? plain.reading;
+            const again = judgeVariants(ready(plain.variants), judgeCtx);
+            best = best.map((current) => {
+              const candidate = again.find((item) => item.variant.variant === current.variant.variant);
+              return candidate && auditPenalty(candidate.audit) < auditPenalty(current.audit) ? candidate : current;
+            });
+            writes += 1;
+            simpleWrite = true;
+          } catch (err) {
+            if (!ctx.signal?.aborted && !(err instanceof LlmError) && !(err instanceof AgentBudgetExceeded)) throw err;
+          }
+        }
+
         return {
           variants: best.map((item) => item.variant),
           expertise,
@@ -578,6 +665,7 @@ export const placementDraftWorkflow: Workflow = {
           approach,
           requalified,
           writes,
+          simpleWrite,
           voiceExamples: voiceExamples.length,
           corrections: corrections.length,
           // The audit step judges with the same history the loop judged with.
@@ -673,6 +761,19 @@ export const placementDraftWorkflow: Workflow = {
         // audit, so the card shows what to fix, and Fix or Reply anyway act
         // on it; it is never posted on its own.
         // An approved or published target keeps the draft it already has.
+        // Every miss reaches the operator: the owner's rule is that a draft
+        // job ends with a text every check passes, so one that does not is
+        // a defect to look at, not a state to live with.
+        if (passing.length === 0) {
+          await reportDraftMiss(supabase, {
+            jobId: ctx.job.id,
+            businessId,
+            targetId,
+            surface: target.surface as string,
+            audits,
+            writes: drafted.writes ?? 1,
+          });
+        }
         if (passing.length === 0 && !movable) throw new TerminalStepError(draftsRefusedMessage(audits));
         const kept = passing.length > 0 ? passing : bestOfRefused(audits);
         // Idempotent: a resumed audit replaces this job's earlier rows rather

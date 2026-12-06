@@ -859,7 +859,7 @@ describe("placement-draft workflow", () => {
     expect(drafted.variants.every((variant) => variant.body === GOOD)).toBe(true);
   });
 
-  it("writes a reply again when it names the business, and tells the rewrite to take the name out", async () => {
+  it("deletes the sentence that names the business by code, so the reply passes without a rewrite (2026-12-06)", async () => {
     const prompts: string[] = [];
     setLlmProvider({
       ...stubLlm({ variants: [] }),
@@ -879,10 +879,7 @@ describe("placement-draft workflow", () => {
     const drafted = (await step(placementDraftWorkflow, "draft").run(ctx(db, { businessId: "biz-1", targetId: "t-1" }))) as {
       variants: Array<{ body: string }>;
     };
-    expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toContain("Names GetTrafficFast.");
-    expect(prompts[1]).toContain("Delete the clause that names it and put nothing in its place.");
-    expect(prompts[1]).not.toContain("Never names GetTrafficFast");
+    expect(prompts).toHaveLength(1);
     expect(drafted.variants.every((variant) => variant.body === GOOD)).toBe(true);
   });
 
@@ -983,7 +980,7 @@ describe("placement-draft workflow", () => {
     expect(calls).toBe(1);
   });
 
-  it("keeps the less refused variant when the gate refuses both, with the check that stopped it", async () => {
+  it("repairs the variant whose only fault is a pitch sentence, and saves it passed; the unrepairable one is left out", async () => {
     setLlmProvider(
       stubLlm({
         variants: [
@@ -996,9 +993,8 @@ describe("placement-draft workflow", () => {
     const drafted = await step(placementDraftWorkflow, "draft").run(ctx(db, input));
     await step(placementDraftWorkflow, "audit").run(ctx(db, input, { draft: drafted }));
     expect(db.tables.placements).toHaveLength(1);
-    expect(db.tables.placements[0].audit_status).toBe("blocked");
-    expect(JSON.stringify(db.tables.placements[0].audit)).toContain("opening names the business");
-    expect(db.tables.placement_targets[0].status).toBe("needs_review");
+    expect(db.tables.placements[0]).toMatchObject({ variant: "detailed_answer", body: GOOD, audit_status: "passed" });
+    expect(db.tables.placement_targets[0].status).toBe("drafted");
   });
 
   it("writes in the business's voice and in the approach dealt for this job, and records the approach", async () => {
@@ -1431,7 +1427,7 @@ describe("placement-draft workflow", () => {
     expect(audited).toMatchObject({ status: "drafted" });
     const saved = db.tables.placements[0] as { audit_status: string; agent_version: number; audit: { checks: Array<{ id: string; status: string }> } };
     expect(saved.audit_status).toBe("passed");
-    expect(saved.agent_version).toBe(24);
+    expect(saved.agent_version).toBe(25);
     expect(saved.audit.checks.find((c) => c.id === "follows_your_notes")?.status).toBe("pass");
   });
 
@@ -1445,7 +1441,7 @@ describe("placement-draft workflow", () => {
   const STORES_DRAFT = "12 paying stores for my own thing felt like real validation. letting customers decide is a smart way to run a hackathon.";
   const NO_NUMBER_REPLY = "letting customers decide is a smart way to run a hackathon. did they agree with each other, or split on what ships?";
 
-  it("writes the reply of 10 November again without the other product's number, and tells the drafter which fact is dated", async () => {
+  it("repairs the reply of 10 November by deleting the other product's number, and tells the drafter which fact is dated", async () => {
     xTarget(HACKATHON_POST);
     db.tables.businesses[0].voice_settings = OWNER_VOICE;
     const prompts: string[] = [];
@@ -1463,11 +1459,11 @@ describe("placement-draft workflow", () => {
       '- "Co-founded Postwren, email marketing for Shopify stores: 12 paying stores in October 2026." (dated October 2026)'
     );
     expect(prompts[0]).not.toContain("(dated the week of Oct 26, 2026)");
-    // The gate refused the draft, and the rewrite is told why.
-    expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toContain('Uses a fact about another product: "12 paying stores" is about Postwren in About you');
-    expect(drafted.writes).toBe(2);
-    expect(drafted.variants.map((v) => v.body)).toEqual([NO_NUMBER_REPLY]);
+    // The gate quoted the sentence with the other product's number; code
+    // deleted it, and the sentence left answers the post: no rewrite paid.
+    expect(prompts).toHaveLength(1);
+    expect(drafted.writes).toBe(1);
+    expect(drafted.variants.map((v) => v.body)).toEqual(["letting customers decide is a smart way to run a hackathon."]);
 
     const audited = await step(placementDraftWorkflow, "audit").run(ctx(db, input, { draft: drafted }));
     expect(audited).toMatchObject({ status: "drafted" });
@@ -1544,21 +1540,70 @@ describe("placement-draft workflow", () => {
     expect(saved.audit.checks.find((check) => check.id === "repeats_recent_fact")).toMatchObject({ status: "fail", advisory: true });
   });
 
-  it("keeps the reply that leads with the other product's number, blocked, with the reason showing", async () => {
+  it("stops at MAX_WRITES, the last one simple, then keeps the best reply blocked and tells the operator", async () => {
+    // A reply that is only the other product's number: the repair has
+    // nothing left to keep, and the model writes it again every time.
     xTarget(HACKATHON_POST);
     db.tables.businesses[0].voice_settings = OWNER_VOICE;
+    const only = "12 paying stores for my own thing felt like real validation.";
     const prompts: string[] = [];
-    setLlmProvider(scripted([STORES_DRAFT], prompts));
+    const tiers: Array<string | undefined> = [];
+    setLlmProvider({
+      ...scripted([only], prompts),
+      async generateStructured<T>(prompt: string, schema: z.ZodType<T>, options?: { tier?: string }) {
+        prompts.push(prompt);
+        tiers.push(options?.tier);
+        return stubLlm({ variants: [{ variant: "short_comment", body: only, linkUrl: null, claims: [] }] }).generateStructured(prompt, schema);
+      },
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const input = { businessId: "biz-1", targetId: "t-1" };
-    const drafted = await step(placementDraftWorkflow, "draft").run(ctx(db, input));
+    const drafted = (await step(placementDraftWorkflow, "draft").run(ctx(db, input))) as { writes: number; simpleWrite: boolean };
     expect(prompts).toHaveLength(MAX_WRITES);
+    expect(drafted).toMatchObject({ writes: MAX_WRITES, simpleWrite: true });
+    // Three quality writes, then the fast tier; the last is the simple prompt.
+    expect(tiers).toEqual(["quality", "quality", "quality", "fast", "fast"]);
+    expect(prompts[MAX_WRITES - 1]).toContain("Rules, every one of them:");
+    expect(prompts[MAX_WRITES - 1]).toContain("Name no product, no company and no tool of your own: not GetTrafficFast.");
+    expect(prompts[MAX_WRITES - 1]).toContain("Earlier tries were refused for these");
     await step(placementDraftWorkflow, "audit").run(ctx(db, input, { draft: drafted }));
     expect(db.tables.placements).toHaveLength(1);
     expect(db.tables.placements[0].audit_status).toBe("blocked");
     expect(JSON.stringify(db.tables.placements[0].audit)).toContain("Uses a fact about another product");
+    // The miss reaches the operator, one alert for this job.
+    expect(warn.mock.calls.some(([line]) => String(line).includes('"event":"placement.draft_miss"'))).toBe(true);
+    expect(db.tables.operator_alerts?.map((row) => row.alert_key)).toEqual(["placement-draft-miss:job-1"]);
+    warn.mockRestore();
   });
 
-  it("asks a sentence-case reply again when the notes ask for lowercase, and keeps the lowercase rewrite", async () => {
+  it("ends with the simple write's reply, passed, when every full write keeps the sales close", async () => {
+    // The card of 6 December 2026: "Sales phrasing: 'definitely worth'".
+    // Every full write is one sentence built on it, so neither the repair
+    // nor a rewrite saves it; the simple write answers plainly and passes.
+    xTarget("thinking about moving my newsletter off substack this winter. anyone done it?");
+    const closer = "Moving off Substack is definitely worth a try if you own your list.";
+    const plain = "moved mine last spring, the list export was the easy part. redirects for old posts took longer.";
+    const prompts: string[] = [];
+    setLlmProvider({
+      ...stubLlm({ variants: [] }),
+      async generateStructured<T>(prompt: string, schema: z.ZodType<T>) {
+        prompts.push(prompt);
+        const body = prompt.includes("Rules, every one of them:") ? plain : closer;
+        return stubLlm({ variants: [{ variant: "short_comment", body, linkUrl: null, claims: [] }] }).generateStructured(prompt, schema);
+      },
+    });
+    db.tables.businesses[0].voice_settings = { aboutYou: "I moved my newsletter off Substack last spring." };
+    const input = { businessId: "biz-1", targetId: "t-1" };
+    const drafted = (await step(placementDraftWorkflow, "draft").run(ctx(db, input))) as { writes: number; simpleWrite: boolean; variants: Array<{ body: string }> };
+    expect(prompts[1]).toContain('Sales phrasing: "definitely worth".');
+    expect(drafted).toMatchObject({ writes: MAX_WRITES, simpleWrite: true });
+    expect(drafted.variants.map((v) => v.body)).toEqual([plain]);
+    await step(placementDraftWorkflow, "audit").run(ctx(db, input, { draft: drafted }));
+    expect(db.tables.placements[0]).toMatchObject({ body: plain, audit_status: "passed" });
+    expect(db.tables.operator_alerts ?? []).toEqual([]);
+  });
+
+  it("lowercases a sentence-case reply by code when the notes ask for it, with no rewrite paid (2026-12-06)", async () => {
     xTarget("Honest numbers might be holding my product back. Kind of sad, but it seems true. I make enough to live on.");
     db.tables.businesses[0].voice_settings = OWNER_VOICE;
     const prompts: string[] = [];
@@ -1568,28 +1613,31 @@ describe("placement-draft workflow", () => {
       writes: number;
       variants: Array<{ body: string }>;
     };
-    expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toContain("Your notes ask for lowercase, and 3 of 3 sentences start with a capital");
-    expect(drafted.writes).toBe(2);
-    expect(drafted.variants.map((v) => v.body)).toEqual([lower]);
+    expect(prompts).toHaveLength(1);
+    expect(drafted.writes).toBe(1);
+    // The pronoun and the numbers keep their case; every sentence opens lowercase.
+    expect(drafted.variants.map((v) => v.body)).toEqual([
+      "not naive at all. I'm getting 200+ impressions on my blog now, still zero clicks. honest numbers take time to compound. what kind of numbers are you seeing?",
+    ]);
+    expect(lower).toBeTruthy();
   });
 
-  it("saves the best reply with the lowercase note showing when no rewrite fixes it: a style rule never loses a draft", async () => {
+  it("saves the lowercased reply with the notes followed, and never asks for it again", async () => {
     xTarget("Honest numbers might be holding my product back. Kind of sad, but it seems true. I make enough to live on.");
     db.tables.businesses[0].voice_settings = OWNER_VOICE;
     const prompts: string[] = [];
     setLlmProvider(scripted([DANIEL_REPLY], prompts));
     const input = { businessId: "biz-1", targetId: "t-1" };
     const drafted = (await step(placementDraftWorkflow, "draft").run(ctx(db, input))) as { writes: number };
-    expect(prompts).toHaveLength(MAX_WRITES);
-    expect(drafted.writes).toBe(MAX_WRITES);
+    expect(prompts).toHaveLength(1);
+    expect(drafted.writes).toBe(1);
 
     const audited = await step(placementDraftWorkflow, "audit").run(ctx(db, input, { draft: drafted }));
     expect(audited).toMatchObject({ status: "drafted", omitted: [] });
     const saved = db.tables.placements[0] as { body: string; audit_status: string; audit: { checks: Array<{ id: string; status: string; advisory: boolean }> } };
-    expect(saved.body).toBe(DANIEL_REPLY);
+    expect(saved.body).toMatch(/^not naive at all\. I'm getting/);
     expect(saved.audit_status).toBe("passed");
-    expect(saved.audit.checks.find((c) => c.id === "follows_your_notes")).toMatchObject({ status: "warn", advisory: false });
+    expect(saved.audit.checks.find((c) => c.id === "follows_your_notes")).toMatchObject({ status: "pass" });
   });
 
   it("shows a short reply the replies the owner posted, five at most, and records how many", async () => {

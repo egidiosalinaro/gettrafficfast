@@ -215,6 +215,11 @@ import { Agent, AgentContext, AgentResult } from "./contract";
  * image slots the post's own leave free; the reading, returned first, sees
  * them. A quoted post nobody could read is named as unread, never guessed.
  *
+ * Version 25 (6 December 2026) takes the tier from the job (`tier`: the
+ * extra rewrites run on "fast") and has a simple mode (`simple`,
+ * `buildSimpleDraftPrompt`): the last write of a job where nothing passed,
+ * asked in five rules the gate reads, so the job ends with a text that passes.
+ *
  * Every factual claim is still listed with what it rests on; a claim the
  * model cannot ground is marked unverified, which the gate refuses. The agent
  * writes; it never posts (docs/PLACEMENTS.md).
@@ -338,6 +343,20 @@ export const PlacementDraftInput = z.object({
     )
     .max(3)
     .default([]),
+  /**
+   * The model tier for this call. The first writes are "quality"; the job
+   * asks the extra rewrites and the last simple write on "fast", which is
+   * enough for a text told exactly what to avoid, at a fraction of the price.
+   */
+  tier: z.enum(["fast", "quality"]).default("quality"),
+  /**
+   * The last write of a job where nothing passed (2026-12-06): the simplest
+   * instruction set there is (`buildSimpleDraftPrompt`), one or two plain
+   * sentences in the thread's own words, no product, no link, no number, no
+   * experience. Rare by construction; it exists so a draft job ends with a
+   * text every check passes.
+   */
+  simple: z.boolean().default(false),
 });
 export type PlacementDraftInput = z.infer<typeof PlacementDraftInput>;
 
@@ -778,23 +797,70 @@ For every variant also list "claims": each factual statement the text makes that
 Return JSON, with "reading" first, before any variant: { "reading": { "tone": ${POST_TONES.map((tone) => `"${tone}"`).join(" | ")}, "means": one line, what the poster actually means }, "variants": [ { "variant", "body", "linkUrl", "claims": [ { "text", "basis" } ] } ] }.`;
 }
 
+/** What the simple write asks for, per variant: the floor the gate measures, and no more. */
+function simpleShape(variant: PlacementVariant, surface: string): string {
+  if (variant === "short_comment") {
+    return surface === "x"
+      ? "short_comment: one or two plain sentences, under 200 characters."
+      : "short_comment: two or three plain sentences, 20 to 50 words in all.";
+  }
+  if (variant === "detailed_answer") return "detailed_answer: one plain paragraph of 70 to 120 words.";
+  if (variant === "original_post") return "original_post: line 1 a plain title under 100 characters, a blank line, then one paragraph of 70 to 120 words.";
+  return VARIANT_BRIEF[variant];
+}
+
+/**
+ * The prompt of the last write, when nothing passed after every rewrite.
+ * Short on purpose: each rule here is one a check reads, and nothing else.
+ * The full prompt's craft (approach, voice examples, the forbidden lists)
+ * is what the earlier writes already failed under; this one asks for less.
+ */
+export function buildSimpleDraftPrompt(input: PlacementDraftInput): string {
+  const name = input.business.name;
+  const notes = input.voice.instructions.trim();
+  const aboutYou = input.voice.aboutYou.trim();
+  const naming = input.variants.filter((variant) => variantNamesBusiness(variant));
+  const problems = input.revisions.flatMap((revision) => revision.problems).slice(0, 6);
+  return `Write a reply to this ${input.thread.surface} ${input.thread.kind}. Its author will read it.
+
+Title: ${input.thread.title}
+Text: ${input.thread.excerpt.slice(0, 1200) || "(no body text)"}
+
+Rules, every one of them:
+1. Answer what the author said or asked, plainly, using the thread's own words for its subject.
+2. ${naming.length ? `In ${naming.join(", ")} name ${name} once, in the middle, as something the writer uses; nowhere else.` : `Name no product, no company and no tool of your own: not ${name}.`} No link, no URL, no domain.
+3. No number, no result, no customer, no study, no "I've seen" or "for us"${aboutYou ? `, except what this says about the writer: "${aboutYou.slice(0, 400)}"` : ""}. Leave out anything you are not sure of.
+4. No recommendation phrasing ("worth a look", "definitely worth", "I'd recommend", "check out"), no summing-up last sentence, no "the real X is", no "it's not just X, it's Y", no em dashes.
+5. Short sentences, under twenty words each. Contractions.${notes ? `
+6. The writer's own notes hold: ${notes.slice(0, 600)}` : ""}
+${problems.length ? `
+Earlier tries were refused for these, so none of it may appear: ${problems.join(" ")}
+` : ""}
+Write in ${input.language}. Produce these variants:
+${input.variants.map((variant) => `- ${simpleShape(variant, input.thread.surface)}`).join("\n")}
+
+Return JSON: { "reading": { "tone": ${POST_TONES.map((tone) => `"${tone}"`).join(" | ")}, "means": one line }, "variants": [ { "variant", "body", "linkUrl": null, "claims": [] } ] }.`;
+}
+
 export const placementDraftAgent: Agent<PlacementDraftInput, PlacementDraftOutput> = {
   name: "placement-draft",
-  version: 24,
+  version: 25,
   inputSchema: PlacementDraftInput,
   outputSchema: PlacementDraftOutput,
 
   async run(input, ctx: AgentContext): Promise<AgentResult<PlacementDraftOutput>> {
     // The images first: one that does not load is left out before anything
     // is paid, and the prompt is told only about what the model receives.
-    const fetched = input.images.length ? await fetchLlmImages(input.images.map((image) => image.url), { signal: ctx.signal }) : [];
+    const fetched = input.images.length && !input.simple ? await fetchLlmImages(input.images.map((image) => image.url), { signal: ctx.signal }) : [];
     const seenImages = input.images.filter((_, index) => fetched[index]?.ok);
     // What the draft records is about the post's own images: a quoted
     // post's image that does not load is only left out of the prompt.
     const failures = fetched.flatMap((result, index) =>
       result.ok || input.images[index]?.from === "quoted" ? [] : [result.detail.slice(0, 200)]
     );
-    const prompt = buildPlacementDraftPrompt(input, { seen: seenImages, unseen: input.unseenImages + failures.length });
+    const prompt = input.simple
+      ? buildSimpleDraftPrompt(input)
+      : buildPlacementDraftPrompt(input, { seen: seenImages, unseen: input.unseenImages + failures.length });
 
     const llm = getLlmProvider();
     // Warmer than the qualifier: prose that varies is the point here. The
@@ -803,8 +869,8 @@ export const placementDraftAgent: Agent<PlacementDraftInput, PlacementDraftOutpu
     // An X reply asks for little thinking: on 9 November 2026 the default
     // thinking was most of a 25 s call. Everything else keeps the default.
     const { value, usage } = await llm.generateStructured(prompt, LlmDraftOutput, {
-      tier: "quality",
-      temperature: 0.7,
+      tier: input.tier,
+      temperature: input.simple ? 0.3 : 0.7,
       thinking: isXReplyOnly(input) ? "low" : "default",
       signal: ctx.signal,
       images: fetched.flatMap((result) => (result.ok ? [result.image] : [])),

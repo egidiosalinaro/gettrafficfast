@@ -682,7 +682,7 @@ export const correctReplyDraft = defineTool({
   name: "correct_reply_draft",
   title: "Fix a draft with a note",
   description:
-    "Says what is wrong with a draft (\"too long\", \"sounds like AI\", \"use one of my numbers\"); the note is kept, and the draft is rewritten once following it (one model call) and judged again by the gate. Pass body when you edited the text first. Capped daily.",
+    "Says what is wrong with a draft (\"too long\", \"sounds like AI\", \"use one of my numbers\"); the note is kept, and the draft is rewritten following it and judged again by the gate; what the gate refuses that code can fix is repaired, and a rewrite that still fails a check is written once more, told which (two model calls at most). Pass body when you edited the text first. Capped daily.",
   input: z.object({
     draftId: DraftId,
     reason: FeedbackReason.describe("What is wrong with the draft, 3 to 300 characters."),

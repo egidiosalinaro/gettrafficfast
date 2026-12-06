@@ -7,6 +7,7 @@ import {
   PlacementDraftInput,
   SHAPE_EXAMPLE,
   buildPlacementDraftPrompt,
+  buildSimpleDraftPrompt,
   correctionsSection,
   isXReplyOnly,
   placementDraftAgent,
@@ -503,7 +504,7 @@ describe("placement-draft output", () => {
     expect(article.variant).toBe("article_draft");
     expect(article.body).toContain("GetTrafficFast (https://gettrafficfa.st)");
     expect(article.linkUrl).toBe("https://gettrafficfa.st");
-    expect(placementDraftAgent.version).toBe(24);
+    expect(placementDraftAgent.version).toBe(25);
   });
 
   it("leaves a URL the model wrote into a reply where it is, so the gate refuses it and the rewrite is told why", async () => {
@@ -541,5 +542,37 @@ describe("placement-draft output", () => {
     expect(seen[2].prompt).not.toContain("two claims at most");
     expect(isXReplyOnly({ thread: x, variants: ["short_comment"] })).toBe(true);
     expect(isXReplyOnly({ thread: base.thread, variants: ["short_comment"] })).toBe(false);
+  });
+
+  it("passes the job's tier to the provider, and the simple write gets the short prompt (2026-12-06)", async () => {
+    const seen: Array<{ prompt: string; tier: string | undefined }> = [];
+    setLlmProvider({
+      ...stubLlm({ variants: [] }),
+      async generateStructured<T>(prompt: string, schema: z.ZodType<T>, options?: LlmOptions): Promise<LlmStructuredResult<T>> {
+        seen.push({ prompt, tier: options?.tier });
+        return { value: schema.parse({ variants: [{ variant: "short_comment", body: "Plain answer, in two short sentences. Nothing else.", linkUrl: null, claims: [] }] }), usage, raw: "" };
+      },
+    });
+    const agentCtx = { userId: "user-1", businessId: "biz-1", jobId: "job-1", language: "en", runId: "run-1", budget: createBudget(1) };
+    await placementDraftAgent.run(PlacementDraftInput.parse({ ...base, variants: ["short_comment"] }), agentCtx);
+    await placementDraftAgent.run(
+      PlacementDraftInput.parse({
+        ...base,
+        variants: ["short_comment"],
+        tier: "fast",
+        simple: true,
+        revisions: [{ variant: "short_comment", problems: ['Sales phrasing: "definitely worth".'] }],
+      }),
+      agentCtx
+    );
+    expect(seen.map((call) => call.tier)).toEqual(["quality", "fast"]);
+    expect(seen[1].prompt).toBe(
+      buildSimpleDraftPrompt(PlacementDraftInput.parse({ ...base, variants: ["short_comment"], simple: true, revisions: [{ variant: "short_comment", problems: ['Sales phrasing: "definitely worth".'] }] }))
+    );
+    expect(seen[1].prompt).toContain("Name no product, no company and no tool of your own: not GetTrafficFast.");
+    expect(seen[1].prompt).toContain("No link, no URL, no domain.");
+    expect(seen[1].prompt).toContain("two or three plain sentences, 20 to 50 words in all");
+    expect(seen[1].prompt).toContain('Earlier tries were refused for these, so none of it may appear: Sales phrasing: "definitely worth".');
+    expect(seen[1].prompt.length).toBeLessThan(seen[0].prompt.length / 3);
   });
 });
