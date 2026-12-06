@@ -222,8 +222,11 @@ the owner selects, the service role writes; reachable through an API
 caller's client (`OWNED_TABLES`).
 
 After each ingest, the daily cron and the first-connect job also measure
-the pushes whose +14 or +28 window the new days cover
-(`measureDuePushes`): stored rows only, nothing asked of Google.
+the pushes and growths whose +14, +21 or +28 window the new days cover
+(`measureDuePushes`): stored rows only, nothing asked of Google. A growth's
+outcome at +21 days reads the main search from the 7-day `search_queries`
+snapshot, only when its 7 days all fall after the change (docs/LIFECYCLE.md,
+"Grow what Google already shows").
 
 ## Searches per page (2026-12-05)
 
@@ -275,6 +278,13 @@ comes with the next ingest) or `ready`; without a report `matching` and
 carries the note that it is Google's data, about 2 to 3 days late, and that
 Google never lists the rare searches it anonymises, so the listed searches
 add up to fewer impressions than the page totals in `content_metrics`.
+
+**What reads it to act.** Grow what Google already shows (docs/LIFECYCLE.md,
+2026-12-06) chooses each article's main search and its other searches from
+the 28-day snapshot, summed across every address of the article
+(`loadPageQueries`, `lib/keywords/overlap-fix-store.ts`, which now takes the
+window: 28 or 7), and reads the 7-day snapshot for the outcome 21 days
+after. An article with no row is "not measured" there too, never 0.
 
 **Per article, per window.** `get_results` takes `days` (28 default, or 7):
 each article's impressions and clicks over that many settled days, and its

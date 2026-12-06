@@ -157,7 +157,7 @@ export const ROUTE_PARITY: Readonly<Record<string, ParityEntry>> = {
   "POST /api/cron/onboarding-emails": CRON,
   "POST /api/cron/probe-citations": CRON,
   "POST /api/cron/probe-visibility": CRON,
-  "POST /api/cron/push-articles": CRON,
+  "POST /api/cron/grow-articles": CRON,
   "POST /api/cron/prune-tool-calls": CRON,
   "POST /api/cron/refresh-articles": CRON,
   "POST /api/cron/x-posts": CRON,

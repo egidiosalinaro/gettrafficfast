@@ -4,15 +4,17 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requirePaidAccess } from "@/lib/paid-access";
 import { requireAccountCapacity } from "@/lib/limits/guard";
-import { listArticlePushes, requestArticlePush } from "@/lib/lifecycle/push-store";
+import { listArticlePushes } from "@/lib/lifecycle/push-store";
+import { requestArticleGrowth } from "@/lib/lifecycle/grow-store";
 import { NO_BUSINESS_RESPONSE, selectedBusinessId } from "@/lib/tenancy";
 
 /**
- * Push page 3 (docs/LIFECYCLE.md): GET lists the selected site's pushes
- * (`?articleId=` for one article), the `list_article_pushes` tool's read;
- * POST pushes one published article now, the `push_article` tool's
- * function (lib/lifecycle/push-store.ts). POST is paid: one model call,
- * behind the paywall and the account's spend ceiling.
+ * Push page 3 and Grow what Google already shows (docs/LIFECYCLE.md): GET
+ * lists the selected site's pushes and growths (`?articleId=` for one
+ * article), the `list_article_pushes` tool's read; POST improves one
+ * published article now, the `push_article` tool's function
+ * (`requestArticleGrowth`, lib/lifecycle/grow-store.ts). POST is paid: at
+ * most two model calls, behind the paywall and the account's spend ceiling.
  */
 
 export async function GET(request: NextRequest) {
@@ -47,7 +49,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "articleId is required" }, { status: 400 });
   const limited = await requireAccountCapacity(createAdminClient, user.id, null);
   if (limited) return limited;
-  const result = await requestArticlePush({ admin: createAdminClient(), userId: user.id, businessId, articleId: parsed.data.articleId });
+  const result = await requestArticleGrowth({ admin: createAdminClient(), userId: user.id, businessId, articleId: parsed.data.articleId });
   if (!result.ok) return NextResponse.json({ error: result.error, code: result.code }, { status: result.status });
   return NextResponse.json({ push: result.push });
 }

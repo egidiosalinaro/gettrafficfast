@@ -95,12 +95,12 @@ export async function loadArticleStrength(
 }
 
 /** The searches Google showed each article for, over the newest 28 days. */
-export async function loadPageQueries(supabase: SupabaseClient, businessId: string): Promise<Map<string, PageQuery[]>> {
+export async function loadPageQueries(supabase: SupabaseClient, businessId: string, windowDays: 7 | 28 = 28): Promise<Map<string, PageQuery[]>> {
   const { data } = await supabase
     .from("search_queries")
     .select("article_id, query, impressions, clicks, position")
     .eq("business_id", businessId)
-    .eq("window_days", 28)
+    .eq("window_days", windowDays)
     .not("article_id", "is", null)
     .gt("impressions", 0)
     .order("impressions", { ascending: false })

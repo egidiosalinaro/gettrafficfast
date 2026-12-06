@@ -134,7 +134,8 @@ visibility run (docs/AI_VISIBILITY.md).
   owner's paid access and AI limit, and every run keeps its ceilings
   (`maxSchedulesPerRun`, `maxKeywordsPerRun`).
 - **The switches stay, as opt-outs.** Settings → Autopilot keeps "Keep the
-  calendar filled" and "Push articles stuck on pages 2 to 4", ticked unless
+  calendar filled" and "Grow the articles Google already shows" (Push
+  articles stuck on pages 2 to 4 until 2026-12-06), ticked unless
   the person unticked them; a stored `false` is kept and no data migration
   rewrites it. The page never asks the person to turn them on.
 - **No more asking.** The Getting started checklist lost its "Turn on
@@ -324,6 +325,10 @@ so the first topic listed is not always the one tomorrow's run picks.
 
 ## Tests
 
+`tests/automation/autopilot.test.ts` ("fewer new articles while growth
+waits") pins the cadence: only writing days filled, the same on every run,
+booked days kept, only writing days counted empty; `tests/lifecycle/grow.test.ts`
+the threshold.
 `tests/automation/autopilot.test.ts` pins the restraint: no past days, no
 double booking, idempotence on a second run, the caps, an empty pool, and the
 settings defaulting to on (Autopilot, Push page 3, back-links) with a stored
@@ -367,26 +372,56 @@ cent or less per published article (the screen and the tool name no price:
 "Included in your plan"); Settings → Autopilot, "Link older
 articles to new ones", turns it off.
 
-## Push page 3 is not Autopilot either (2026-11-15)
+## Growing articles is not Autopilot either (2026-11-15, 2026-12-06)
 
 `automation_settings.pushPage3` sits in the same column, form and tool,
-independent of `enabled`, and is **on by default since 2026-11-24** (it was
-off before): one fast-tier model call per pushed article, paid by the
-platform, and its changes reach published pages through the same update
-path the back-link pass already used. Settings → Autopilot, "Push articles
-stuck on pages 2 to 4", turns it off; through the API,
-`update_automation_settings` with `pushPage3: false` stops it, and `true`
-needs the `write` scope (no confirmation). Once a week
-(`/api/cron/push-articles`, Wednesday 09:40 UTC), for a site whose owner
-pays and is under the spend ceiling, up to 3 articles Google shows at an
-average position of 11 to 40 get one link each from up to 3 of the site's
-best related pages and a tighter meta title and description around the
-search they are shown for. What it picks, how, what it costs and how it is
-measured: docs/LIFECYCLE.md, "Push page 3". A push of one article on demand
+independent of `enabled`, and is **on by default since 2026-11-24**. Until
+2026-12-06 it switched Push page 3 (weekly, `/api/cron/push-articles`); it
+now switches **Grow what Google already shows** (daily,
+`/api/cron/grow-articles`, 07:40 UTC): for a site whose owner pays and is
+under the spend ceiling, up to 2 articles a day with the most clicks missing
+for their position get only what they need: a title that says their main
+search, an answer under it, links from related pages, a FAQ from their
+other searches. The key keeps its name so a stored opt-out still holds.
+Settings → Autopilot, "Grow the articles Google already shows", turns it
+off; through the API, `update_automation_settings` with `pushPage3: false`
+stops it, and `true` needs the `write` scope (no confirmation). What it
+picks, how, what it costs and how it is measured: docs/LIFECYCLE.md, "Grow
+what Google already shows". Improving one article on demand
 (`push_article`, the article modal) needs no switch: asking is the consent.
+
+## Fewer new articles while growth waits (2026-12-06)
+
+**Why.** Rising impressions and almost no clicks on the owner's sites: more
+articles were not what the sites lacked. The platform's spend should go to
+growing what Google already shows while there is a queue of it.
+
+**The rule** (`autopilotCadenceDays`, lib/lifecycle/grow.ts; read by the
+sweep through `growthCadence`, lib/lifecycle/grow-store.ts): when a site has
+**5 or more** growth opportunities waiting (`GROW_CADENCE_THRESHOLD`: the
+articles that passed every rule of "Grow what Google already shows", those
+over the day's cap included), Autopilot fills **one day in two**
+(`everyDays: 2`); under 5, every day, as before. A site with growth turned
+off, or without Search Console (not measured), stays daily.
+
+- **Writing days are fixed on the calendar** (`isWritingDay`: days since
+  1970, even ones), not counted from the run, so two runs agree and the
+  sweep stays idempotent.
+- **Nothing booked moves.** Days already on the calendar stay; only the
+  days the run fills follow the cadence, so the effect shows over the buffer
+  (14 days by default), and comes back the same way when the queue empties.
+- **Empty days** count only writing days (`countEmptyDays`), so a slower
+  cadence is not reported as empty days.
+- The run record stores `cadenceDays` and `growthWaiting`; when the cadence
+  is slower, Content and Settings → Autopilot add "One new article every 2
+  days while N articles Google already shows wait to be improved."
+- Free: the count reads stored rows (the same reads the growth sweep
+  makes); the sweep runs at 06:00 UTC, before the day's ingest, so it reads
+  the previous day's Search Console numbers.
 
 ## Not in this slice
 
-- Cadence other than one article a day.
+- A cadence a person chooses (the only cadences are daily and one day in
+  two, set by the growth queue).
 - Pausing autopilot when a publishing integration is broken, so it does not
   pile up articles that cannot be delivered.

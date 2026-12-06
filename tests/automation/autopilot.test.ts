@@ -6,7 +6,9 @@ import {
   keywordsToGenerate,
   planSchedule,
   withoutOverlapping,
+  isWritingDay,
 } from "@/lib/automation/autopilot";
+import { countEmptyDays } from "@/lib/automation/run-status";
 import type { TopicIntent } from "@/lib/keywords/intent";
 import type { SiteTopics } from "@/lib/keywords/overlap";
 import { parseAutomationSettings } from "@/lib/automation/settings";
@@ -292,5 +294,32 @@ describe("planSchedule: a week's mix", () => {
     expect(plan.map((p) => p.scheduledDate)).not.toContain("2026-08-30");
     // Four free days of the first week: its minimums come first.
     expect(intentOfPlan(plan).sort()).toEqual(["comparison", "platform_howto", "problem", "problem"].sort());
+  });
+});
+
+describe("fewer new articles while growth waits (2026-12-06)", () => {
+  const TODAY_C = new Date("2026-12-06T06:00:00Z");
+  const kwc = (id: string, score: number) => ({ id, score });
+
+  it("every 2 days fills only the writing days, the same days on every run, and keeps the days already booked", () => {
+    const plan = planSchedule({
+      today: TODAY_C,
+      bufferDays: 6,
+      occupiedDates: ["2026-12-07"],
+      available: [kwc("a", 9), kwc("b", 8), kwc("c", 7), kwc("d", 6)],
+      maxPerRun: 10,
+      everyDays: 2,
+    });
+    expect(plan.every((p) => isWritingDay(p.scheduledDate, 2))).toBe(true);
+    const free = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"].filter((d) => isWritingDay(d, 2));
+    expect(plan.map((p) => p.scheduledDate)).toEqual(free);
+    expect(plan.map((p) => p.scheduledDate)).not.toContain("2026-12-07");
+    expect(isWritingDay("2026-12-08", 2)).not.toBe(isWritingDay("2026-12-09", 2));
+    expect(isWritingDay("2026-12-09", 1)).toBe(true);
+  });
+
+  it("counts only the writing days as empty", () => {
+    expect(countEmptyDays(TODAY_C, 6, new Set(), 1)).toBe(6);
+    expect(countEmptyDays(TODAY_C, 6, new Set(), 2)).toBe(3);
   });
 });

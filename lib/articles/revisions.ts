@@ -334,7 +334,7 @@ export interface AppliedVersion {
 
 type Refusal = { ok: false; status: 400 | 404 | 409 | 500; code: "invalid_input" | "not_found" | "invalid_state" | "failed" | "acknowledge_required"; error: string; reasons?: string[] };
 
-const BUSY_JOBS = ["produce-article", "refresh-article", "push-article", "fix-overlap"];
+const BUSY_JOBS = ["produce-article", "refresh-article", "push-article", "grow-article", "fix-overlap"];
 
 async function loadArticle(admin: SupabaseClient, params: { userId: string; businessId: string; articleId: string }): Promise<LiveArticleRow | null> {
   const { data } = await admin
@@ -445,13 +445,14 @@ export async function discardRevision(params: {
 // ── Versions ────────────────────────────────────────────────────────────────
 
 /** What kind of change archived a version, read from its recorded reason. */
-export type VersionKind = "regenerate" | "edit" | "push" | "overlap_fix" | "refresh" | "restore" | "back_link" | "other";
+export type VersionKind = "regenerate" | "edit" | "push" | "grow" | "overlap_fix" | "refresh" | "restore" | "back_link" | "other";
 
 export function versionKind(reason: string | null): VersionKind {
   const r = (reason ?? "").toLowerCase();
   if (r.startsWith("regenerated version")) return "regenerate";
   if (r.startsWith("edit by the owner") || r.startsWith("body pasted by the owner")) return "edit";
   if (r.startsWith("push:")) return "push";
+  if (r.startsWith("grow:")) return "grow";
   if (r.startsWith("overlap:")) return "overlap_fix";
   if (r.startsWith("restored version")) return "restore";
   if (r.startsWith("back-link")) return "back_link";

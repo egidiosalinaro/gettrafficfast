@@ -8,7 +8,7 @@ import { searchConsoleIngestWorkflow } from "./workflows/search-console-ingest";
 import { BACKLINK_ARTICLE, backlinkArticleWorkflow } from "./workflows/backlink-article";
 import { X_DISCOVERY, xDiscoveryWorkflow } from "./workflows/x-discovery";
 import { xCloseTrialWorkflow } from "./workflows/x-close-trial";
-import { PUSH_ARTICLE, pushArticleWorkflow } from "./workflows/push-article";
+import { GROW_ARTICLE, growArticleWorkflow, PUSH_ARTICLE, pushArticleWorkflow } from "./workflows/grow-article";
 import { X_OWN_POST, xOwnPostWorkflow } from "./workflows/x-own-post";
 import { FIX_OVERLAP, fixOverlapWorkflow } from "./workflows/fix-overlap";
 
@@ -27,6 +27,7 @@ const WORKFLOWS: Workflow[] = [
   backlinkArticleWorkflow,
   xDiscoveryWorkflow,
   xCloseTrialWorkflow,
+  growArticleWorkflow,
   pushArticleWorkflow,
   xOwnPostWorkflow,
   fixOverlapWorkflow,
@@ -57,12 +58,14 @@ export function workflowTypes(): string[] {
  * are paid, and only worth paying for when the qualifier can judge them;
  * its `close` step searches the accounts the site replies to most. The
  * retired `x-close-trial` type does nothing and is not here.
- * Push page 3 (`push-article`) asks the model for a title and links.
+ * Growing an article (`grow-article`, and Push page 3's `push-article` jobs
+ * queued before 2026-12-06, run by the same workflow) asks the model for
+ * titles, links, an answer and FAQ answers.
  * The day's posts of the site's own on X (`x-own-post`) are one model call each.
  * An overlap fix (`fix-overlap`) asks the model for a retargeted headline;
  * a consolidation asks none, and waits out a pause with the rest.
  */
-const LLM_BOUND = new Set<string>([PRODUCE_ARTICLE, REFRESH_ARTICLE, PLACEMENT_DISCOVERY, PLACEMENT_DRAFT, BACKLINK_ARTICLE, X_DISCOVERY, PUSH_ARTICLE, X_OWN_POST, FIX_OVERLAP]);
+const LLM_BOUND = new Set<string>([PRODUCE_ARTICLE, REFRESH_ARTICLE, PLACEMENT_DISCOVERY, PLACEMENT_DRAFT, BACKLINK_ARTICLE, X_DISCOVERY, PUSH_ARTICLE, GROW_ARTICLE, X_OWN_POST, FIX_OVERLAP]);
 
 export function isLlmBoundJob(type: string): boolean {
   return LLM_BOUND.has(type);

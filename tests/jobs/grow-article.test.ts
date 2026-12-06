@@ -5,10 +5,12 @@ import type { JobRow, StepContext } from "@/lib/jobs/types";
 import { FakeSupabase } from "../support/fake-supabase";
 
 /**
- * Push page 3 as a job (docs/LIFECYCLE.md): the site's best close pages get
- * one verified link each and the article a checked meta title; applied and
- * delivered where the site takes updates, stored as a proposal where it does
- * not; the sweep's push stops when the site's switch is off.
+ * Grow what Google already shows as a job (docs/LIFECYCLE.md), and Push page
+ * 3's rows that the same workflow still runs: the site's best close pages
+ * get one verified link each and the article checked titles; a growth also
+ * gets an answer under its headline and a FAQ from its other searches;
+ * applied and delivered where the site takes updates, stored as a proposal
+ * where it does not; the sweep's work stops when the site's switch is off.
  */
 
 const mocks = vi.hoisted(() => ({ related: vi.fn(), publish: vi.fn(), runAgent: vi.fn() }));
@@ -23,7 +25,7 @@ vi.mock("@/lib/agents/runner", async (importOriginal) => ({
   runAgent: (...args: unknown[]) => mocks.runAgent(...args),
 }));
 
-import { canUpdate, canUpdateMeta, PUSH_ARTICLE, pushArticleWorkflow } from "@/lib/jobs/workflows/push-article";
+import { canUpdate, canUpdateMeta, GROW_ARTICLE, PUSH_ARTICLE, pushArticleWorkflow } from "@/lib/jobs/workflows/grow-article";
 import { isLlmBoundJob, isPaidJob } from "@/lib/jobs/registry";
 import type { IntegrationRow } from "@/lib/integrations/types";
 
@@ -100,7 +102,7 @@ const article = (id: string) => db.tables.articles.find((a) => a.id === id) as {
 const GOOD_TITLE = "Abandoned cart email subject lines that get opened";
 const GOOD_DESCRIPTION = "How to write abandoned cart email subject lines that get the email opened, with examples you can adapt to your store.";
 
-function seed(over: { integrations?: unknown[]; origin?: string; settings?: Record<string, unknown> } = {}) {
+function seed(over: { integrations?: unknown[]; origin?: string; settings?: Record<string, unknown>; grow?: boolean } = {}) {
   db = new FakeSupabase({
     businesses: [{ id: SITE, user_id: USER, content_language: "en", automation_settings: over.settings ?? { pushPage3: true } }],
     analytics_connections: [{ business_id: SITE, provider: "search_console", last_synced_on: "2026-11-12", site_url: "sc-domain:acme.test", status: "connected" }],
@@ -108,7 +110,34 @@ function seed(over: { integrations?: unknown[]; origin?: string; settings?: Reco
       { id: "int-1", user_id: USER, business_id: SITE, type: "webhook", config: {}, status: "connected", created_at: "2026-01-01" },
     ]) as Record<string, unknown>[],
     article_pushes: [
-      { id: "push-1", user_id: USER, business_id: SITE, article_id: "t", origin: over.origin ?? "sweep", status: "selected", main_query: QUERY, links: [] },
+      {
+        id: "push-1",
+        user_id: USER,
+        business_id: SITE,
+        article_id: "t",
+        origin: over.origin ?? "sweep",
+        status: "selected",
+        main_query: QUERY,
+        links: [],
+        ...(over.grow
+          ? {
+              program: "grow",
+              opportunity: {
+                impressions: 300,
+                clicks: 0,
+                ctr: 0,
+                position: 5.2,
+                expectedCtr: 0.05,
+                missedClicks: 15,
+                score: 15,
+                otherQueries: [
+                  { query: "how long should abandoned cart subject lines be", impressions: 12, clicks: 0, position: 8 },
+                  { query: "cart", impressions: 40, clicks: 0, position: 30 },
+                ],
+              },
+            }
+          : {}),
+      },
     ],
     articles: [
       row("t", doc("t", "<p>Write subject lines that name the item. We tested 40 lines.</p>"), { published_url: T_URL }),
@@ -138,10 +167,12 @@ beforeEach(() => {
   });
 });
 
-describe("push-article", () => {
-  it("is registered as paid and LLM-bound", () => {
+describe("a Push page 3 row (push-article)", () => {
+  it("both job types are registered as paid and LLM-bound", () => {
     expect(isPaidJob(PUSH_ARTICLE)).toBe(true);
     expect(isLlmBoundJob(PUSH_ARTICLE)).toBe(true);
+    expect(isPaidJob(GROW_ARTICLE)).toBe(true);
+    expect(isLlmBoundJob(GROW_ARTICLE)).toBe(true);
   });
 
   it("on a site that takes updates: links from the best close pages and a new title, delivered as updates", async () => {
@@ -209,7 +240,7 @@ describe("push-article", () => {
     seed({ settings: { pushPage3: false } });
     await runJob();
     expect(mocks.runAgent).not.toHaveBeenCalled();
-    expect(push()).toMatchObject({ status: "skipped", skip_reason: "Push page 3 is off for this site." });
+    expect(push()).toMatchObject({ status: "skipped", skip_reason: "Growing articles is off for this site." });
 
     seed({ settings: { pushPage3: false }, origin: "on_demand" });
     await runJob();
@@ -234,5 +265,82 @@ describe("push-article", () => {
     expect(article("t").canonical.metaTitle).toBeUndefined();
     expect(push()).toMatchObject({ status: "proposed", new_title: GOOD_TITLE });
     expect(push().links.map((l) => l.status)).toEqual(["applied", "applied"]);
+  });
+});
+
+const HEADLINE = "Abandoned cart email subject lines that name the item";
+const ANSWER = "Abandoned cart email subject lines work when they name the item. We tested 40 lines.";
+const FAQ_QUERY = "how long should abandoned cart subject lines be";
+
+function growAgents(over: { answer?: string | null } = {}) {
+  mocks.runAgent.mockReset().mockImplementation(async (agent: { name: string }) => {
+    if (agent.name === "grow-answer") {
+      return {
+        answer: over.answer === undefined ? ANSWER : over.answer,
+        faq: [{ query: FAQ_QUERY, question: "How long should abandoned cart subject lines be?", answer: "Subject lines should name the item." }],
+      };
+    }
+    return {
+      headline: HEADLINE,
+      metaTitle: GOOD_TITLE,
+      metaDescription: GOOD_DESCRIPTION,
+      links: [{ sourceArticleId: "b", mode: "sentence", anchor: "subject lines for abandoned cart emails", paragraph: 1, sentence: "So do subject lines for abandoned cart emails." }],
+    };
+  });
+}
+
+describe("a growth (grow-article)", () => {
+  it("does only what the plan needs, in two calls at most, as one update of the article", async () => {
+    seed({ grow: true });
+    growAgents();
+    await runJob();
+
+    expect(mocks.runAgent.mock.calls.map(([agent]) => (agent as { name: string }).name)).toEqual(["grow-page", "grow-answer"]);
+    const answerInput = mocks.runAgent.mock.calls[1][1] as { wantAnswer: boolean; questions: string[] };
+    // "cart" is one word: never a question.
+    expect(answerInput).toMatchObject({ wantAnswer: true, questions: [FAQ_QUERY] });
+
+    const t = article("t").canonical;
+    expect(t).toMatchObject({ title: HEADLINE, slug: "t", metaTitle: GOOD_TITLE, metaDescription: GOOD_DESCRIPTION });
+    expect(t.bodyHtml.startsWith(`<p><strong>The short version:</strong> ${ANSWER}</p>`)).toBe(true);
+    expect(t.bodyHtml).toContain('<h2 id="frequently-asked-questions">Frequently asked questions</h2>');
+    expect(t.headings.map((h) => h.text)).toEqual(["Frequently asked questions", "How long should abandoned cart subject lines be?"]);
+
+    const versions = db.tables.article_versions.filter((v) => v.article_id === "t");
+    expect(versions).toHaveLength(1);
+    expect(String(versions[0].reason)).toMatch(/^grow: /);
+
+    expect(push()).toMatchObject({ status: "applied", applied_by: "platform", new_headline: HEADLINE, old_headline: "Abandoned cart emails t", new_title: GOOD_TITLE });
+    const actions = (push() as unknown as { actions: Array<{ action: string; status: string; after: string | null }> }).actions;
+    expect(actions.map((a) => [a.action, a.status])).toEqual([
+      ["title", "applied"],
+      ["answer", "applied"],
+      ["links", "applied"],
+      ["faq", "applied"],
+    ]);
+    expect(actions[1].after).toBe(ANSWER);
+  });
+
+  it("skips an answer the article cannot give, with the reason, and still changes the rest", async () => {
+    seed({ grow: true });
+    growAgents({ answer: "Our AI tool doubles revenue for every store in 2027. Try it today." });
+    await runJob();
+    const t = article("t").canonical;
+    expect(t.bodyHtml).not.toContain("doubles revenue");
+    const actions = (push() as unknown as { actions: Array<{ action: string; status: string; reason: string | null }> }).actions;
+    expect(actions.find((a) => a.action === "answer")).toMatchObject({ status: "skipped", reason: expect.stringContaining("the answer") });
+    expect(push()).toMatchObject({ status: "applied" });
+  });
+
+  it("without a destination that takes updates: nothing changes, everything is a proposal", async () => {
+    seed({ grow: true, integrations: [] });
+    growAgents();
+    const before = JSON.stringify(db.tables.articles);
+    await runJob();
+    expect(mocks.publish).not.toHaveBeenCalled();
+    expect(JSON.stringify(db.tables.articles)).toBe(before);
+    expect(push()).toMatchObject({ status: "proposed" });
+    const actions = (push() as unknown as { actions: Array<{ action: string; status: string }> }).actions;
+    expect(actions.map((a) => a.status)).toEqual(["proposed", "proposed", "proposed", "proposed"]);
   });
 });

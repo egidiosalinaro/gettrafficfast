@@ -22,10 +22,6 @@
       "schedule": "0 9 * * 1"
     },
     {
-      "path": "/api/cron/push-articles",
-      "schedule": "40 9 * * 3"
-    },
-    {
       "path": "/api/cron/probe-citations",
       "schedule": "0 9 * * 2"
     },
@@ -44,6 +40,10 @@
     {
       "path": "/api/cron/fix-overlaps",
       "schedule": "20 7 * * *"
+    },
+    {
+      "path": "/api/cron/grow-articles",
+      "schedule": "40 7 * * *"
     },
     {
       "path": "/api/cron/inspect-index",

@@ -6,8 +6,9 @@ import type { ArticlePushView } from "@/lib/lifecycle/push-store";
 import { InlineConfirm } from "@/components/ui/inline-confirm";
 
 /**
- * Push page 3 in the article modal (docs/LIFECYCLE.md): the article's
- * newest push, in words. A proposal (the site could not take the update)
+ * Grow what Google already shows (and Push page 3 before it) in the article
+ * modal (docs/LIFECYCLE.md): the article's newest growth or push, in words:
+ * the headline, answer, questions, links, search title and description. A proposal (the site could not take the update)
  * spells out each link to add (the page, the words to link, or the
  * sentence to add) and the new search title and description, with "I added
  * it" and "Dismiss" (POST /api/article-pushes/:id, `resolve_article_push`).
@@ -22,7 +23,7 @@ export function PushDetails({ push }: { push: ArticlePushView }) {
   return (
     <div className="space-y-2 text-sm" data-testid="push-details">
       <p className="text-muted-foreground">
-        {proposed ? "Proposed" : push.status === "applied" ? "Pushed" : "Push"} for the search{" "}
+        {proposed ? "Proposed" : push.status === "applied" ? (push.program === "grow" ? "Improved" : "Pushed") : push.program === "grow" ? "Improving" : "Push"} for the search{" "}
         <span className="font-medium text-foreground">&ldquo;{push.mainQuery}&rdquo;</span>
         {push.before.position !== null && <> (position {Math.round(push.before.position)} over 28 days)</>}.
       </p>
@@ -46,6 +47,21 @@ export function PushDetails({ push }: { push: ArticlePushView }) {
           ))}
         </ul>
       )}
+      {push.headline.new && (
+        <p>
+          <span className="text-muted-foreground">Headline: </span>
+          {push.headline.new}
+          {push.headline.old && <span className="block text-xs text-muted-foreground">Was: {push.headline.old}</span>}
+        </p>
+      )}
+      {push.actions
+        .filter((a) => (a.action === "answer" || a.action === "faq") && a.after && (a.status === "applied" || a.status === "proposed" || a.status === "not_delivered"))
+        .map((a) => (
+          <p key={a.action}>
+            <span className="text-muted-foreground">{a.action === "answer" ? "Answer under the headline: " : "Questions added: "}</span>
+            <span className="whitespace-pre-line">{a.after}</span>
+          </p>
+        ))}
       {push.title.new && (
         <p>
           <span className="text-muted-foreground">Search title: </span>
@@ -131,7 +147,7 @@ export function ArticlePushPanel({ articleId }: { articleId: string }) {
       )}
       {(!push || push.status === "skipped" || push.status === "failed" || push.status === "dismissed") && (
         <InlineConfirm
-          question="This uses AI work to add links and a new search title. Continue?"
+          question="This uses AI work to improve the article for the search Google shows it for: a title, an answer, links and questions, only what it needs. Continue?"
           confirmLabel="Push it"
           onConfirm={() => void act("/api/article-pushes", { articleId })}
           trigger={(ask) => (

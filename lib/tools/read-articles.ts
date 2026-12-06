@@ -1,3 +1,5 @@
+import { PushView } from "./article-pushes";
+import { latestPushes } from "@/lib/lifecycle/push-store";
 import { z } from "zod";
 import { listCalendarItems, loadArticle } from "@/lib/calendar/read";
 import { exportArticle } from "@/lib/content/export";
@@ -131,6 +133,9 @@ export const getArticle = defineTool({
         })
       )
       .describe("Images or videos the article was meant to get and did not, and why, in any format; empty when nothing was left out."),
+    growth: PushView.nullable().describe(
+      "Published articles: the newest change GTF made to win the clicks of the search Google shows it for (Grow what Google already shows, or Push page 3 before it): each action with its text before and after, and the outcome after 21 days. Null when GTF never changed it this way. list_article_versions has the archived document (kind grow)."
+    ),
     liveUrl: LiveUrlView.nullable().describe("Published articles: whether the live address still answers, and the earlier addresses Search Console data is also counted from. Null when not published."),
   }),
   scope: "read",
@@ -148,6 +153,7 @@ export const getArticle = defineTool({
       body,
       qualityReport: (qualityReport as unknown as z.input<typeof QualityReportView>) ?? null,
       mediaSkipped: readSkipNotes(canonical),
+      growth: article.status === "published" ? ((await latestPushes(ctx.client, [article.id]).catch(() => new Map())).get(article.id) ?? null) : null,
       liveUrl:
         article.status === "published"
           ? await loadArticleLiveUrl(ctx.client, ctx.businessId, { id: article.id, publishedUrl: article.publishedUrl })

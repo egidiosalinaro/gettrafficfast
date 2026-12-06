@@ -58,7 +58,7 @@ export const listArticleVersions = defineTool({
   name: "list_article_versions",
   title: "List an article's versions",
   description:
-    "The versions of one article: the new version a rewrite left waiting for review (pendingRevision: title, the checks it failed, the instructions it was given), and every archived version, newest first. Each archived version is the article as it was before the change its kind names: regenerate (a rewritten version published), edit (a title or text change by the owner), push (Push page 3), overlap_fix, refresh, restore, back_link. restore_article_version puts one back. Reads stored rows: nothing changes.",
+    "The versions of one article: the new version a rewrite left waiting for review (pendingRevision: title, the checks it failed, the instructions it was given), and every archived version, newest first. Each archived version is the article as it was before the change its kind names: regenerate (a rewritten version published), edit (a title or text change by the owner), push (Push page 3), grow (Grow what Google already shows: a title, an answer under the headline, a FAQ, or a link from another page), overlap_fix, refresh, restore, back_link. restore_article_version puts one back. Reads stored rows: nothing changes.",
   input: z.object({
     articleId: ArticleId,
     limit: z.number().int().min(1).max(100).default(30).describe("Archived versions to return, newest first."),
@@ -71,7 +71,7 @@ export const listArticleVersions = defineTool({
         id: z.string(),
         version: z.number().describe("The version's number, for restore_article_version."),
         createdAt: z.string().describe("When it was replaced."),
-        kind: z.enum(["regenerate", "edit", "push", "overlap_fix", "refresh", "restore", "back_link", "other"]),
+        kind: z.enum(["regenerate", "edit", "push", "grow", "overlap_fix", "refresh", "restore", "back_link", "other"]),
         reason: z.string().nullable().describe("The change that replaced it, as recorded."),
         title: z.string().nullable().describe("Its headline."),
         wordCount: z.number().nullable(),

@@ -46,15 +46,18 @@ export const AutomationSettings = z.object({
    */
   backLinks: z.boolean().default(true),
   /**
-   * Push page 3 (docs/LIFECYCLE.md): once a week, up to 3 published
-   * articles Google shows at positions 11 to 40 get a link from the site's
-   * best related pages and a meta title and description that hold the
-   * search they are shown for. Independent of `enabled`.
+   * Grow what Google already shows (docs/LIFECYCLE.md); the key keeps Push
+   * page 3's name, which it switched until 2026-12-06, so a stored opt-out
+   * still holds. Every day, up to 2 published articles with the most clicks
+   * missing against their position get what they need: a title that says
+   * their main search, an answer under it, links from related pages, a FAQ
+   * from their other searches. While 5 or more wait, Autopilot writes one
+   * new article every 2 days. Independent of `enabled`.
    *
-   * On by default since 2026-11-24: one fast-tier model call per pushed
-   * article, paid by the platform, and its changes go through the same
-   * update path the back-link pass already uses on published articles. False
-   * is the person's opt-out and is kept.
+   * On by default since 2026-11-24: at most two fast-tier model calls per
+   * grown article, paid by the platform, and its changes go through the
+   * shared update path, the fact gate applying. False is the person's
+   * opt-out and is kept (and keeps Autopilot daily).
    */
   pushPage3: z.boolean().default(true),
 });

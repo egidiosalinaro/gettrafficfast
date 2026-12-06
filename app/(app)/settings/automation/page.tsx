@@ -259,14 +259,16 @@ function AutopilotSettings() {
             className="mt-1 h-4 w-4"
           />
           <span>
-            <span className="text-sm font-medium">Push articles stuck on pages 2 to 4</span>
+            <span className="text-sm font-medium">Grow the articles Google already shows</span>
             <span className="mt-1 block text-xs text-muted-foreground">
-              On for every site, with or without autopilot. Once a week, up to 3 articles
-              that Google shows at positions 11 to 40 (Search Console needed) get a link from your best
-              related pages, with the search they are shown for as the link text, and a tighter search
-              title and description. The headline and the address stay. If your site takes updates,
-              they are applied; otherwise they wait for you in Today. Each push is measured 14 and 28
-              days later in Growth.
+              On for every site, with or without autopilot. Every day, up to 2 articles that Google
+              shows for a search but that get few clicks (Search Console needed) get only what they
+              need: a title that says that search, a short answer under it taken from the article,
+              links from your related pages, and a few questions people search answered from the
+              article. The address never changes. If your site takes updates, they are applied;
+              otherwise they wait for you in Today. Each article is changed at most once in 21 days,
+              and the result is shown in Growth. While 5 or more articles wait, autopilot writes one
+              new article every 2 days instead of every day.
             </span>
           </span>
         </label>

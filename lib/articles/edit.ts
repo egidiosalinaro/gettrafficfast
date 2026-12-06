@@ -5,7 +5,7 @@ import { hasActiveJob } from "@/lib/jobs/queue";
 import { PRODUCE_ARTICLE } from "@/lib/jobs/workflows/produce-article";
 import { REFRESH_ARTICLE } from "@/lib/jobs/workflows/refresh-article";
 import { FIX_OVERLAP } from "@/lib/keywords/overlap-fixes";
-import { PUSH_ARTICLE } from "@/lib/lifecycle/push-store";
+import { GROW_ARTICLE, PUSH_ARTICLE } from "@/lib/lifecycle/push-store";
 import { canonicalMetaDescription, canonicalMetaTitle, withDateModified } from "@/lib/publishing/seo";
 import { canUpdate, canUpdateMeta, LIVE_ARTICLE_COLUMNS, siteDestination, updateLiveArticle, type LiveArticleRow } from "./live-update";
 import { runContentPipeline } from "@/lib/content/pipeline";
@@ -232,7 +232,7 @@ export async function editArticle(params: {
   if (!row.canonical || !EDITABLE.includes(row.status)) {
     return { ok: false, status: 409, code: "invalid_state", error: "Only a written or published article can be edited." };
   }
-  for (const type of [PRODUCE_ARTICLE, REFRESH_ARTICLE, PUSH_ARTICLE, FIX_OVERLAP]) {
+  for (const type of [PRODUCE_ARTICLE, REFRESH_ARTICLE, PUSH_ARTICLE, GROW_ARTICLE, FIX_OVERLAP]) {
     if (await hasActiveJob(admin, articleId, type)) {
       return { ok: false, status: 409, code: "invalid_state", error: "The article is being rewritten or updated right now. Try again in a few minutes." };
     }

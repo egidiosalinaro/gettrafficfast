@@ -194,8 +194,9 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
               Configure.
             </li>
             <li>
-              <Strong>Every week, Wednesday.</Strong> With Search Console connected, pushes up to three articles Google shows on pages 2 to 4: a
-              link from your best related pages and a tighter search title and description.
+              <Strong>Every day, after reading Search Console.</Strong> Grows the articles Google already shows: up to
+              two a day, the ones with the most clicks missing for their position. See{" "}
+              <Strong>Grow what Google already shows</Strong> under Growth.
             </li>
           </Bullets>
         </Sub>
@@ -445,6 +446,32 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
           each search with its impressions, clicks and position, and the article or page it lands on. Open an article
           to see the searches that show it. An agent reads the same list with get_search_queries.
         </P>
+        <Sub title="Grow what Google already shows">
+          <P>
+            Google often shows an article for a search, at positions 4 to 20, and few people click it: the title does
+            not say what they searched, or the page does not answer it at once. Writing more articles does not fix
+            that. So every day, with Search Console connected, GTF picks up to 2 articles with the most clicks missing
+            (impressions times the gap between the click rate their position should earn and the one they get) and
+            gives each only what it needs, in this order:
+          </P>
+          <Bullets>
+            <li>a headline, search title and description that say the search the page already gets most impressions for;</li>
+            <li>2 or 3 sentences answering that search right under the headline, taken from the article itself;</li>
+            <li>links to it from 2 or 3 of your related articles, with words close to the search;</li>
+            <li>a short FAQ from the other searches that show the page, answered only from the article (a question it cannot answer is left out).</li>
+          </Bullets>
+          <P>
+            Every text is checked: the search in it, the lengths, no clickbait, no figure or year the article does not
+            state, and nothing your sources do not say. The address never changes, and every earlier version is kept
+            (the article&apos;s Versions). If your site takes updates the changes go live; otherwise they wait for you in
+            Today. Each article is changed at most once in 21 days, and 21 days later Growth shows its click rate and
+            position before and after, under <Strong>Growing</Strong>. The click rate a position should earn is a rough
+            yardstick from public studies, not a measurement of your site. While 5 or more articles wait, Autopilot
+            writes one new article every 2 days instead of every day. Turn it off in Settings → Autopilot (Grow the
+            articles Google already shows). An agent reads it with list_growth_opportunities; get_article and
+            list_article_versions show the changes per article.
+          </P>
+        </Sub>
       </Section>
 
       <Section id="how-we-measure" title="How we measure">

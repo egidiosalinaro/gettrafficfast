@@ -1,26 +1,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { foldedArticleIds } from "@/lib/keywords/overlap";
 import { SEARCH_CONSOLE } from "@/lib/analytics/search-console";
-import { enqueueJob } from "@/lib/jobs/queue";
 import {
   afterWindow,
   baselineWindow,
-  chooseMainQuery,
   dayOf,
   measurementDue,
   PUSH_COOLDOWN_DAYS,
-  PUSH_EXCLUSION_TEXT,
   PUSH_MEASURE_DAYS,
   PUSH_QUIET_DAYS,
-  pushEligibility,
   pushLine,
-  selectPushCandidates,
   windowStats,
   type MetricDay,
   type PushCandidateInput,
-  type QueryRow,
-  type WindowStats,
 } from "./push";
+import { ctrOf, GROW_OUTCOME_DAYS, growLine, type GrowAction, type GrowOutcome } from "./grow";
+import { loadPageQueries } from "@/lib/keywords/overlap-fix-store";
 
 /**
  * Push page 3, the I/O half (docs/LIFECYCLE.md, "Push page 3"): reading
@@ -35,7 +29,10 @@ import {
 
 /** The job type; the workflow lives in lib/jobs/workflows/push-article.ts. */
 export const PUSH_ARTICLE = "push-article";
+/** Grow what Google already shows (lib/lifecycle/grow-store.ts): the job that replaced Push page 3's. */
+export const GROW_ARTICLE = "grow-article";
 const REFRESH_ARTICLE = "refresh-article";
+const FIX_OVERLAP = "fix-overlap";
 
 const DAY_MS = 86_400_000;
 
@@ -61,9 +58,34 @@ export interface PushAfter {
   measuredAt: string;
 }
 
+/** One action of a growth, as recorded (lib/jobs/workflows/grow-article.ts). */
+export interface GrowActionRecord {
+  action: GrowAction;
+  /** applied: live; proposed: for the person to add; not_delivered: stored, the site refused; held: the fact gate refused it; skipped: nothing acceptable; not_needed: the article already does it. */
+  status: "applied" | "proposed" | "not_delivered" | "held" | "skipped" | "not_needed";
+  reason: string | null;
+  before: string | null;
+  after: string | null;
+}
+
+/** The main search's numbers when the growth was chosen (`article_pushes.opportunity`). */
+export interface GrowOpportunityRecord {
+  impressions: number;
+  clicks: number;
+  /** null with no impression. */
+  ctr: number | null;
+  position: number | null;
+  expectedCtr: number | null;
+  missedClicks: number | null;
+  score: number | null;
+  otherQueries: Array<{ query: string; impressions: number; clicks: number; position: number | null }>;
+}
+
 export interface ArticlePushView {
   id: string;
   articleId: string;
+  /** push: Push page 3's rows (before 2026-12-06); grow: Grow what Google already shows. */
+  program: "push" | "grow";
   origin: "sweep" | "on_demand";
   status: "selected" | "proposed" | "applied" | "skipped" | "failed" | "dismissed";
   skipReason: string | null;
@@ -77,7 +99,15 @@ export interface ArticlePushView {
   appliedAt: string | null;
   after14: PushAfter | null;
   after28: PushAfter | null;
-  /** "Pushed Nov 16: 37 → 29", or null for a push that changed nothing. */
+  /** Growth only: the opportunity when chosen; null on push rows. */
+  opportunity: GrowOpportunityRecord | null;
+  /** Growth only: each action, in order; empty on push rows. */
+  actions: GrowActionRecord[];
+  /** The headline (H1) before and after; new is null when unchanged. */
+  headline: { old: string | null; new: string | null };
+  /** Growth only: the outcome 21 days after it went live; null until measured. */
+  after21: GrowOutcome | null;
+  /** "Pushed Nov 16: 37 → 29", "Improved Dec 6: CTR 0% → 2.1%, position 7 → 6", or null for one that changed nothing. */
   line: string | null;
   createdAt: string;
 }
@@ -87,7 +117,7 @@ const num = (value: unknown): number | null => (value === null || value === unde
 const str = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 export const PUSH_COLUMNS =
-  "id, article_id, origin, status, skip_reason, main_query, query_impressions, query_clicks, query_position, before_start, before_end, before_position, before_impressions, before_clicks, links, old_title, new_title, old_meta_description, new_meta_description, applied_by, applied_at, after_14, after_28, created_at";
+  "id, article_id, program, origin, status, skip_reason, main_query, query_impressions, query_clicks, query_position, before_start, before_end, before_position, before_impressions, before_clicks, links, old_title, new_title, old_meta_description, new_meta_description, old_headline, new_headline, opportunity, actions, applied_by, applied_at, after_14, after_28, after_21, created_at";
 
 export function toPushView(row: Row, now: Date = new Date()): ArticlePushView {
   const after14 = (row.after_14 as PushAfter | null) ?? null;
@@ -95,6 +125,7 @@ export function toPushView(row: Row, now: Date = new Date()): ArticlePushView {
   const view: ArticlePushView = {
     id: String(row.id),
     articleId: String(row.article_id),
+    program: row.program === "grow" ? "grow" : "push",
     origin: row.origin === "on_demand" ? "on_demand" : "sweep",
     status: String(row.status) as ArticlePushView["status"],
     skipReason: str(row.skip_reason),
@@ -114,9 +145,26 @@ export function toPushView(row: Row, now: Date = new Date()): ArticlePushView {
     appliedAt: str(row.applied_at),
     after14,
     after28,
+    opportunity: (row.opportunity as GrowOpportunityRecord | null) ?? null,
+    actions: Array.isArray(row.actions) ? (row.actions as GrowActionRecord[]) : [],
+    headline: { old: str(row.old_headline), new: str(row.new_headline) },
+    after21: (row.after_21 as GrowOutcome | null) ?? null,
     line: null,
     createdAt: String(row.created_at),
   };
+  if (view.program === "grow") {
+    view.line = growLine(
+      {
+        status: view.status,
+        createdAt: view.createdAt,
+        appliedAt: view.appliedAt,
+        before: { ctr: view.opportunity?.ctr ?? null, position: view.query.position },
+        outcome: view.after21,
+      },
+      now
+    );
+    return view;
+  }
   view.line = pushLine(
     {
       status: view.status,
@@ -174,25 +222,6 @@ export async function loadSiteMetrics(supabase: SupabaseClient, businessId: stri
   return byArticle;
 }
 
-/** An article's queries from its newest stored window. */
-export async function loadMainQueryRows(supabase: SupabaseClient, articleId: string): Promise<{ periodEnd: string | null; rows: QueryRow[] }> {
-  const { data } = await supabase
-    .from("content_queries")
-    .select("query, impressions, clicks, position, period_end")
-    .eq("article_id", articleId)
-    .order("period_end", { ascending: false })
-    .order("impressions", { ascending: false })
-    .limit(200);
-  const rows = (data ?? []) as Row[];
-  const periodEnd = rows[0] ? String(rows[0].period_end) : null;
-  return {
-    periodEnd,
-    rows: rows
-      .filter((row) => String(row.period_end) === periodEnd)
-      .map((row) => ({ query: String(row.query), impressions: Number(row.impressions ?? 0), clicks: Number(row.clicks ?? 0), position: num(row.position) })),
-  };
-}
-
 export interface SiteArticle {
   id: string;
   userId: string;
@@ -242,7 +271,7 @@ export async function loadPushInputs(
       .neq("from_state", "published")
       .gte("created_at", quietSince),
     supabase.from("article_pushes").select("article_id, created_at").eq("business_id", businessId).gte("created_at", pushSince),
-    supabase.from("jobs").select("article_id").in("article_id", ids).in("type", [REFRESH_ARTICLE, PUSH_ARTICLE]).in("status", ["pending", "running"]),
+    supabase.from("jobs").select("article_id").in("article_id", ids).in("type", [REFRESH_ARTICLE, PUSH_ARTICLE, GROW_ARTICLE, FIX_OVERLAP]).in("status", ["pending", "running"]),
   ]);
 
   const latest = (rows: Row[] | null | undefined) => {
@@ -273,161 +302,6 @@ export async function loadPushInputs(
   return { articles, inputs, metrics };
 }
 
-// ── Recording a push and starting it ───────────────────────────────────────
-
-interface RecordParams {
-  admin: SupabaseClient;
-  userId: string;
-  businessId: string;
-  articleId: string;
-  origin: "sweep" | "on_demand";
-  before: WindowStats;
-  now?: Date;
-}
-
-/**
- * Chooses the main query and writes the push row: `skipped` with its reason
- * when there is no clear query, else `selected` with the job enqueued.
- */
-export async function recordAndStartPush(params: RecordParams & { watermark: string }): Promise<ArticlePushView> {
-  const { admin, userId, businessId, articleId, origin, before } = params;
-  const { periodEnd, rows } = await loadMainQueryRows(admin, articleId);
-  let main = chooseMainQuery(rows);
-  // Queries from a window more than a week older than the page numbers are not this article's current searches.
-  if (main.ok && periodEnd && periodEnd < dayOf(new Date(new Date(`${params.watermark}T00:00:00Z`).getTime() - 7 * DAY_MS).toISOString())) {
-    main = { ok: false, reason: "the stored queries are older than the page's numbers" };
-  }
-  const base = {
-    user_id: userId,
-    business_id: businessId,
-    article_id: articleId,
-    origin,
-    before_start: before.start,
-    before_end: before.end,
-    before_position: before.position,
-    before_impressions: before.impressions,
-    before_clicks: before.clicks,
-    created_at: (params.now ?? new Date()).toISOString(),
-  };
-  const insert: Record<string, unknown> = main.ok
-    ? { ...base, status: "selected", main_query: main.query, query_impressions: main.impressions, query_clicks: main.clicks, query_position: main.position }
-    : { ...base, status: "skipped", skip_reason: `No clear query: ${main.reason}.` };
-  const { data, error } = await admin.from("article_pushes").insert(insert).select(PUSH_COLUMNS).single();
-  if (error || !data) throw new Error(`article_pushes insert failed: ${error?.message ?? "no row"}`);
-
-  if (main.ok) {
-    const jobId = await enqueueJob({
-      supabase: admin,
-      userId,
-      businessId,
-      type: PUSH_ARTICLE,
-      articleId,
-      input: { pushId: data.id, articleId },
-      maxAttempts: 2,
-    });
-    await admin.from("article_pushes").update({ job_id: jobId }).eq("id", data.id);
-  }
-  return toPushView(data as Row);
-}
-
-/**
- * The weekly sweep for one site (whose owner opted in and pays: the cron
- * checks): at most `PUSHES_PER_SITE_PER_WEEK` candidates, each recorded.
- */
-export async function sweepSitePushes(params: {
-  admin: SupabaseClient;
-  businessId: string;
-  userId: string;
-  now?: Date;
-}): Promise<{ status: "no_search_console" } | { status: "swept"; selected: number; skipped: number; excluded: number }> {
-  const now = params.now ?? new Date();
-  const watermark = await loadWatermark(params.admin, params.businessId);
-  if (!watermark) return { status: "no_search_console" };
-  const [{ inputs }, folded] = await Promise.all([
-    loadPushInputs(params.admin, params.businessId, watermark, now),
-    foldedArticleIds(params.admin, params.businessId),
-  ]);
-  // A page folded into another article of the site is never pushed again.
-  const { candidates, excluded } = selectPushCandidates({ articles: inputs.filter((i) => !folded.has(i.articleId)), watermark, now });
-  let selected = 0;
-  let skipped = 0;
-  for (const candidate of candidates) {
-    const push = await recordAndStartPush({
-      admin: params.admin,
-      userId: params.userId,
-      businessId: params.businessId,
-      articleId: candidate.articleId,
-      origin: "sweep",
-      before: candidate.before,
-      watermark,
-      now,
-    });
-    if (push.status === "skipped") skipped += 1;
-    else selected += 1;
-  }
-  return { status: "swept", selected, skipped, excluded: excluded.length };
-}
-
-export type PushRequestResult =
-  | { ok: true; push: ArticlePushView }
-  | { ok: false; status: 404 | 409; code: "not_found" | "not_eligible" | "conflict"; error: string };
-
-/**
- * `push_article` and the modal's "Push this article": one article, now. The
- * position band and the minimum impressions do not apply (the person
- * decides); everything that keeps the measurement honest does. The paywall
- * and the spend ceiling are the caller's (route or tool runner), and the
- * worker checks them again before the job spends.
- */
-export async function requestArticlePush(params: {
-  admin: SupabaseClient;
-  userId: string;
-  businessId: string;
-  articleId: string;
-  now?: Date;
-}): Promise<PushRequestResult> {
-  const now = params.now ?? new Date();
-  const { data: article } = await params.admin
-    .from("articles")
-    .select("id, status")
-    .eq("id", params.articleId)
-    .eq("business_id", params.businessId)
-    .eq("user_id", params.userId)
-    .maybeSingle();
-  if (!article) return { ok: false, status: 404, code: "not_found", error: "No such article on this site." };
-  if (article.status !== "published") return { ok: false, status: 409, code: "not_eligible", error: "Only a published article can be pushed." };
-  if ((await foldedArticleIds(params.admin, params.businessId)).has(params.articleId)) {
-    return {
-      ok: false,
-      status: 409,
-      code: "not_eligible",
-      error: "This article was folded into another article of the site on the same topic, which is the one promoted now.",
-    };
-  }
-  const watermark = await loadWatermark(params.admin, params.businessId);
-  if (!watermark) {
-    return { ok: false, status: 409, code: "not_eligible", error: "Connect Search Console first: a push is chosen and measured from its numbers." };
-  }
-  const { inputs } = await loadPushInputs(params.admin, params.businessId, watermark, now, params.articleId);
-  const input = inputs[0];
-  if (!input) return { ok: false, status: 404, code: "not_found", error: "No such article on this site." };
-  const verdict = pushEligibility(input, { watermark, now, ignoreBand: true });
-  if (!verdict.ok) {
-    return { ok: false, status: 409, code: verdict.reason === "busy" ? "conflict" : "not_eligible", error: `This article cannot be pushed now: ${PUSH_EXCLUSION_TEXT[verdict.reason]}.` };
-  }
-  const push = await recordAndStartPush({
-    admin: params.admin,
-    userId: params.userId,
-    businessId: params.businessId,
-    articleId: params.articleId,
-    origin: "on_demand",
-    before: verdict.before,
-    watermark,
-    now,
-  });
-  return { ok: true, push };
-}
-
 // ── Measuring ──────────────────────────────────────────────────────────────
 
 /**
@@ -441,18 +315,21 @@ export async function measureDuePushes(supabase: SupabaseClient, businessId: str
   if (!watermark) return { measured: 0 };
   const { data } = await supabase
     .from("article_pushes")
-    .select("id, article_id, applied_at, after_14, after_28")
+    .select("id, article_id, program, main_query, applied_at, after_14, after_28, after_21")
     .eq("business_id", businessId)
     .eq("status", "applied")
     .not("applied_at", "is", null)
     .is("after_28", null)
     .limit(200);
-  const due = ((data ?? []) as Row[]).filter((row) =>
-    PUSH_MEASURE_DAYS.some((days) => row[`after_${days}`] == null && measurementDue(str(row.applied_at), days, watermark))
+  const wantsOutcome = (row: Row) => row.program === "grow" && row.after_21 == null && measurementDue(str(row.applied_at), GROW_OUTCOME_DAYS, watermark);
+  const due = ((data ?? []) as Row[]).filter(
+    (row) => wantsOutcome(row) || PUSH_MEASURE_DAYS.some((days) => row[`after_${days}`] == null && measurementDue(str(row.applied_at), days, watermark))
   );
   if (due.length === 0) return { measured: 0 };
   const earliest = due.map((row) => afterWindow(String(row.applied_at), 1).start).sort()[0];
   const metrics = await loadSiteMetrics(supabase, businessId, earliest);
+  // The main search after the change: Search Console's newest 7-day snapshot, read once.
+  const recent = due.some(wantsOutcome) ? await loadRecentQueries(supabase, businessId) : null;
   let measured = 0;
   for (const row of due) {
     const update: Record<string, unknown> = {};
@@ -462,12 +339,53 @@ export async function measureDuePushes(supabase: SupabaseClient, businessId: str
       const stats = windowStats(metrics.get(String(row.article_id)) ?? [], window.start, window.end);
       update[`after_${days}`] = { ...stats, measuredAt: now.toISOString() } satisfies PushAfter;
     }
+    if (wantsOutcome(row)) {
+      const window = afterWindow(String(row.applied_at), GROW_OUTCOME_DAYS);
+      const page = windowStats(metrics.get(String(row.article_id)) ?? [], window.start, window.end);
+      // Only a snapshot whose 7 days all fall after the change describes it; an older one is not measured.
+      const query =
+        recent && recent.start > dayOf(String(row.applied_at)) && str(row.main_query)
+          ? (recent.byArticle.get(String(row.article_id)) ?? []).find((q) => q.query === row.main_query) ?? {
+              query: String(row.main_query),
+              impressions: 0,
+              clicks: 0,
+              position: null,
+            }
+          : null;
+      update.after_21 = {
+        page: { ...page, ctr: ctrOf(page.clicks, page.impressions) },
+        query: query && recent
+          ? {
+              start: recent.start,
+              end: recent.end,
+              impressions: query.impressions,
+              clicks: query.clicks,
+              ctr: ctrOf(query.clicks, query.impressions),
+              position: query.position === null ? null : Math.round(query.position * 10) / 10,
+            }
+          : null,
+        measuredAt: now.toISOString(),
+      } satisfies GrowOutcome;
+    }
     if (Object.keys(update).length === 0) continue;
     update.updated_at = now.toISOString();
     const { error } = await supabase.from("article_pushes").update(update).eq("id", row.id).eq("business_id", businessId);
     if (!error) measured += 1;
   }
   return { measured };
+}
+
+/** The site's 7-day search snapshot per article, with its window; null when there is none. */
+async function loadRecentQueries(supabase: SupabaseClient, businessId: string) {
+  const { data } = await supabase
+    .from("search_queries")
+    .select("period_start, period_end")
+    .eq("business_id", businessId)
+    .eq("window_days", 7)
+    .limit(1);
+  const first = (data ?? [])[0] as Row | undefined;
+  if (!first) return null;
+  return { start: String(first.period_start), end: String(first.period_end), byArticle: await loadPageQueries(supabase, businessId, 7) };
 }
 
 // ── Reads ──────────────────────────────────────────────────────────────────

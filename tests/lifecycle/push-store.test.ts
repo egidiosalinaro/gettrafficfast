@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { groupQueriesByArticle, queryWindow } from "@/lib/analytics/search-console";
 import { parseSearchQueryResponse } from "@/lib/providers/analytics/search-console";
-import { measureDuePushes, requestArticlePush, resolveArticlePush, sweepSitePushes } from "@/lib/lifecycle/push-store";
+import { loadPushInputs, measureDuePushes, resolveArticlePush } from "@/lib/lifecycle/push-store";
 import { FakeSupabase } from "../support/fake-supabase";
 
 /**
- * Push page 3, the stored half (docs/LIFECYCLE.md): the query report per
- * page, recording a push (or its skip, with the reason), the weekly cap,
- * the on-demand refusals, the answer to a proposal, and after-values that
- * exist only once Search Console covers their window.
+ * Push page 3's stored half, shared with Grow what Google already shows
+ * (docs/LIFECYCLE.md): the query report per page, the answer to a proposal,
+ * what counts as a change, and after-values (14, 28, and a growth's 21)
+ * that exist only once Search Console covers their window.
  */
 
 const USER = "user-1";
@@ -74,49 +74,6 @@ describe("the query report", () => {
   });
 });
 
-describe("the weekly sweep for a site", () => {
-  it("records at most 3, the main query from the report, a skip with its reason, and queues a job per push", async () => {
-    const result = await sweepSitePushes({ admin: db(), businessId: SITE, userId: USER, now: NOW });
-    expect(result).toEqual({ status: "swept", selected: 2, skipped: 1, excluded: 2 });
-    const rows = fake.tables.article_pushes;
-    expect(rows.map((r) => [r.article_id, r.status, r.main_query ?? null])).toEqual([
-      ["a", "selected", "x growth tools"],
-      ["b", "selected", "x scheduler"],
-      ["c", "skipped", null],
-    ]);
-    expect(rows[2].skip_reason).toMatch(/^No clear query: no query reached 10 impressions/);
-    expect(rows[0]).toMatchObject({ origin: "sweep", before_position: 25, before_impressions: 252, before_start: "2026-10-16", before_end: "2026-11-12" });
-    expect(fake.tables.jobs.map((j) => [j.type, j.article_id])).toEqual([
-      ["push-article", "a"],
-      ["push-article", "b"],
-    ]);
-    // Run again: the three are cooling down, so only the fourth is looked
-    // at (no query of its own: a skip); a third run finds nothing.
-    expect(await sweepSitePushes({ admin: db(), businessId: SITE, userId: USER, now: NOW })).toMatchObject({ selected: 0, skipped: 1 });
-    expect(await sweepSitePushes({ admin: db(), businessId: SITE, userId: USER, now: NOW })).toMatchObject({ selected: 0, skipped: 0 });
-    expect(fake.tables.article_pushes).toHaveLength(4);
-    expect(fake.tables.jobs).toHaveLength(2);
-  });
-
-  it("does nothing without Search Console", async () => {
-    fake.tables.analytics_connections = [];
-    expect(await sweepSitePushes({ admin: db(), businessId: SITE, userId: USER, now: NOW })).toEqual({ status: "no_search_console" });
-  });
-});
-
-describe("push_article on demand", () => {
-  it("pushes an article outside the band, and refuses one pushed in the last 28 days", async () => {
-    const first = await requestArticlePush({ admin: db(), userId: USER, businessId: SITE, articleId: "top", now: NOW });
-    expect(first).toMatchObject({ ok: true, push: { origin: "on_demand", status: "skipped" } });
-    const second = await requestArticlePush({ admin: db(), userId: USER, businessId: SITE, articleId: "top", now: NOW });
-    expect(second).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("pushed less than 28 days ago") });
-  });
-
-  it("does not find another account's article", async () => {
-    expect(await requestArticlePush({ admin: db(), userId: "someone-else", businessId: SITE, articleId: "a", now: NOW })).toMatchObject({ ok: false, status: 404 });
-  });
-});
-
 describe("answering a proposal", () => {
   it("only a proposal of this site and user, and 'applied' starts the measurement that day", async () => {
     fake.tables.article_pushes.push(
@@ -149,6 +106,24 @@ describe("after-values", () => {
     expect(row.after_14).toMatchObject({ start: "2026-10-21", end: "2026-11-03", days: 14, position: 25, impressions: 126 });
     expect(row.after_28).toBeNull();
   });
+
+  it("a growth's outcome at 21 days: the page over those days, the search from a 7-day snapshot that falls after it", async () => {
+    fake.tables.search_queries = [
+      { business_id: SITE, window_days: 7, period_start: "2026-11-06", period_end: "2026-11-12", article_id: "a", query: "x growth tools", impressions: 40, clicks: 2, position: 6.04 },
+    ];
+    fake.tables.article_pushes.push(
+      { id: "g1", user_id: USER, business_id: SITE, article_id: "a", program: "grow", main_query: "x growth tools", status: "applied", applied_at: "2026-10-20T10:00:00Z", after_21: null, after_28: null },
+      // Applied after the snapshot began: the search is not measured, never guessed.
+      { id: "g2", user_id: USER, business_id: SITE, article_id: "b", program: "grow", main_query: "x scheduler", status: "applied", applied_at: "2026-11-11T10:00:00Z", after_21: null, after_28: null }
+    );
+    await measureDuePushes(db(), SITE, NOW);
+    const [g1, g2] = fake.tables.article_pushes as Array<Record<string, unknown>>;
+    expect(g1.after_21).toMatchObject({
+      page: { start: "2026-10-21", end: "2026-11-10", days: 21, impressions: 189, clicks: 0, ctr: 0 },
+      query: { start: "2026-11-06", impressions: 40, clicks: 2, ctr: 0.05, position: 6 },
+    });
+    expect(g2.after_21).toBeNull();
+  });
 });
 
 describe("what counts as a change", () => {
@@ -158,7 +133,8 @@ describe("what counts as a change", () => {
       { article_id: "b", from_state: "generated", to_state: "published", created_at: "2026-11-09T09:00:00Z" }
     );
     fake.tables.article_versions.push({ article_id: "c", business_id: SITE, created_at: "2026-11-10T00:00:00Z" });
-    await sweepSitePushes({ admin: db(), businessId: SITE, userId: USER, now: NOW });
-    expect(fake.tables.article_pushes.map((r) => r.article_id)).toEqual(["a", "d"]);
+    const { inputs } = await loadPushInputs(db(), SITE, "2026-11-12", NOW);
+    const edited = Object.fromEntries(inputs.map((i) => [i.articleId, i.lastEditedAt]));
+    expect(edited).toMatchObject({ a: null, b: "2026-11-09T09:00:00Z", c: "2026-11-10T00:00:00Z", d: null });
   });
 });

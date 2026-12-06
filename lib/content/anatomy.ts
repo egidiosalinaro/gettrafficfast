@@ -99,6 +99,8 @@ export const READ_NEXT_ID = "read-next";
 
 const FAQ_HEADING = /\b(?:faqs?|frequently asked|domande frequenti|common questions|preguntas frecuentes|questions fréquentes|häufig gestellte fragen)\b/i;
 
+/** A heading that opens the article's FAQ, in any supported language. */
+export const isFaqHeading = (text: string): boolean => FAQ_HEADING.test(text);
 export const isShortVersionLabel = (text: string): boolean => SHORT_VERSION_LABELS.has(fold(text));
 export const isDataHeading = (text: string): boolean => DATA_LABELS.has(fold(text));
 export const isReadNextHeading = (heading: { id?: string | null; text: string }): boolean =>

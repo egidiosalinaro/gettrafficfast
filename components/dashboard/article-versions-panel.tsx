@@ -50,6 +50,7 @@ const KIND_LABEL: Record<string, string> = {
   regenerate: "before a new version was published",
   edit: "before an edit",
   push: "before Push page 3",
+  grow: "before GTF improved it for its Google search",
   overlap_fix: "before an overlap fix",
   refresh: "before a refresh",
   restore: "before a restore",

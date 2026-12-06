@@ -91,7 +91,7 @@ of the article on the customer's site.
 
 | Where | What |
 | --- | --- |
-| `/api/cron/push-articles` | weekly (Wed 09:40 UTC), `CRON_SECRET`; Push page 3 for sites with `pushPage3` on, owners who pay and are under the spend ceiling; at most 3 per site |
+| `/api/cron/grow-articles` | daily (07:40 UTC), `CRON_SECRET`; Grow what Google already shows (it replaced Push page 3's weekly `/api/cron/push-articles` on 2026-12-06) for sites with `pushPage3` on (the default), owners who pay and are under the spend ceiling; at most 2 articles per site per day |
 | `/api/cron/refresh-articles` | weekly (Mon 09:00 UTC), `CRON_SECRET`; measures and refreshes the articles of owners who pay only (`hasPaidAccess`): 40 picked from a pool of 200 after the others are left out, which are logged as `cron.unpaid_skipped` |
 | `SERPER_API_KEY` | enables rank measurement — without it the sweep still runs and falls back to the staleness signal |
 | `AGENT_BUDGET_USD` | per-job ceiling, shared with production |
@@ -192,6 +192,12 @@ strip the AI block and the evidence page.
 
 ## Push page 3 (2026-11-15)
 
+> Since 2026-12-06 Push page 3 is part of **Grow what Google already shows**
+> (below): one daily sweep, one job, one record. What follows is how it
+> worked until then, and what still holds: the link rules, the source
+> pages, the title checks and the 14/28-day measurement. Its rows keep
+> `program` 'push' and read as before; its weekly cron is gone.
+
 **Why.** An article stuck on page 3 (positions 21 to 30 and just below) is
 the normal curve, and the usual advice is two moves: add internal links
 from the site's best pages, and tighten the title against the query it
@@ -205,10 +211,10 @@ measures what it did.
 lib/lifecycle/push.ts               the rules, pure: candidates, query, pages, titles, windows, the line
 lib/lifecycle/push-store.ts         reads, push rows, the job's enqueue, measurement, the screens' reads
 lib/knowledge/push-links.ts         the one link per page, on the parsed tree (pure)
-lib/agents/push-page.ts             one fast-tier call: a title, a description, where links fit
-lib/jobs/workflows/push-article.ts  prepare, write, apply (or propose)
+lib/agents/push-page.ts             one fast-tier call (now lib/agents/grow-page.ts)
+lib/jobs/workflows/push-article.ts  prepare, write, apply (now lib/jobs/workflows/grow-article.ts)
 lib/articles/live-update.ts         the one update path (archive, store, deliver), shared with edits and overlap fixes
-app/api/cron/push-articles/         weekly, Wednesday 09:40 UTC, behind the site's opt-in
+app/api/cron/push-articles/         weekly, Wednesday 09:40 UTC (removed 2026-12-06: /api/cron/grow-articles)
 app/api/article-pushes/             GET list, POST push one now; [id] POST: the answer to a proposal
 lib/tools/article-pushes.ts         list_article_pushes, push_article, resolve_article_push
 ```
@@ -340,6 +346,167 @@ gains an optional `push` per article (only when the article was pushed).
 finds a phrase versus adds a sentence, how many titles pass the checks,
 and whether Google moves the pushed articles. The sweep runs for every site
 whose owner did not turn the switch off.
+
+## Grow what Google already shows (2026-12-06)
+
+**Why.** An owner's sites showed Google's impressions rising month over
+month and clicks near zero, at an average position on page 3; one article
+was shown often for its main search near the top of page 1 and never
+clicked, because its title did not say the search. One new article a day
+does not bring traffic by itself. The owner's decision: the product's
+priority is to turn the impressions Google already gives into clicks, for
+every customer, on by default. Push page 3 did part of it once a week; it is now one daily system.
+
+```
+lib/lifecycle/grow.ts                 the rules, pure: expected CTR, opportunity, today's articles, the plan, the checks, the line
+lib/lifecycle/grow-blocks.ts          the answer under the headline and the FAQ, on the parsed tree (pure)
+lib/lifecycle/grow-store.ts           reads, the sweep's records and jobs, on demand, the listing, today's count, the cadence
+lib/agents/grow-page.ts               one fast call: headline, search title, description, where links fit (was push-page)
+lib/agents/grow-answer.ts             one fast call: the answer and the FAQ answers, from the article only
+lib/jobs/workflows/grow-article.ts    prepare, write, apply (or propose); also runs Push page 3's queued push-article jobs
+lib/lifecycle/push-store.ts           the shared record (article_pushes), its views, measuring 14/21/28 days after
+app/api/cron/grow-articles/           daily, 07:40 UTC (after the ingest at 07:00 and the overlap fixes at 07:20)
+app/api/growth/growing/               GET: Growth → Growing
+lib/tools/article-pushes.ts           list_growth_opportunities, list_article_pushes, push_article, resolve_article_push
+```
+
+Migration `20261206120000_grow_what_google_shows.sql`: additive columns on
+`article_pushes` (`program` 'push' or 'grow', `opportunity`, `actions`,
+`old_headline`, `new_headline`, `after_21`); no drop; RLS was already on
+(the owner selects, the service role writes). Push page 3's rows keep
+`program` 'push' and read exactly as before.
+
+**The opportunity** (`growOpportunity`, stored rows only, free). For each
+published article: its searches over the 28 settled days of
+`search_queries`, summed across every address of the article
+(`loadPageQueries`, the URL matcher and `article_urls`, docs/ANALYTICS.md).
+The **main search** is the one with the most impressions (then clicks), which
+may differ from the article's keyword. Then:
+
+```
+ctr          = clicks / impressions                         (of the main search)
+expected     = EXPECTED_CTR_TABLE[round(position)]
+missedClicks = impressions × (expected − ctr)               clicks missing over 28 days
+score        = missedClicks × (1 for positions 4–20, 0.5 for 21–40)
+```
+
+| Position | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9–10 | 11–15 | 16–20 | 21–30 | 31–40 | 41+ |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Expected CTR | 30% | 16% | 10% | 7% | 5% | 4% | 3% | 2.5% | 2% | 1% | 0.7% | 0.4% | 0.2% | 0.1% |
+
+The table is a rough yardstick rounded from public click-through studies of
+Google's organic results, not a measurement of the site; the same for every
+site, so the ranking between articles is fair even where a niche differs.
+The screens say so. Left out, each with its reason (`GROW_EXCLUSION_TEXT`):
+no search listed for the page (**not measured**, never a score of 0); under
+20 impressions for the main search; the top 3 (defended, never touched);
+deeper than 40; already earning at least the expected CTR; not live; folded
+by the overlap fixes; a refresh, growth or overlap fix running; grown or
+pushed in the last 21 days (its result is being measured); changed at all in
+the last 14 (no clean baseline).
+
+**Today's articles** (`selectGrowCandidates`): the largest score first (then
+impressions, then the better position), at most **2 a site a day**
+(`GROWS_PER_SITE_PER_DAY`), counted from the day's rows so a second run adds
+nothing. The 21-day rule rotates them. `waiting` counts every opportunity
+that passed, the ones over the cap included.
+
+**The plan** (`planGrowActions`), only what is needed, in this order:
+
+| Action | When | What |
+| --- | --- | --- |
+| `title` | the headline or the search title does not say the search (verbatim or every content word), or the CTR is under half the expected | a headline (H1, 20 to 110 characters, the search in it), a search title (20 to 60, **opening with the search**), a description (70 to 155, the search in it, a promise the article keeps) |
+| `answer` | the opening (the short version, docs/CONTENT_PIPELINE.md) covers under half the search's words, or there is none | 2 or 3 sentences under the headline answering the search, as the short version (its text replaced, label kept; or added first) |
+| `links` | always | one link from up to 3 of the site's related pages, Push page 3's rules (`chooseSourcePages`, `placePushLink`, `anchorFitsQuery`), never from a folded page |
+| `faq` | the page's other searches (not the main one) with at least 5 impressions, two content words or more, not one a heading already covers; at most 4 | each search asked as a plain question and answered from the article; appended to its FAQ section, or a new "Frequently asked questions" before Read next |
+
+**Two calls at most** (`grow-page` when there is a title to write or a page
+to link from; `grow-answer` when there is an answer or a question), fast
+tier. Everything they return is checked by code before it goes anywhere:
+the search in it, the lengths, no clickbait or exclamation mark, no figure
+the article does not state, no year the article does not state (a year is
+only written when the content is dated); an answer and a FAQ answer are
+plain sentences whose content words are at least 75% the article's own
+(`groundedShare`, "taken from the article"); a question the article cannot
+answer is skipped with its reason. Then the article's changes go as **one
+update** through the shared path (`updateLiveArticle`: archive, store,
+deliver), the **fact gate** applying; when the gate holds the body (the
+answer or the FAQ), the titles alone are tried again. The slug never
+changes. Each link is its own update of its page.
+
+**Apply or propose** (as Push page 3): a webhook takes everything; WordPress
+with the post id takes the headline, the body and the links, and the search
+title and description wait for the person's SEO plugin (said in the
+action's reason); without a destination that can update, nothing changes
+and everything is a proposal (Today's "Push this article" card, the article
+modal), answered with `resolve_article_push`.
+
+**Recorded** on the `article_pushes` row: the main search's numbers when
+chosen (`opportunity`), the 28-day page baseline, every action with its
+status (`applied`, `proposed`, `not_delivered`, `held` by the fact gate,
+`skipped` with the reason, `not_needed`) and its text before and after, the
+links, the old and new headline, search title and description. The archived
+document is in `article_versions` with a reason starting `grow:`
+(`list_article_versions` kind `grow`).
+
+**The outcome after 21 days** (`measureDuePushes`, after every Search
+Console ingest, free): `after_21` holds the page over the 21 days after the
+change went live (`content_metrics`: impressions, clicks, CTR, position) and
+the main search over Search Console's newest 7-day snapshot when those 7
+days all fall after the change; otherwise the search's outcome is null
+("not measured", never guessed). A window with no impression has a null CTR
+and position, never 0. `after_14` and `after_28` are measured as for a push.
+Growth prints the line (`growLine`): "Improved Dec 6: outcome on Dec 27",
+then "Improved Dec 6: CTR 0% → 2.1%, position 7 → 6", or "no impressions
+since". A proposal never applied is never measured. The numbers are
+before/after, not proof of cause: the screens say what changed and what
+followed, nothing more.
+
+**What it costs.** Choosing is free. Per grown article at most two
+fast-tier calls: grow-page about 6,000 input and 800 output tokens,
+grow-answer about 8,000 and 600: roughly 2 cents on the dearest fast model
+in the price tables, a fraction of a cent on the cheapest. At most 2
+articles a site a day: **about 4 cents a site a day in the worst case**,
+usually far less (an article whose title already says its search needs no
+title; one without other searches no FAQ). `GROW_BUDGET_USD` ($0.06) caps a
+job, retries included (rebuilt from `agent_runs`); the calls count in the
+account's AI spend ceiling like every agent run; the job is paid and
+LLM-bound in the registry (the worker checks the owner and the ceiling
+again). No customer screen names a price.
+
+**On by default.** `automation_settings.pushPage3` (the key keeps Push page
+3's name so a stored opt-out holds; Settings → Autopilot, "Grow the articles
+Google already shows") is on unless the person turned it off; the sweep
+reads every site (a site with no stored value is on: the old weekly sweep's
+`automation_settings->>pushPage3 = 'true'` filter missed those). On demand
+(`push_article`, the modal) needs no switch and skips the band and the
+minimum impressions.
+
+**Fewer new articles while growth waits** (docs/AUTOPILOT.md): with 5 or
+more opportunities waiting, Autopilot fills one day in two.
+
+**Where it shows.** Growth → **Growing** (`components/growth/growing.tsx`):
+"GTF improved N articles today", how many wait and the cadence, then each
+article waiting or being grown: its search, position, CTR against the
+expected one, the clicks it misses, what GTF changed (folded) and the line.
+No button: there is nothing for the person to do. The article modal shows
+the newest growth (headline, answer, questions, links, titles). Growth →
+By article prints the same line under the keyword. MCP:
+`list_growth_opportunities`, `list_article_pushes`, `get_article`
+(`growth`), `list_article_versions` (kind `grow`); the MCP instructions and
+`weekly_review` report what it did and the outcomes, and never send the
+person to change titles by hand.
+
+**Today's line.** `growthToday(client, businessId)` (grow-store) answers
+`{ improved, articleIds }`: the articles growth changed today (UTC),
+applied or proposed. It is what Today's "GTF improved N articles today" and
+`get_today` read; the Today screen's "what GTF did today" line lives with
+the Today work (lib/today), and Growing prints the same count meanwhile.
+
+**What is not verified until the first real runs**: how often the opening
+already answers the main search, how many proposed answers and FAQ answers
+pass the grounding check, how often the fact gate holds a body change, and
+whether Google's CTR moves for the grown articles.
 
 ## Changing a live article (2026-12-05)
 
@@ -641,6 +808,23 @@ none of them computes a number the others compute differently
   Counts go through `pluralize` ("1 article", "12,400 clicks").
 
 ## Tests
+
+- Grow what Google already shows (2026-12-06): `tests/lifecycle/grow.test.ts`
+  (the CTR table, the opportunity and its main search, not measured never 0,
+  top 3 / deep / thin / already earning left out, half weight on pages 3 and
+  4, 2 a day largest first, a second run adds nothing, the 21 and 14-day
+  rules, the cadence, the plan, every check, the line),
+  `tests/lifecycle/grow-blocks.test.ts` (the answer replaced or added, the
+  FAQ appended or added before Read next, headings in sync, text escaped),
+  `tests/lifecycle/grow-store.test.ts` (the sweep's rows and jobs, on demand
+  and its refusals, the listing's states and nulls, today's count, the
+  number the cadence reads), `tests/jobs/grow-article.test.ts` (two calls at
+  most, one update of the article with kind grow, an ungrounded answer
+  skipped with its reason, no destination: everything proposed; Push page
+  3's rows still run as before), `tests/agents/grow-page.test.ts`,
+  `tests/lifecycle/push-store.test.ts` (the outcome at 21 days, the search
+  only from a snapshot after the change), `tests/growth/growing.test.tsx`,
+  `tests/automation/autopilot.test.ts` (every 2 days).
 
 - `tests/articles/edit.test.ts`, `tests/keywords/overlap-entry-points.test.ts`
   ("update_article") (2026-12-05) — an edit archives the old version, stores

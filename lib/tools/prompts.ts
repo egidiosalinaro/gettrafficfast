@@ -215,14 +215,14 @@ export const WEEKLY_REVIEW: PromptDefinition<typeof weeklyArgs> = {
   name: "weekly_review",
   title: "Review my week",
   description:
-    "Growth and Content, on Sunday: replies on X, Google (with the searches behind it) and AI answers (per engine, sampled) against the period before, then the next topics to keep or remove.",
+    "Growth and Content, on Sunday: replies on X, Google (with the searches behind it and the articles GTF improved for them, with their outcomes) and AI answers (per engine, sampled) against the period before, then the next topics to keep or remove.",
   arguments: [
     { name: "days", description: "The period: 7 (default) or 28 days, compared with the same length before.", required: false },
     { name: "topics", description: "How many next topics to go through, 1 to 20 (default 5).", required: false },
     SITE_ARGUMENT,
   ],
   args: weeklyArgs,
-  uses: ["whoami", "set_default_site", "get_growth", "get_search_queries", "list_ai_answers", "get_content", "delete_keywords", "update_article", "generate_article", "apply_article_revision", "restore_article_version"],
+  uses: ["whoami", "set_default_site", "get_growth", "get_search_queries", "list_growth_opportunities", "list_ai_answers", "get_content", "delete_keywords", "update_article", "generate_article", "apply_article_revision", "restore_article_version"],
   render({ days, topics, site }, caller) {
     const topicCount = topics ?? 5;
     return [
@@ -243,6 +243,8 @@ export const WEEKLY_REVIEW: PromptDefinition<typeof weeklyArgs> = {
       "   - AI answers: one line per engine, cited of readable answers this period and the period before (e.g. \"perplexity: 2 of 9, before 1 of 8\"). With no readable answer, \"not measured\". Unreadable answers are left out, not \"not cited\".",
       "",
       `2. If Search Console is connected, call get_search_queries with days ${days}. Name the searches that bring the most impressions and clicks, each with its position and the page or article it lands on, and one or two searches with many impressions but few clicks or a position past 10 (room to grow). If its state is not ready, say why in its words (not connected, no report yet), never \"no searches\". Google's data: 2 to 3 days late, rare searches not listed.`,
+      "",
+      "   Then call list_growth_opportunities: say how many articles GTF improved this period (items whose latest change is in the period) and, for each, the search, what changed (its actions) and its line (the outcome after 21 days, or the day it will be measured); how many wait; and, when cadenceDays is above 1, that Autopilot writes one new article every that many days while they wait. GTF does this itself: nothing for me to do, never a title to change by hand. An outcome not measured yet is not a result.",
       "",
       `3. Call list_ai_answers with days ${days}. Quote at most three answers worth seeing: where the site was cited, or where other pages were cited instead (name them). Give the engine, the question and the day.`,
       "",

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { isWritingDay } from "./autopilot";
 
 /**
  * What Autopilot's last run did for one site, and why it did less than the
@@ -56,6 +57,14 @@ export const AutopilotRunRecord = z.object({
   /** Days of the buffer (tomorrow onward) still without an article after the run; null when not counted. */
   emptyDays: z.number().int().min(0).nullable(),
   bufferDays: z.number().int().min(0),
+  /**
+   * One new article every this many days on this run: 2 while the site had
+   * enough articles waiting to be grown (docs/AUTOPILOT.md, "Fewer new
+   * articles while growth waits"). Absent on runs before 2026-12-06 (daily).
+   */
+  cadenceDays: z.number().int().min(1).optional(),
+  /** Growth opportunities waiting when the run looked; null when not measured (no Search Console). */
+  growthWaiting: z.number().int().min(0).nullable().optional(),
   reasons: z.array(z.object({ code: z.enum(AUTOPILOT_REASON_CODES), message: z.string() })),
 });
 
@@ -152,19 +161,24 @@ export function describeAutopilotRun(input: { enabled: boolean; run: AutopilotRu
     run.questionsAdded > 0 ? `added ${plural(run.questionsAdded, "question", "questions")} people ask` : null,
     (run.topicsMerged ?? 0) > 0 ? `merged ${plural(run.topicsMerged ?? 0, "overlapping topic", "overlapping topics")}` : null,
   ].filter(Boolean);
+  const slower =
+    (run.cadenceDays ?? 1) > 1
+      ? ` One new article every ${run.cadenceDays} days while ${plural(run.growthWaiting ?? 0, "article Google already shows waits", "articles Google already shows wait")} to be improved.`
+      : "";
   return {
     state: "working",
-    message: did.length > 0 ? `Last run ${did.join(", ")}.` : `Last run: the next ${run.bufferDays} days were already covered.`,
+    message: (did.length > 0 ? `Last run ${did.join(", ")}.` : `Last run: the next ${run.bufferDays} days were already covered.`) + slower,
     lastRun: run,
   };
 }
 
 /** Days from tomorrow to `bufferDays` ahead with no article, given the dates that carry one. */
-export function countEmptyDays(today: Date, bufferDays: number, occupied: ReadonlySet<string>): number {
+export function countEmptyDays(today: Date, bufferDays: number, occupied: ReadonlySet<string>, everyDays = 1): number {
   let empty = 0;
   for (let offset = 1; offset <= Math.max(0, Math.floor(bufferDays)); offset += 1) {
     const day = new Date(today.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
-    if (!occupied.has(day)) empty += 1;
+    // At a slower cadence only the writing days count as empty.
+    if (!occupied.has(day) && isWritingDay(day, everyDays)) empty += 1;
   }
   return empty;
 }

@@ -16,6 +16,7 @@ import { loadSiteTopics } from "@/lib/keywords/overlap";
 import { applyOverlapResolution, planOverlapResolution, topicsAfterResolution } from "@/lib/keywords/resolve-overlaps";
 import { AUTOPILOT_SOURCE } from "@/lib/keywords/source";
 import { generateKeywordsFromBusiness } from "@/lib/research/keywords";
+import { growthCadence } from "@/lib/lifecycle/grow-store";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { recordLlmBillingRefusal, skipWhileLlmPaused } from "@/lib/llm-billing";
 import { isSpendSkip, logOwnerSkip, spendingOwners } from "@/lib/limits/owners";
@@ -191,6 +192,19 @@ async function run(request: NextRequest) {
       notes.push(`${business.id}: questions not added (${err instanceof Error ? err.message : String(err)})`);
     }
 
+    // ── Cadence: fewer new articles while Google's impressions wait ───────
+    // With enough articles waiting to be grown (docs/AUTOPILOT.md, "Fewer
+    // new articles while growth waits"), one new article every 2 days, so
+    // the platform's spend goes to growth. Free: stored rows. Daily when
+    // the site turned growth off or has no Search Console.
+    let everyDays = 1;
+    if (settings.pushPage3) {
+      const cadence = await growthCadence(supabase, businessId, today);
+      everyDays = cadence.everyDays;
+      record.cadenceDays = cadence.everyDays;
+      record.growthWaiting = cadence.waiting;
+    }
+
     try {
       // ── Keep the calendar filled ─────────────────────────────────────────
       const { data: upcoming } = await supabase
@@ -324,6 +338,7 @@ async function run(request: NextRequest) {
           occupiedIntents,
           available,
           maxPerRun: settings.maxSchedulesPerRun,
+          everyDays,
         })
       );
 
@@ -441,6 +456,7 @@ async function run(request: NextRequest) {
                   occupiedIntents,
                   available: bought,
                   maxPerRun: leftoverCap,
+                  everyDays,
                 })
               );
             }
@@ -452,7 +468,7 @@ async function run(request: NextRequest) {
       record.topicsAdded = boughtHere;
 
       // ── Say why days stay empty, on the site ─────────────────────────────
-      const emptyDays = countEmptyDays(today, settings.bufferDays, occupied);
+      const emptyDays = countEmptyDays(today, settings.bufferDays, occupied, everyDays);
       record.emptyDays = emptyDays;
       const leftToSchedule = available.length + boughtHere - scheduledHere;
       if (emptyDays > 0 && overlapping.length > 0) {

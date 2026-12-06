@@ -73,8 +73,16 @@ export function planSchedule(params: {
   /** Keywords with no article yet. */
   available: SchedulableKeyword[];
   maxPerRun: number;
+  /**
+   * One new article every this many days (default 1, daily): 2 while the
+   * site has enough growth opportunities waiting (`autopilotCadenceDays`,
+   * lib/lifecycle/grow.ts; docs/AUTOPILOT.md). Only writing days are
+   * filled; days already booked stay.
+   */
+  everyDays?: number;
 }): PlannedArticle[] {
   const occupied = new Set(params.occupiedDates);
+  const everyDays = Math.max(1, Math.floor(params.everyDays ?? 1));
   const queue = [...params.available].sort((a, b) => b.score - a.score);
   const planned: PlannedArticle[] = [];
   const buffer = Math.max(0, Math.floor(params.bufferDays));
@@ -92,7 +100,7 @@ export function planSchedule(params: {
   for (const week of weeks) {
     if (planned.length >= params.maxPerRun || queue.length === 0) break;
     const dates = week.map((offset) => isoDay(params.today, offset));
-    const free = dates.filter((date) => !occupied.has(date));
+    const free = dates.filter((date) => !occupied.has(date) && isWritingDay(date, everyDays));
     if (free.length === 0) continue;
     const held: Partial<Record<TopicIntent, number>> = {};
     for (const date of dates) {
@@ -110,6 +118,17 @@ export function planSchedule(params: {
 
   // In date order, as the sweep has always written them.
   return planned.sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+}
+
+/**
+ * Whether Autopilot fills this date at a cadence of one article every
+ * `everyDays` days. Anchored on the calendar (days since 1970), not on the
+ * run, so two runs agree on which days are writing days. Daily: every day.
+ */
+export function isWritingDay(date: string, everyDays = 1): boolean {
+  if (everyDays <= 1) return true;
+  const day = Math.round(new Date(`${date}T00:00:00Z`).getTime() / 86_400_000);
+  return day % everyDays === 0;
 }
 
 /**

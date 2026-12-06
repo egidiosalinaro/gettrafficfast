@@ -2,16 +2,15 @@ import { formatDay, roundPosition } from "@/lib/format";
 import { keywordTokens, wordSimilarity } from "@/lib/keywords/duplicates";
 
 /**
- * Push page 3 (docs/LIFECYCLE.md, "Push page 3"), the pure half.
+ * Push page 3 (docs/LIFECYCLE.md, "Push page 3"), the pure half, shared
+ * since 2026-12-06 with Grow what Google already shows (./grow.ts), which
+ * took over choosing the articles and their main search.
  *
- * An article that Google shows on pages 2 to 4 (average position 11 to 40)
- * is not failing: it is on the normal curve. What moves it, in an SEO
- * expert's words to the owner on 2026-11-15, is "internal links from your
- * best pages + tighter titles". This file decides, from stored Search
- * Console numbers only:
+ * An article that Google shows on pages 2 to 4 is not failing: it is on the
+ * normal curve. What moves it, in an SEO expert's words to the owner on
+ * 2026-11-15, is "internal links from your best pages + tighter titles".
+ * This file decides, from stored Search Console numbers only:
  *
- * - which articles are candidates this week (`selectPushCandidates`);
- * - which search an article is stuck on (`chooseMainQuery`);
  * - which of the site's pages link to it (`chooseSourcePages`);
  * - whether a proposed title and description are acceptable
  *   (`checkMetaTitle`, `checkMetaDescription`);
@@ -20,24 +19,12 @@ import { keywordTokens, wordSimilarity } from "@/lib/keywords/duplicates";
  * No I/O, no model, no clock but the one passed in.
  */
 
-/** Google's pages 2 to 4: an average position in this band is a candidate. */
-export const PUSH_MIN_POSITION = 11;
-export const PUSH_MAX_POSITION = 40;
 /** The baseline window, and the window the candidate rule reads. */
 export const PUSH_WINDOW_DAYS = 28;
-/**
- * Under this many impressions in 28 days, an average position is a handful
- * of searches: not evidence enough to change a page for.
- */
-export const PUSH_MIN_IMPRESSIONS = 50;
 /** An article pushed (or skipped, or proposed) less than this long ago is not looked at again. */
 export const PUSH_COOLDOWN_DAYS = 28;
 /** An article whose document changed less than this long ago has no clean baseline. */
 export const PUSH_QUIET_DAYS = 14;
-/** At most this many pushes per site per weekly sweep. */
-export const PUSHES_PER_SITE_PER_WEEK = 3;
-/** The main query needs at least this many impressions over the window to be "clear". */
-export const MIN_MAIN_QUERY_IMPRESSIONS = 10;
 /** Pages that get a link to the pushed article. */
 export const PUSH_SOURCES_MAX = 3;
 /** Under this word similarity, a page that shares no graph node is not close enough to link from. */
@@ -119,132 +106,6 @@ export interface PushCandidateInput {
   lastEditedAt: string | null;
   /** A refresh or a push job is queued or running for it. */
   busy?: boolean;
-}
-
-export type PushExclusion =
-  | "not_live"
-  | "no_impressions"
-  | "too_few_impressions"
-  | "outside_band"
-  | "pushed_recently"
-  | "edited_recently"
-  | "busy"
-  | "over_weekly_cap";
-
-export const PUSH_EXCLUSION_TEXT: Record<PushExclusion, string> = {
-  not_live: "not live on the site",
-  no_impressions: "no Search Console impressions in 28 days",
-  too_few_impressions: `fewer than ${PUSH_MIN_IMPRESSIONS} impressions in 28 days`,
-  outside_band: `average position outside ${PUSH_MIN_POSITION} to ${PUSH_MAX_POSITION}`,
-  pushed_recently: `pushed less than ${PUSH_COOLDOWN_DAYS} days ago`,
-  edited_recently: `changed less than ${PUSH_QUIET_DAYS} days ago`,
-  busy: "a refresh or a push is already running",
-  over_weekly_cap: `the site's ${PUSHES_PER_SITE_PER_WEEK} pushes this week are taken`,
-};
-
-export interface PushCandidate {
-  articleId: string;
-  before: WindowStats;
-}
-
-/**
- * Whether one article may be pushed now, and its baseline. `ignoreBand`
- * (an on-demand push) skips the position band and the minimum impressions:
- * a person asking for one article decides that; the rules that keep the
- * measurement clean (live, some impressions, not pushed or changed lately,
- * nothing running) still hold.
- */
-export function pushEligibility(
-  input: PushCandidateInput,
-  context: { watermark: string; now: Date; ignoreBand?: boolean }
-): { ok: true; before: WindowStats } | { ok: false; reason: PushExclusion } {
-  if (!input.publishedUrl) return { ok: false, reason: "not_live" };
-  if (input.busy) return { ok: false, reason: "busy" };
-  const nowMs = context.now.getTime();
-  if (input.lastPushAt && nowMs - new Date(input.lastPushAt).getTime() < PUSH_COOLDOWN_DAYS * DAY_MS) {
-    return { ok: false, reason: "pushed_recently" };
-  }
-  if (input.lastEditedAt && nowMs - new Date(input.lastEditedAt).getTime() < PUSH_QUIET_DAYS * DAY_MS) {
-    return { ok: false, reason: "edited_recently" };
-  }
-  const window = baselineWindow(context.watermark);
-  const before = windowStats(input.metrics, window.start, window.end);
-  if (before.impressions === 0 || before.position === null) return { ok: false, reason: "no_impressions" };
-  if (!context.ignoreBand) {
-    if (before.impressions < PUSH_MIN_IMPRESSIONS) return { ok: false, reason: "too_few_impressions" };
-    if (before.position < PUSH_MIN_POSITION || before.position > PUSH_MAX_POSITION) {
-      return { ok: false, reason: "outside_band" };
-    }
-  }
-  return { ok: true, before };
-}
-
-/**
- * This week's candidates for one site: eligible articles, the most
- * impressions first (the most searches to win), then the better position;
- * at most `cap`. Everything left out is returned with its reason.
- */
-export function selectPushCandidates(params: {
-  articles: readonly PushCandidateInput[];
-  watermark: string;
-  now: Date;
-  cap?: number;
-}): { candidates: PushCandidate[]; excluded: Array<{ articleId: string; reason: PushExclusion }> } {
-  const cap = Math.max(0, Math.min(params.cap ?? PUSHES_PER_SITE_PER_WEEK, PUSHES_PER_SITE_PER_WEEK));
-  const eligible: PushCandidate[] = [];
-  const excluded: Array<{ articleId: string; reason: PushExclusion }> = [];
-  for (const article of params.articles) {
-    const verdict = pushEligibility(article, { watermark: params.watermark, now: params.now });
-    if (verdict.ok) eligible.push({ articleId: article.articleId, before: verdict.before });
-    else excluded.push({ articleId: article.articleId, reason: verdict.reason });
-  }
-  eligible.sort(
-    (a, b) =>
-      b.before.impressions - a.before.impressions ||
-      (a.before.position ?? Infinity) - (b.before.position ?? Infinity) ||
-      a.articleId.localeCompare(b.articleId)
-  );
-  for (const late of eligible.slice(cap)) excluded.push({ articleId: late.articleId, reason: "over_weekly_cap" });
-  return { candidates: eligible.slice(0, cap), excluded };
-}
-
-// ── The main query ─────────────────────────────────────────────────────────
-
-export interface QueryRow {
-  query: string;
-  impressions: number;
-  clicks: number;
-  position: number | null;
-}
-
-export type MainQueryChoice =
-  | { ok: true; query: string; impressions: number; clicks: number; position: number | null }
-  | { ok: false; reason: string };
-
-/**
- * The search the article is pushed for: the query with the most impressions
- * for that page over the window, ties broken by clicks. "No clear query" is
- * a skip with its reason: no query rows, a top query under
- * `MIN_MAIN_QUERY_IMPRESSIONS`, or two queries tied on both.
- */
-export function chooseMainQuery(rows: readonly QueryRow[]): MainQueryChoice {
-  const usable = rows.filter((row) => row.query.trim().length >= 2 && row.impressions > 0);
-  if (usable.length === 0) return { ok: false, reason: "Search Console reports no query for this page yet" };
-  const sorted = [...usable].sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
-  const [top, second] = sorted;
-  if (top.impressions < MIN_MAIN_QUERY_IMPRESSIONS) {
-    return { ok: false, reason: `no query reached ${MIN_MAIN_QUERY_IMPRESSIONS} impressions in 28 days` };
-  }
-  if (second && second.impressions === top.impressions && second.clicks === top.clicks) {
-    return { ok: false, reason: `two queries tie ("${top.query}", "${second.query}")` };
-  }
-  return {
-    ok: true,
-    query: top.query.trim(),
-    impressions: top.impressions,
-    clicks: top.clicks,
-    position: top.position === null ? null : roundPosition(top.position),
-  };
 }
 
 // ── Source pages ───────────────────────────────────────────────────────────
