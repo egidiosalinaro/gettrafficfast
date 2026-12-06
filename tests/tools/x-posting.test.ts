@@ -47,7 +47,8 @@ function target(id: string, text: string) {
     status: "drafted",
     published_url: null,
     published_at: null,
-    created_at: "2026-11-24T08:00:00Z",
+    // Found an hour ago: an open row older than its window is not To do (2026-12-06).
+    created_at: new Date(Date.now() - 3_600_000).toISOString(),
   };
 }
 

@@ -161,6 +161,19 @@ An undated row is judged against the per-platform reply windows
   moves to its real surface, kind and identity.
 - `fresh_until` marks when a row stops being answerable; past it the row
   reads as Expired.
+- **Expiry is a read rule, applied everywhere To do is read** (2026-12-06):
+  `inView(row, "to_reply")` (`lib/placements/inbox-view.ts`) moves a row
+  past its stored `fresh_until` or its platform's window
+  (`REPLY_WINDOW_DAYS`: an X post 2 days, a LinkedIn post 14, …), or undated
+  for over a week, to Archive. It reads the row's dates, so rows stored
+  before a window existed (or with no `fresh_until`) follow it too, and no
+  migration or sweep is needed. The case: the Today screen applied it, but
+  `loadInbox` with `status: "open"` (the API, `list_reply_inbox` and so
+  `daily_routine`) answered every open status, expired rows included,
+  newest post first; three drafted X posts of the week before, past their
+  window, led an agent's To do. Since then `open` is To do, by the same
+  rule (rows asked for by id with `include` are still returned as asked).
+  Test: `tests/placements/open-is-to-do.test.ts`.
 
 ### Qualification
 

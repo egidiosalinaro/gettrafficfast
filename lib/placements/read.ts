@@ -879,7 +879,18 @@ export async function loadInbox(
   // list; the page puts each back where the person last saw it.
   const newest = (targetRows ?? []) as Row[];
   const newestIds = new Set(newest.map((t) => t.id as string));
-  const listed = [...newest, ...((mineRows ?? []) as Row[]).filter((t) => !newestIds.has(t.id as string))];
+  // "open" is To do (2026-12-06): what a person can answer now, by the rule
+  // the Today screen shows it with (`inView(…, "to_reply")`): not snoozed,
+  // not past its platform's window (an X post after 2 days). Until then the
+  // API and MCP answered every open status, expired rows included, newest
+  // post first, so X posts a week old led an agent's To do while the screen
+  // had them in Archive. Rows asked for by id (`include`) are kept as asked.
+  const nowMs = now.getTime();
+  const answerable = (row: Row) =>
+    filter.status !== "open" || inView(viewRowOf(row, citations), "to_reply", nowMs);
+  const listed = [...newest, ...((mineRows ?? []) as Row[]).filter((t) => !newestIds.has(t.id as string))].filter(
+    answerable
+  );
   const listedIds = new Set(listed.map((t) => t.id as string));
   const targets = [...listed, ...((includedRows ?? []) as Row[]).filter((t) => !listedIds.has(t.id as string))];
   const ids = targets.map((t) => t.id as string);

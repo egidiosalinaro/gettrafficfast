@@ -76,7 +76,8 @@ function target(id: string, userId: string, businessId: string, over: Record<str
     qualify_angle: null,
     published_url: null,
     snoozed_until: null,
-    created_at: "2026-11-09T09:00:00.000Z",
+    // Found an hour ago: an open row older than its window is not To do (2026-12-06).
+    created_at: new Date(Date.now() - 3_600_000).toISOString(),
     ...over,
   };
 }

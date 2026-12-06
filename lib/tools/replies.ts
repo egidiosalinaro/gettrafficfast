@@ -367,13 +367,13 @@ export const listReplyInbox = defineTool({
   name: "list_reply_inbox",
   title: "List the reply inbox",
   description:
-    "The posts and threads worth answering for this site, best first, each with its drafts. Filter by status (open by default: qualified, drafted, needs_review, approved; archive: the Today screen's Archive tab), platform (x, reddit, …), topic, and aiCited (only pages a sampled AI answer cited); page with limit and offset. The inbox reads at most 200 targets per filter.",
+    "The posts and threads worth answering for this site, best first, each with its drafts. Filter by status (open by default: To do, the qualified, drafted, needs_review and approved rows still inside their window and not snoozed; archive: the Today screen's Archive tab), platform (x, reddit, …), topic, and aiCited (only pages a sampled AI answer cited); page with limit and offset. The inbox reads at most 200 targets per filter.",
   input: z.object({
     status: z
       .enum(["open", "all", "archive", ...TARGET_STATUSES])
       .default("open")
       .describe(
-        "open: what a person can still act on. published_manually: replies marked as posted. archive: skipped, filtered out, expired (open but past its window) and removed, as the Archive tab of Today lists them."
+        "open: To do on the Today screen, by its rule: what a person can answer now, not snoozed and not past its platform's window (an X post after 2 days); expired rows are in archive. published_manually: replies marked as posted. archive: skipped, filtered out, expired (open but past its window) and removed, as the Archive tab of Today lists them."
       ),
     platform: z.string().trim().min(1).max(40).optional(),
     topic: z.string().trim().min(1).max(200).optional(),

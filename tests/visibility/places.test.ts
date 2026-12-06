@@ -290,17 +290,17 @@ describe("the run's own last step", () => {
 describe("the inbox", () => {
   it("carries the sighting on the card's record and narrows to cited rows on request", async () => {
     const db = seed({
-      targets: [{ id: "t-plain", ...owned, surface: "x", kind: "post", external_id: "status:1", url: "https://x.com/a/status/1", title: "A post", status: "qualified", created_at: "2026-11-01" }],
+      targets: [{ id: "t-plain", ...owned, surface: "x", kind: "post", external_id: "status:1", url: "https://x.com/a/status/1", title: "A post", status: "qualified", created_at: "2026-11-09" }],
     });
     await run(db);
     const client = db as unknown as SupabaseClient;
 
-    const all = await loadInbox(client, "biz-1", { status: "open", surface: null, topic: null });
+    const all = await loadInbox(client, "biz-1", { status: "open", surface: null, topic: null, now: NOW });
     expect(all.targets).toHaveLength(3);
     expect(all.aiCitedOpen).toBe(2);
     expect(all.targets.find((t) => t.id === "t-plain")?.aiCitation).toBeNull();
 
-    const cited = await loadInbox(client, "biz-1", { status: "open", surface: null, topic: null, source: AI_CITED_FILTER });
+    const cited = await loadInbox(client, "biz-1", { status: "open", surface: null, topic: null, source: AI_CITED_FILTER, now: NOW });
     expect(cited.targets.map((t) => t.surface).sort()).toEqual(["reddit", "web"]);
     expect(cited.targets.every((t) => t.aiCitation?.prompts[0].query === "best ai seo tool")).toBe(true);
   });
