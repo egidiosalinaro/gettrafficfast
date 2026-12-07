@@ -168,7 +168,9 @@ Variables used only by the hosted service's own blog and marketing
 can stay unset. So can the public site's entity and recrawl variables
 (docs/BLOG.md): `NEXT_PUBLIC_FOUNDER_NAME` (the founder's full name on
 /about and in the Organization JSON-LD), `NEXT_PUBLIC_ORG_SAME_AS`
-(comma-separated URLs of your official profiles) and `INDEXNOW_KEY`
+(comma-separated URLs of your official profiles),
+`NEXT_PUBLIC_SOCIAL_X_URL` and `NEXT_PUBLIC_SOCIAL_LINKEDIN_URL` (the
+footer's X and LinkedIn icons) and `INDEXNOW_KEY`
 (8-128 characters of `a-z A-Z 0-9 -`; turns on IndexNow for your own
 public pages, read at build time). Unset, the name and profiles are left
 out and nothing is sent to IndexNow. The X close-trial variables (`X_CLOSE_TRIAL_*`) are gone:

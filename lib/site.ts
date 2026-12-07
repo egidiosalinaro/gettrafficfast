@@ -106,6 +106,15 @@ export function parseSameAs(value: string | undefined): string[] {
 export const ORG_SAME_AS: readonly string[] = parseSameAs(process.env.NEXT_PUBLIC_ORG_SAME_AS);
 
 /**
+ * The product's own social profiles, linked with their icons in the footer
+ * (NEXT_PUBLIC_SOCIAL_X_URL, NEXT_PUBLIC_SOCIAL_LINKEDIN_URL). Unset or not
+ * an http(s) URL, that icon is not shown.
+ */
+export const SOCIAL_X_URL: string | null = parseSameAs(process.env.NEXT_PUBLIC_SOCIAL_X_URL)[0] ?? null;
+
+export const SOCIAL_LINKEDIN_URL: string | null = parseSameAs(process.env.NEXT_PUBLIC_SOCIAL_LINKEDIN_URL)[0] ?? null;
+
+/**
  * This site's own webhook receiver. Customer sites store the shared secret as
  * GTF_WEBHOOK_SECRET; this repo uses BLOG_WEBHOOK_SECRET because it is both
  * the platform and the receiving site.

@@ -125,6 +125,7 @@ the code:
 | --- | --- | --- |
 | `NEXT_PUBLIC_FOUNDER_NAME` | `Organization.founder` (a `Person`) and the "Who makes it" line on `/about` | no `founder`; `/about` says "its maintainer" |
 | `NEXT_PUBLIC_ORG_SAME_AS` | `Organization.sameAs` and the "Official profiles" list on `/about`, comma-separated absolute URLs (`parseSameAs`, lib/site.ts: anything that is not an http(s) URL is dropped, duplicates once) | no `sameAs`, no list |
+| `NEXT_PUBLIC_SOCIAL_X_URL`, `NEXT_PUBLIC_SOCIAL_LINKEDIN_URL` | the X and LinkedIn icons in the footer of every public page (`SOCIAL_X_URL`, `SOCIAL_LINKEDIN_URL`, lib/site.ts), opened in a new tab with `rel="me noopener"` | that icon is not shown |
 
 `NEXT_PUBLIC_OPERATOR_NAME` stays what it was: the first name in the FAQ's
 "Who is behind this?". The founder is a separate variable because it is a
