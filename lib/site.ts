@@ -102,9 +102,6 @@ export function parseSameAs(value: string | undefined): string[] {
   return out;
 }
 
-/** The official profiles from NEXT_PUBLIC_ORG_SAME_AS; empty when unset. */
-export const ORG_SAME_AS: readonly string[] = parseSameAs(process.env.NEXT_PUBLIC_ORG_SAME_AS);
-
 /**
  * The product's own social profiles, linked with their icons in the footer
  * (NEXT_PUBLIC_SOCIAL_X_URL, NEXT_PUBLIC_SOCIAL_LINKEDIN_URL). Unset or not
@@ -113,6 +110,14 @@ export const ORG_SAME_AS: readonly string[] = parseSameAs(process.env.NEXT_PUBLI
 export const SOCIAL_X_URL: string | null = parseSameAs(process.env.NEXT_PUBLIC_SOCIAL_X_URL)[0] ?? null;
 
 export const SOCIAL_LINKEDIN_URL: string | null = parseSameAs(process.env.NEXT_PUBLIC_SOCIAL_LINKEDIN_URL)[0] ?? null;
+
+/**
+ * The official profiles: the footer's X and LinkedIn, then any other URL in
+ * NEXT_PUBLIC_ORG_SAME_AS, each once. Empty when none is set.
+ */
+export const ORG_SAME_AS: readonly string[] = parseSameAs(
+  [SOCIAL_X_URL, SOCIAL_LINKEDIN_URL, process.env.NEXT_PUBLIC_ORG_SAME_AS].filter(Boolean).join(","),
+);
 
 /**
  * This site's own webhook receiver. Customer sites store the shared secret as

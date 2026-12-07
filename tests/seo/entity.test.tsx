@@ -65,6 +65,27 @@ describe("Organization", () => {
     expect(unset.organizationJsonLd()).not.toHaveProperty("founder");
     expect(unset.organizationJsonLd()).not.toHaveProperty("sameAs");
   });
+
+  it("lists the footer's X and LinkedIn first, then NEXT_PUBLIC_ORG_SAME_AS, each once", async () => {
+    const x = "https://x.example/gtf-fictional";
+    const linkedin = "https://linkedin.example/company/gtf-fictional";
+    vi.stubEnv("NEXT_PUBLIC_SOCIAL_X_URL", x);
+    vi.stubEnv("NEXT_PUBLIC_SOCIAL_LINKEDIN_URL", linkedin);
+    vi.stubEnv("NEXT_PUBLIC_ORG_SAME_AS", `${linkedin},${x}`);
+    vi.resetModules();
+    const same = await import("@/lib/seo/json-ld");
+    expect(same.organizationJsonLd().sameAs).toEqual([x, linkedin]);
+
+    vi.stubEnv("NEXT_PUBLIC_ORG_SAME_AS", "https://code.example/gtf-fictional/app");
+    vi.resetModules();
+    const extra = await import("@/lib/seo/json-ld");
+    expect(extra.organizationJsonLd().sameAs).toEqual([x, linkedin, "https://code.example/gtf-fictional/app"]);
+
+    vi.stubEnv("NEXT_PUBLIC_ORG_SAME_AS", "");
+    vi.resetModules();
+    const socialOnly = await import("@/lib/seo/json-ld");
+    expect(socialOnly.organizationJsonLd().sameAs).toEqual([x, linkedin]);
+  });
 });
 
 describe("parseSameAs", () => {

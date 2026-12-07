@@ -124,8 +124,15 @@ the code:
 | Variable | Used for | Unset |
 | --- | --- | --- |
 | `NEXT_PUBLIC_FOUNDER_NAME` | `Organization.founder` (a `Person`) and the "Who makes it" line on `/about` | no `founder`; `/about` says "its maintainer" |
-| `NEXT_PUBLIC_ORG_SAME_AS` | `Organization.sameAs` and the "Official profiles" list on `/about`, comma-separated absolute URLs (`parseSameAs`, lib/site.ts: anything that is not an http(s) URL is dropped, duplicates once) | no `sameAs`, no list |
-| `NEXT_PUBLIC_SOCIAL_X_URL`, `NEXT_PUBLIC_SOCIAL_LINKEDIN_URL` | the X and LinkedIn icons in the footer of every public page (`SOCIAL_X_URL`, `SOCIAL_LINKEDIN_URL`, lib/site.ts), opened in a new tab with `rel="me noopener"` | that icon is not shown |
+| `NEXT_PUBLIC_ORG_SAME_AS` | extra profiles for `Organization.sameAs` and the "Official profiles" list on `/about`, comma-separated absolute URLs, after the footer's two (`ORG_SAME_AS`, lib/site.ts) | only the footer's profiles, if any |
+| `NEXT_PUBLIC_SOCIAL_X_URL`, `NEXT_PUBLIC_SOCIAL_LINKEDIN_URL` | the X and LinkedIn icons in the footer of every public page (`SOCIAL_X_URL`, `SOCIAL_LINKEDIN_URL`, lib/site.ts), opened in a new tab with `rel="me noopener"`, and the first two entries of `sameAs` and the `/about` list | that icon and that entry are not shown |
+
+`ORG_SAME_AS` is X, then LinkedIn, then `NEXT_PUBLIC_ORG_SAME_AS`, through
+`parseSameAs`: anything that is not an http(s) URL is dropped and a URL
+named twice appears once, so the footer and `sameAs` cannot disagree. With
+none of the three set there is no `sameAs` and no list. The hosted site
+sets only the two footer profiles (`NEXT_PUBLIC_ORG_SAME_AS` repeats them,
+which changes nothing): its `sameAs` is exactly its X and LinkedIn pages.
 
 `NEXT_PUBLIC_OPERATOR_NAME` stays what it was: the first name in the FAQ's
 "Who is behind this?". The founder is a separate variable because it is a
