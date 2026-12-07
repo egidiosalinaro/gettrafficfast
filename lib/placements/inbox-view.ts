@@ -166,20 +166,55 @@ export function undatedTooLong(row: ViewRow, now: number): boolean {
 }
 
 /**
- * A found thread past its freshness window: its stored `fresh_until`, or its
- * platform's "To reply" window (`REPLY_WINDOW_DAYS`), whichever ends first;
- * with no date to measure, found more than a week ago (`undatedTooLong`).
- * A display rule only: the row keeps its status and nothing is written, it
- * just leaves "To reply" for "Expired", where it can still be answered. A
- * post the person chose never expires: they picked it knowing its age. A
- * snoozed row is under Snoozed.
+ * The instant a found row leaves To do: its stored `fresh_until`, the end of
+ * its platform's "To reply" window counted from the post's date, or, with
+ * no date, a week after it was found (`undatedTooLong`), whichever comes
+ * first. Null when it never expires: not open, a post the person chose, or
+ * nothing to measure. The one deadline `isExpired` reads and the row says
+ * ("expires in 3h"), so a row never leaves To do without having said when.
+ */
+export function expiresAt(row: ViewRow): number | null {
+  if (!isOpen(row.status) || isMine(row)) return null;
+  const ends: number[] = [];
+  const days = replyWindowDays(row.surface, row.kind);
+  const posted = row.postedAt ? Date.parse(row.postedAt) : NaN;
+  if (days !== null && Number.isFinite(posted)) ends.push(posted + days * DAY_MS);
+  if (!Number.isFinite(posted) && !isEvergreenKind(row.kind)) {
+    const found = row.createdAt ? Date.parse(row.createdAt) : NaN;
+    if (Number.isFinite(found)) ends.push(found + UNDATED_GRACE_DAYS * DAY_MS);
+  }
+  const until = row.freshUntil ? Date.parse(row.freshUntil) : NaN;
+  if (Number.isFinite(until)) ends.push(until);
+  return ends.length ? Math.min(...ends) : null;
+}
+
+/**
+ * A found thread past its freshness window (`expiresAt`). A display rule
+ * only: the row keeps its status and nothing is written, it just leaves
+ * "To reply" for "Expired", where it can still be answered. A post the
+ * person chose never expires: they picked it knowing its age. A snoozed row
+ * is under Snoozed.
  */
 export function isExpired(row: ViewRow, now: number): boolean {
-  if (!isOpen(row.status) || isMine(row) || isSnoozed(row, now)) return false;
-  if (pastReplyWindow(row, now) || undatedTooLong(row, now)) return true;
-  if (!row.freshUntil) return false;
-  const until = new Date(row.freshUntil).getTime();
-  return Number.isFinite(until) && until < now;
+  if (isSnoozed(row, now)) return false;
+  const end = expiresAt(row);
+  return end !== null && end < now;
+}
+
+/** How far back "expired since yesterday" looks on Today: a day. */
+export const RECENTLY_EXPIRED_MS = DAY_MS;
+
+/**
+ * A row that was in To do and left it in the last day because its window
+ * ended (2026-12-08): what Today says under To do ("2 replies expired in the
+ * last 24 hours"), so a reply an agent listed in the morning does not vanish
+ * without a word. A row on a platform the site does not reply on was not in
+ * To do, so it is not counted.
+ */
+export function expiredRecently(row: ViewRow, now: number): boolean {
+  if (!isExpired(row, now) || isPlatformOff(row)) return false;
+  const end = expiresAt(row);
+  return end !== null && now - end <= RECENTLY_EXPIRED_MS;
 }
 
 /**

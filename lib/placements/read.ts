@@ -669,6 +669,24 @@ export function archiveIds(rows: readonly Row[], citations: Map<string, AiCitati
     .map((row) => row.id as string);
 }
 
+/**
+ * To do's rows (2026-12-08), picked like the Archive's: from every count row
+ * by the rule the count uses (`inView(…, "to_reply")`), in the inbox's order
+ * (`orderInbox`), at most `limit`, then read by id. Until then To do read the
+ * 200 newest open rows and filtered them, so on a site with 639 open rows,
+ * most of them expired X posts, the list held 48 rows while the count, over
+ * every row, said 80: the threads found weeks ago and still in their window
+ * were counted and never listed.
+ */
+export function toDoIds(rows: readonly Row[], citations: Map<string, AiCitation> | null, now: number, limit: number): string[] {
+  const candidates = rows
+    .map((row) => ({ ...viewRowOf(row, citations), id: row.id as string }))
+    .filter((row) => inView(row, "to_reply", now));
+  return orderInbox(candidates)
+    .slice(0, limit)
+    .map((row) => row.id);
+}
+
 async function readTargetsByIds(
   supabase: SupabaseClient,
   businessId: string,
@@ -856,30 +874,32 @@ export async function loadInbox(
   }
   const now = filter.now ?? new Date();
 
-  // The Archive (2026-11-14) is picked from every row by its rule, then
-  // read by id (`archiveIds`): the count rows are read first, and once.
-  const archive = filter.status === ARCHIVE_STATUS;
-  const counted = archive ? await readAllCountRows(supabase, businessId) : null;
-  const archiveSilenced = counted
-    ? platformUseOf(counted.data, citations, voice.excludedSurfaces, now.getTime()).silenced
+  // The Archive (2026-11-14) and To do (2026-12-08) are picked from every
+  // row by their rule, then read by id (`archiveIds`, `toDoIds`): the count
+  // rows are read first, and once, so the list is the rows the count counts.
+  const byRule = filter.status === ARCHIVE_STATUS || filter.status === "open";
+  // When the count rows cannot be read, To do falls back to the newest open
+  // rows, filtered by the same rule below: a shorter list, never a wrong one.
+  const counted = byRule ? await readAllCountRows(supabase, businessId) : null;
+  const usable = counted && !counted.error ? counted : null;
+  const ruleSilenced = usable
+    ? platformUseOf(usable.data, citations, voice.excludedSurfaces, now.getTime()).silenced
     : null;
-  const archived = counted
-    ? archiveIds(
-        counted.data
-          .map((row) => withPlatformOff(withRemoval(row, removals), archiveSilenced ?? new Set()))
-          .filter(
-            (row) =>
-              (!filter.surface || row.surface === filter.surface) &&
-              (!filter.topic || row.topic === filter.topic) &&
-              (filter.source !== AI_CITED_FILTER || Boolean(citations?.has(row.id as string)))
-          ),
-        citations,
-        now.getTime(),
-        INBOX_LIMIT
-      )
+  const ruleRows = usable
+    ? usable.data
+        .map((row) => withPlatformOff(withRemoval(row, removals), ruleSilenced ?? new Set()))
+        .filter(
+          (row) =>
+            (!filter.surface || row.surface === filter.surface) &&
+            (!filter.topic || row.topic === filter.topic) &&
+            (filter.source !== AI_CITED_FILTER || Boolean(citations?.has(row.id as string)))
+        )
     : null;
-  const targetRead = archived ? readTargetsByIds(supabase, businessId, archived) : query;
-  const mineRead = archived ? Promise.resolve({ data: [] as Row[] }) : mineQuery;
+  const picked = ruleRows
+    ? (filter.status === ARCHIVE_STATUS ? archiveIds : toDoIds)(ruleRows, citations, now.getTime(), INBOX_LIMIT)
+    : null;
+  const targetRead = picked ? readTargetsByIds(supabase, businessId, picked) : query;
+  const mineRead = picked ? Promise.resolve({ data: [] as Row[] }) : mineQuery;
 
   const include = [...new Set((filter.include ?? []).filter((id) => UUID.test(id)))].slice(0, MAX_INCLUDE);
   const includeQuery = include.length

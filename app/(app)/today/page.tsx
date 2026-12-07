@@ -72,6 +72,7 @@ import { Toast, useToast } from "@/components/placements/toast";
 import { MoreMenu, Problem, TWO_PANES, useMediaQuery } from "@/components/placements/ui";
 import { cn } from "@/lib/utils";
 import { emptyTodoText } from "@/lib/today/gtf-day";
+import { ExpiredNote, OtherSitesNote, type OtherSite } from "@/components/today/day-notes";
 
 /**
  * Today (`/today`, 2026-11-14): the first screen of the day, Overview and
@@ -116,6 +117,17 @@ interface ScreenResponse {
   postOfTheDay?: PostOfTheDayData | null;
   /** What GTF did today and does next (lib/today/gtf-day.ts), said under an empty To do. */
   gtfToday?: { line: string; next: string | null };
+  /** Replies whose window ended in the last day: said under To do, never gone without a word. */
+  expired?: { recent: number; line: string | null } | null;
+  site?: { id: string; name: string; domain: string | null } | null;
+  /** The account's other sites with their To do counts: where else replies wait. */
+  otherSites?: OtherSite[];
+}
+
+interface DayNotes {
+  expiredLine: string | null;
+  site: string | null;
+  otherSites: OtherSite[];
 }
 
 const POLL_MS = 5_000;
@@ -184,6 +196,7 @@ export default function TodayPage() {
   const [alsoToday, setAlsoToday] = useState<AlsoTodayItem[] | null>(null);
   const [postOfTheDay, setPostOfTheDay] = useState<PostOfTheDayData | null>(null);
   const [gtfToday, setGtfToday] = useState<{ line: string; next: string | null } | null>(null);
+  const [dayNotes, setDayNotes] = useState<DayNotes | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   // True while a different list is being fetched: the old one stays visible, dimmed.
   const [refreshing, setRefreshing] = useState(false);
@@ -273,10 +286,20 @@ export default function TodayPage() {
       setAlsoToday(response.ok && Array.isArray(payload.alsoToday) ? payload.alsoToday : null);
       setPostOfTheDay(response.ok && payload.postOfTheDay && Array.isArray(payload.postOfTheDay.drafts) ? payload.postOfTheDay : null);
       setGtfToday(response.ok && payload.gtfToday && typeof payload.gtfToday.line === "string" ? payload.gtfToday : null);
+      setDayNotes(
+        response.ok
+          ? {
+              expiredLine: payload.expired?.line ?? null,
+              site: payload.site?.name ?? null,
+              otherSites: Array.isArray(payload.otherSites) ? payload.otherSites : [],
+            }
+          : null
+      );
     } catch {
       setAlsoToday(null);
       setPostOfTheDay(null);
       setGtfToday(null);
+      setDayNotes(null);
     }
   }, []);
 
@@ -1300,6 +1323,8 @@ export default function TodayPage() {
           />
         )}
 
+        {dayNotes && <OtherSitesNote sites={dayNotes.otherSites} current={dayNotes.site} />}
+
         <div className="flex items-center gap-2">
           <ViewTabs
             value={filters.tab}
@@ -1358,6 +1383,10 @@ export default function TodayPage() {
             report={addReport}
             onAdd={(links, over) => void addPosts(links, over)}
           />
+        )}
+
+        {tab === "todo" && !data.view.aiCited && (
+          <ExpiredNote line={dayNotes?.expiredLine} onOpenArchive={() => changeFilters({ tab: "archive", aiCited: false })} />
         )}
 
         {error && (

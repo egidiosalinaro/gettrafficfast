@@ -248,7 +248,16 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             what it does next. Posted is the replies you posted, with their
             link and their numbers on X. Archive is what you set aside, and you can bring it back. A post past the
             time a reply still matters leaves To do for Archive by itself: an X post after two days, a LinkedIn post
-            after two weeks. Your agent&apos;s To do (list_reply_inbox) follows the same rule.
+            after two weeks. A row says when that comes within a day (&quot;expires in 3h&quot;), and To do says how many
+            left it in the last 24 hours, so nothing disappears without a word; they can still be answered from
+            Archive. Your agent&apos;s To do (list_reply_inbox) is the same list as the screen&apos;s, row for row, and
+            get_today returns the same count (expired).
+          </li>
+          <li>
+            <Strong>Several sites.</Strong> Today shows the site chosen in the site menu. When another of your sites has
+            replies waiting, Today says how many, with a button that switches to it. Your agent&apos;s get_today names
+            the site it read (site) and the others with their To do (otherSites), so the agent and the screen never talk
+            about different sites without saying so.
           </li>
           <li>
             <Strong>Where you reply.</Strong> In <Place>Settings → Voice and facts</Place>, turn off a platform you never

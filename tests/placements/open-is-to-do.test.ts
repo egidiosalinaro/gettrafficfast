@@ -63,6 +63,39 @@ describe("list_reply_inbox open is To do", () => {
     expect(inbox.viewCounts?.to_reply).toBe(2);
   });
 
+  it("lists every row the To do count counts, past the 200 newest open rows (2026-12-08)", async () => {
+    // 210 X posts found this morning, all past their window, and one forum
+    // thread found a month ago that is still inside its 60 days. Until then
+    // To do read the 200 newest open rows and filtered them: the count said
+    // 2 and the list held 1.
+    const expired = Array.from({ length: 210 }, (_, i) =>
+      target(`late-${String(i).padStart(3, "0")}`, { posted_at: daysAgo(3), fresh_until: daysAgo(2), created_at: daysAgo(0.1) })
+    );
+    const forum = target("forum", {
+      surface: "devto",
+      kind: "thread",
+      external_id: "devto:forum",
+      url: "https://dev.to/someone/forum",
+      posted_at: daysAgo(30),
+      fresh_until: null,
+      created_at: daysAgo(30),
+      status: "qualified",
+    });
+    const fresh = target("fresh-x", { posted_at: daysAgo(1), fresh_until: daysAgo(0) });
+    // A reply posted on X: the site replies there, so X is not quiet.
+    const posted = target("posted-x", { status: "published_manually", published_at: daysAgo(1) });
+    const big = new FakeSupabase({
+      businesses: [{ id: "biz-1", user_id: "user-1", name: "Parcelwise", website_url: "https://parcelwise.test", voice_settings: {} }],
+      placement_targets: [...expired, forum, fresh, posted],
+      placements: [],
+      jobs: [],
+      aeo_queries: [],
+    });
+    const inbox = await loadInbox(big as unknown as SupabaseClient, "biz-1", { status: "open", surface: null, topic: null, now: NOW });
+    expect(inbox.targets.map((t) => t.id)).toEqual(["fresh-x", "forum"]);
+    expect(inbox.viewCounts?.to_reply).toBe(inbox.targets.length);
+  });
+
   it("finds the expired rows in the Archive, still answerable there", async () => {
     const inbox = await loadInbox(db() as unknown as SupabaseClient, "biz-1", { status: "archive", surface: null, topic: null, now: NOW });
     expect(inbox.targets.map((t) => t.id).sort()).toEqual(["stale-li", "stale-x", "stale-x-no-fresh"]);

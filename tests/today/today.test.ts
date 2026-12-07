@@ -156,6 +156,46 @@ describe("loadTodayScreen", () => {
     expect(screen.progress.links).toBeNull();
     expect(screen.progress.goal).toBeNull();
     expect(screen.counts).toEqual({ todo: 0, posted: 0, archive: 0 });
+    expect(screen.expired).toEqual({ recent: 0, line: null });
+  });
+
+  it("names its site and says how many replies wait on the account's other sites (2026-12-08)", async () => {
+    const db = seed();
+    db.tables.placement_targets.push(target({ business_id: SITE_B }), target({ business_id: SITE_B, status: "drafted" }));
+    const sites = [
+      { id: SITE_A, name: "Acme", website_url: "https://acme.test" },
+      { id: SITE_B, name: "Bravo", website_url: "https://www.bravo.test" },
+    ];
+    const screen = await loadTodayScreen(db as unknown as SupabaseClient, SITE_A, { admin: () => db as unknown as SupabaseClient, now: NOW, sites });
+    expect(screen.site).toEqual({ id: SITE_A, name: "Acme", domain: "acme.test" });
+    expect(screen.otherSites).toEqual([{ id: SITE_B, name: "Bravo", domain: "bravo.test", todo: 2 }]);
+    // Without the sites, it names none rather than guess.
+    const bare = await loadTodayScreen(db as unknown as SupabaseClient, SITE_A, { admin: () => db as unknown as SupabaseClient, now: NOW });
+    expect(bare.site).toBeNull();
+    expect(bare.otherSites).toEqual([]);
+  });
+
+  it("says the replies whose window ended in the last day, instead of letting them vanish (2026-12-08)", async () => {
+    const hoursAgo = (h: number) => ago(h * 60);
+    const db = new FakeSupabase({
+      businesses: businesses({ aboutYou: FRESH }),
+      placement_targets: [
+        // An X post 51 hours old: its 2 days ended 3 hours ago.
+        target({ status: "drafted", posted_at: hoursAgo(51), created_at: hoursAgo(50) }),
+        // Ended 4 days ago: long in the Archive, not news today.
+        target({ status: "drafted", posted_at: hoursAgo(144), created_at: hoursAgo(140) }),
+        // Still open: 10 hours old.
+        target({ status: "drafted", posted_at: hoursAgo(10) }),
+      ],
+      placements: [],
+      articles: [],
+    });
+    const screen = await loadTodayScreen(db as unknown as SupabaseClient, SITE_A, { admin: () => db as unknown as SupabaseClient, now: NOW });
+    expect(screen.counts).toEqual({ todo: 1, posted: 0, archive: 2 });
+    expect(screen.expired).toEqual({
+      recent: 1,
+      line: "1 reply expired in the last 24 hours: its reply window ended. It is in Archive, still answerable there.",
+    });
   });
 });
 
@@ -185,5 +225,16 @@ describe("get_today", () => {
     if (!run.ok) return;
     const output = run.output as { alsoToday: Array<{ id: string }> };
     expect(output.alsoToday.map((i) => i.id)).not.toContain(`reply:${uuid("e", 90)}`);
+  });
+
+  it("names the site it read and never shows a site the key cannot reach", async () => {
+    const db = seed();
+    const run = await runTool(apiCaller(db), "get_today", {});
+    expect(run.ok).toBe(true);
+    if (!run.ok) return;
+    const output = run.output as { site: { id: string; name: string } | null; otherSites: unknown[] };
+    expect(output.site).toMatchObject({ id: SITE_A, name: "Acme" });
+    // The key is for site A only: site B is the account's, but not this key's.
+    expect(output.otherSites).toEqual([]);
   });
 });

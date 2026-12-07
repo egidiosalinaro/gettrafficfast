@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { LINK_SEARCH_OUTCOMES } from "@/lib/placements/reply-link";
 import { loadTodayScreen } from "@/lib/today/read";
+import { listBusinesses } from "@/lib/tenancy";
 import { PostOfTheDay } from "@/lib/x-posts/store";
 import { defineTool } from "./tool";
 
@@ -11,6 +12,7 @@ import { defineTool } from "./tool";
  */
 
 const Tools = z.array(z.string()).describe("The tools that resolve it, the free one first.");
+const Site = z.object({ id: z.string(), name: z.string(), domain: z.string().nullable() });
 const Href = z.string().describe("Where the screen resolves it.");
 
 const AlsoTodayItem = z.discriminatedUnion("kind", [
@@ -60,7 +62,7 @@ export const getToday = defineTool({
   name: "get_today",
   title: "Get Today",
   description:
-    "The Today screen, the first of the day: progress (replies marked as posted today in timeZone, the daily goal, and where their links stand: how many saved, found on X by GTF, still looked for on X, to paste), counts (rows in each tab: todo = open to reply now, posted = posted and still up, archive = skipped, filtered out, expired, removed; list them with list_reply_inbox status open, published_manually or archive), and alsoToday: what else needs a gesture today, each with the tools that resolve it and where the screen does. Kinds: fact_stale (a dated About you sentence over 30 days old: confirm_about_you_fact or update_voice_settings), reply_link (a reply on X whose link GTF stopped looking for: set_reply_link), article_push (a Push page 3 proposal to apply on the site: resolve_article_push). No article held or failed is listed: its production job repairs it or skips its day, and get_content shows it. Empty when there is nothing. postOfTheDay: the day's post drafts for the site's own X account (GTF never posts them on its own). gtfToday: what GTF did today (articles published, overlapping pages fixed, post drafts made, conversations found) and what it does next (the next search on X, the next article), with the screen's line and next: what to say when To do is empty. Reads only; no model, no paid API.",
+    "The Today screen, the first of the day: progress (replies marked as posted today in timeZone, the daily goal, and where their links stand: how many saved, found on X by GTF, still looked for on X, to paste), counts (rows in each tab: todo = open to reply now, posted = posted and still up, archive = skipped, filtered out, expired, removed; list them with list_reply_inbox status open, published_manually or archive), and alsoToday: what else needs a gesture today, each with the tools that resolve it and where the screen does. Kinds: fact_stale (a dated About you sentence over 30 days old: confirm_about_you_fact or update_voice_settings), reply_link (a reply on X whose link GTF stopped looking for: set_reply_link), article_push (a Push page 3 proposal to apply on the site: resolve_article_push). No article held or failed is listed: its production job repairs it or skips its day, and get_content shows it. Empty when there is nothing. postOfTheDay: the day's post drafts for the site's own X account (GTF never posts them on its own). gtfToday: what GTF did today (articles published, overlapping pages fixed, post drafts made, conversations found) and what it does next (the next search on X, the next article), with the screen's line and next: what to say when To do is empty. expired: the replies whose window ended in the last 24 hours (in archive), so a reply listed earlier is said to have expired, not silently missing. site: which site this is; otherSites: this connection's other sites with their To do counts. Reads only; no model, no paid API.",
   input: z.object({
     timeZone: z
       .string()
@@ -111,11 +113,27 @@ export const getToday = defineTool({
     postOfTheDay: PostOfTheDay.nullable().describe(
       "Post of the day: the posts GTF drafted for the site's own X account, waiting for post_on_x with postDraftId (ask first), edit_x_post_draft or skip_x_post_draft; note says why there is none today. Empty without a connected X account. Null when they could not be read."
     ),
+    expired: z
+      .object({
+        recent: z.number().describe("Replies that left To do in the last 24 hours because their window ended (an X post after 2 days); they are in archive, still answerable."),
+        line: z.string().nullable().describe("What the screen says under To do; null when recent is 0."),
+      })
+      .nullable()
+      .describe("Null when the rows could not be read (unknown, not zero)."),
+    site: Site.nullable().describe("The site this answer is about: name it to the person, the web app shows the site chosen in its site picker."),
+    otherSites: z
+      .array(Site.extend({ todo: z.number().nullable().describe("Replies waiting in that site's To do; null when not counted.") }))
+      .describe("This connection's other sites, oldest first (at most 4): when one has replies waiting, say so, and work on it with the site argument."),
   }),
   scope: "read",
   paid: false,
   async handler(ctx, input) {
-    return loadTodayScreen(ctx.client, ctx.businessId, { admin: ctx.admin, timeZone: input.timeZone ?? null });
+    const owned = await listBusinesses(ctx.client, ctx.userId);
+    return loadTodayScreen(ctx.client, ctx.businessId, {
+      admin: ctx.admin,
+      timeZone: input.timeZone ?? null,
+      sites: owned.filter((site) => ctx.caller.businessIds.includes(site.id)),
+    });
   },
 });
 

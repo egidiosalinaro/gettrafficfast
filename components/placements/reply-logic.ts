@@ -1,7 +1,7 @@
 import type { AuditCheck } from "@/lib/placements/audit";
 import { FeedbackReason } from "@/lib/placements/feedback";
 import type { PlacementDraftRecord, PlacementTargetRecord } from "@/lib/placements/read";
-import { isExpired, isMine, isSnoozed } from "@/lib/placements/inbox-view";
+import { expiresAt, isExpired, isMine, isSnoozed, RECENTLY_EXPIRED_MS } from "@/lib/placements/inbox-view";
 import { isRemoved } from "@/lib/placements/removed";
 import { surfaceLabel } from "@/lib/placements/surfaces";
 import type { DraftFailureKind } from "@/lib/placements/draft-progress";
@@ -558,7 +558,23 @@ export function rowMeta(
   if (foundAt) parts.push(foundAt);
   if (isSnoozed(target, now)) parts.push(`snoozed until ${when(target.snoozedUntil)}`);
   else if (isExpired(target, now)) parts.push("expired");
+  else {
+    const soon = expiresInLabel(target, now);
+    if (soon) parts.push(soon);
+  }
   return parts.join(" · ");
+}
+
+/**
+ * "expires in 3h" on a found row whose window ends within a day
+ * (`expiresAt`, 2026-12-08), so an X post does not leave To do unannounced.
+ * Empty when it never expires or ends later.
+ */
+export function expiresInLabel(target: Parameters<typeof expiresAt>[0], now: number): string {
+  const end = expiresAt(target);
+  if (end === null || end <= now || end - now > RECENTLY_EXPIRED_MS) return "";
+  const minutes = Math.max(1, Math.round((end - now) / 60_000));
+  return minutes < 60 ? `expires in ${minutes}m` : `expires in ${Math.round(minutes / 60)}h`;
 }
 
 /**

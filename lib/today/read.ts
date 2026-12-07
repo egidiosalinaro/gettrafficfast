@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { todayViewCounts, viewCounts, type TodayViewId } from "@/lib/placements/inbox-view";
+import { expiredRecently, todayViewCounts, viewCounts, type TodayViewId } from "@/lib/placements/inbox-view";
+import { businessHostname, businessLabel } from "@/lib/domain/business-display";
+import type { BusinessSummary } from "@/lib/tenancy";
 import {
   loadAiCitations,
   loadToday,
@@ -33,6 +35,10 @@ import { alsoTodayItems, type AlsoTodayItem, type PushProposal } from "./also-to
  * - `postOfTheDay`: the post drafts of the site's own on X waiting for Post
  *   on X, Edit or Skip, or why there is none today (docs/X_POSTS.md).
  * - `gtfToday`: what GTF did today and does next (./gtf-day.ts).
+ * - `expired`: the replies whose window ended in the last day, said under
+ *   To do so nothing an agent listed this morning vanishes without a word.
+ * - `site` and `otherSites`: which site this is, and how many replies wait
+ *   in To do on the caller's other sites, with the switch to them.
  *
  * Through the caller's client: RLS is the access control, `business_id`
  * the scope. Nothing here calls a model or a paid API. Whether GTF looks for
@@ -59,6 +65,22 @@ export interface TodayScreen {
    * could not be read.
    */
   gtfToday: GtfDay;
+  /** Null when the rows could not be read: unknown, not zero. */
+  expired: { recent: number; line: string | null } | null;
+  /** The site this screen is about; null when the caller's sites were not given. */
+  site: TodaySite | null;
+  /** The caller's other sites, oldest first, with how many replies wait in their To do (null: not counted). */
+  otherSites: TodayOtherSite[];
+}
+
+export interface TodaySite {
+  id: string;
+  name: string;
+  domain: string | null;
+}
+
+export interface TodayOtherSite extends TodaySite {
+  todo: number | null;
 }
 
 type Row = Record<string, unknown>;
@@ -127,20 +149,59 @@ async function loadTabCounts(
   supabase: SupabaseClient,
   businessId: string,
   now: Date
-): Promise<{ counts: Record<TodayViewId, number> | null; silenced: Set<string> }> {
+): Promise<{ counts: Record<TodayViewId, number> | null; expired: number | null; silenced: Set<string> }> {
   const [counted, removals, citations, business] = await Promise.all([
     readAllCountRows(supabase, businessId),
     loadRemovals(supabase, businessId),
     loadAiCitations(supabase, businessId),
     supabase.from("businesses").select("voice_settings").eq("id", businessId).maybeSingle(),
   ]);
-  if (counted.error) return { counts: null, silenced: new Set() };
+  if (counted.error) return { counts: null, expired: null, silenced: new Set() };
   // A platform the site does not reply on is not To do (2026-12-06): the
   // rule the inbox lists with (`platformUseOf`).
   const excluded = parseVoiceSettings((business.data as { voice_settings?: unknown } | null)?.voice_settings).excludedSurfaces;
   const { silenced } = platformUseOf(counted.data, citations, excluded, now.getTime());
   const rows = counted.data.map((row) => viewRowOf(withPlatformOff(withRemoval(row, removals), silenced), citations));
-  return { counts: todayViewCounts(viewCounts(rows, now.getTime())), silenced };
+  return {
+    counts: todayViewCounts(viewCounts(rows, now.getTime())),
+    expired: rows.filter((row) => expiredRecently(row, now.getTime())).length,
+    silenced,
+  };
+}
+
+/** "2 replies expired in the last 24 hours…": what Today says under To do; null with none. */
+export function expiredLine(count: number | null): string | null {
+  if (!count) return null;
+  const replies = count === 1 ? "1 reply" : `${count} replies`;
+  return `${replies} expired in the last 24 hours: ${count === 1 ? "its" : "their"} reply window ended. ${count === 1 ? "It is" : "They are"} in Archive, still answerable there.`;
+}
+
+/** At most this many other sites are counted for "GetTrafficFast has 80 to do". */
+const OTHER_SITES_MAX = 4;
+
+function siteOf(business: BusinessSummary): TodaySite {
+  return { id: business.id, name: businessLabel(business), domain: businessHostname(business.website_url) };
+}
+
+/**
+ * The caller's other sites with their To do counts, by the same rule as this
+ * one's (2026-12-08). The owner ran his day through an agent on one site
+ * while the screen had the other selected, and saw none of it: the screen
+ * and the agent each say which site they read, and where else replies wait.
+ */
+async function loadOtherSites(
+  supabase: SupabaseClient,
+  businessId: string,
+  sites: readonly BusinessSummary[],
+  now: Date
+): Promise<TodayOtherSite[]> {
+  const others = sites.filter((site) => site.id !== businessId).slice(0, OTHER_SITES_MAX);
+  return Promise.all(
+    others.map(async (site) => {
+      const { counts } = await loadTabCounts(supabase, site.id, now);
+      return { ...siteOf(site), todo: counts ? counts.todo : null };
+    })
+  );
 }
 
 export async function loadTodayScreen(
@@ -151,17 +212,22 @@ export async function loadTodayScreen(
     admin: () => SupabaseClient;
     timeZone?: string | null;
     now?: Date;
+    /** The sites the caller may act on (this one among them): what `site` and `otherSites` are read from. */
+    sites?: readonly BusinessSummary[];
   }
 ): Promise<TodayScreen> {
   const now = options.now ?? new Date();
-  const [today, { counts, silenced }, unlinked, business, pushes, postOfTheDay] = await Promise.all([
+  const sites = options.sites ?? [];
+  const [today, { counts, expired, silenced }, unlinked, business, pushes, postOfTheDay, otherSites] = await Promise.all([
     loadToday(supabase, businessId, { timeZone: options.timeZone, now }),
     loadTabCounts(supabase, businessId, now),
     loadUnlinkedReplies(supabase, businessId, now),
     supabase.from("businesses").select("voice_settings").eq("id", businessId).maybeSingle(),
     loadPushProposals(supabase, businessId),
     loadPostOfTheDay(supabase, businessId, now),
+    loadOtherSites(supabase, businessId, sites, now),
   ]);
+  const current = sites.find((site) => site.id === businessId);
 
   // "GTF is looking" only when a reply of today could be looked for and the finder is on.
   const couldLook = (today.replies ?? []).some(
@@ -197,5 +263,8 @@ export async function loadTodayScreen(
     }),
     postOfTheDay,
     gtfToday,
+    expired: expired === null ? null : { recent: expired, line: expiredLine(expired) },
+    site: current ? siteOf(current) : null,
+    otherSites,
   };
 }

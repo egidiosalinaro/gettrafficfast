@@ -18,6 +18,7 @@ import {
   copyThenOpen,
   correctThenApply,
   declineReason,
+  expiresInLabel,
   fixIt,
   isAdvisoryCheck,
   noteProblem,
@@ -223,6 +224,16 @@ describe("a row of the queue", () => {
     expect(rowMeta(reddit({ freshUntil: ago(1) }), NOW)).toContain("expired");
     expect(rowMeta(reddit({ snoozedUntil: new Date(NOW + 6 * 86_400_000).toISOString() }), NOW)).toContain("snoozed until Nov 16");
     expect(rowMeta(target({ status: "published_manually", publishedAt: ago(20) }), NOW)).toBe("X · @asker · posted 20h");
+  });
+
+  it("says when a found row leaves To do within a day, so it never vanishes unannounced (2026-12-08)", () => {
+    // Its stored window ends in 5 hours.
+    expect(rowMeta(reddit({ freshUntil: new Date(NOW + 5 * 3_600_000).toISOString() }), NOW)).toContain("expires in 5h");
+    expect(expiresInLabel(reddit({ freshUntil: new Date(NOW + 20 * 60_000).toISOString() }), NOW)).toBe("expires in 20m");
+    // Two days left, gone already, or a post the person chose: nothing said.
+    expect(expiresInLabel(reddit({ freshUntil: new Date(NOW + 48 * 3_600_000).toISOString() }), NOW)).toBe("");
+    expect(expiresInLabel(reddit({ freshUntil: ago(1) }), NOW)).toBe("");
+    expect(expiresInLabel(reddit({ foundVia: "manual", freshUntil: new Date(NOW + 3_600_000).toISOString() }), NOW)).toBe("");
   });
 
   it("shows the person's own reply once it is posted, so they can tell which reply it is", () => {

@@ -177,6 +177,26 @@ An undated row is judged against the per-platform reply windows
   window, led an agent's To do. Since then `open` is To do, by the same
   rule (rows asked for by id with `include` are still returned as asked).
   Test: `tests/placements/open-is-to-do.test.ts`.
+- **One moment a row leaves To do, `expiresAt`** (2026-12-08): the first
+  of its stored `fresh_until`, its post date plus its platform's window,
+  and (undated, not a repository) a week after it was found; null for a
+  post the person chose or a closed row. `isExpired` is `expiresAt` in the
+  past, unless snoozed. Three readers use it so nothing vanishes unsaid:
+  a row whose window ends within a day says "expires in 5h"
+  (`expiresInLabel`, `rowMeta`); To do says how many left it in the last
+  24 hours, on platforms the site replies on (`expiredRecently`,
+  `expiredLine`; `get_today` `expired`), with a See Archive button, where
+  they are still answerable.
+- **To do is picked from every row, by its rule** (2026-12-08): `loadInbox`
+  with `status: "open"` reads the count rows (`readAllCountRows`, every
+  row the counts read), keeps those `inView(…, "to_reply")`, orders them
+  as To do does (`toDoIds`) and reads those ids, as the Archive does
+  (`archiveIds`). Before, it read the 200 newest open rows and filtered
+  them, so expired X posts found recently pushed older live rows (a forum
+  thread answerable for 60 days) out of the list while the count, over
+  every row, still counted them: one site's To do said 80 and listed 48.
+  A count read that fails falls back to the old query, a shorter list,
+  never an error. Test: `tests/placements/open-is-to-do.test.ts`.
 
 ### Where you reply (2026-12-06)
 
@@ -745,6 +765,16 @@ Replies queue (`/placements`, `components/placements/`).
   the person added ("Yours") and the platform's finds ("Found for you").
 - **A progress card**: replies marked as posted today against the daily
   goal, in the person's time zone (`postedToday`, `dayIn`).
+- **Today names its site** (2026-12-08, `components/today/day-notes.tsx`):
+  when another of the person's sites has replies in To do, a line under the
+  progress card says "This is Acme. Bravo has 5 replies to do." with a
+  Switch to Bravo button (`POST /api/business/select`, the site menu's
+  route). `get_today` returns `site` and `otherSites` (at most 4, each with
+  its To do count by `viewCounts`, null when unreadable; only the sites the
+  credential reaches), and `daily_routine` names the site and offers the
+  others. The case: Run my day, on one site, listed five drafts the screen
+  did not show, because the screen was on the account's other site; neither
+  said which site it was reading.
 - **An empty To do says what GTF did today** (2026-12-06,
   `lib/today/gtf-day.ts`): "Nothing left to reply to." is followed by one
   sentence of what GTF did today (articles of today's calendar day

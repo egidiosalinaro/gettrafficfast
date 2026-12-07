@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   INBOX_VIEWS,
   addedToast,
+  expiredRecently,
+  expiresAt,
   groupOf,
   inView,
   isExpired,
@@ -267,5 +269,32 @@ describe("the daily count", () => {
     expect(VoiceSettings.safeParse({ dailyReplyGoal: 2.5 }).success).toBe(false);
     expect(VoiceSettings.safeParse({ dailyReplyGoal: 500 }).success).toBe(false);
     expect(VoiceSettings.safeParse({ dailyReplyGoal: null }).success).toBe(true);
+  });
+});
+
+describe("when a found row leaves To do (2026-12-08)", () => {
+  const xPost = (over: Partial<ViewRow> = {}) =>
+    row({ surface: "x", kind: "post", foundVia: "x_search", postedAt: hours(-30), freshUntil: hours(-6), ...over });
+
+  it("is the first of its stored window, its platform's window and the undated week, and isExpired reads it", () => {
+    // Posted 30 hours ago, stored window ended 6 hours ago: the stored one is first.
+    expect(expiresAt(xPost())).toBe(Date.parse(hours(-6)));
+    // No stored window: the post's date plus X's 2 days.
+    expect(expiresAt(xPost({ freshUntil: null }))).toBe(Date.parse(hours(18)));
+    expect(isExpired(xPost({ freshUntil: null }), NOW)).toBe(false);
+    // No date: a week after it was found.
+    expect(expiresAt(xPost({ postedAt: null, freshUntil: null, createdAt: hours(-24) }))).toBe(Date.parse(hours(6 * 24)));
+    // Never: a post the person chose, a posted reply, a repository with nothing stored.
+    expect(expiresAt(xPost({ foundVia: "manual" }))).toBeNull();
+    expect(expiresAt(xPost({ status: "published_manually" }))).toBeNull();
+    expect(expiresAt(row({ surface: "github", kind: "repository", postedAt: null, createdAt: hours(-24 * 40) }))).toBeNull();
+  });
+
+  it("counts a row as expired recently for a day after its window ended, and not on a platform the site does not reply on", () => {
+    expect(expiredRecently(xPost(), NOW)).toBe(true);
+    expect(expiredRecently(xPost({ freshUntil: hours(-25) }), NOW)).toBe(false);
+    expect(expiredRecently(xPost({ freshUntil: hours(2) }), NOW)).toBe(false);
+    expect(expiredRecently(xPost({ platformOff: true }), NOW)).toBe(false);
+    expect(expiredRecently(xPost({ foundVia: "manual" }), NOW)).toBe(false);
   });
 });
