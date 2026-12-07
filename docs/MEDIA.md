@@ -15,10 +15,13 @@ canonical article (validated, audited)
   → scene check            abstract vocabulary and text-bearing surfaces rejected in code,
                            and a scene that shares no concept with the article (2026-11-12),
                            and a scene that breaks the custom style's "no X" (2026-12-06);
-                           one re-ask; still failing = not rendered, an off-topic hero = the
-                           fixed desk scene (lib/media/scene-check.ts)
+                           one re-ask that says per slot what to change; still failing = not
+                           rendered, an off-topic hero = the fixed desk scene when the style
+                           allows it (lib/media/scene-check.ts)
   → composeImagePrompt     the look, applied deterministically in code, coherent with the subject
   → image provider         renders (Google | OpenAI — lib/providers/images)
+  → title card             no hero rendered, for any reason but "no provider": the title on the
+                           business's colours, drawn in code (lib/media/title-card.tsx, 2026-12-08)
   → encodeForWeb           at most 1600 px wide, WebP q80, measured (lib/media/encode.ts)
   → storage                article-media bucket + media_assets ledger (width, height, bytes)
   → embedInlineImages      <figure> at the end of its section (tree op), width/height, lazy
@@ -194,8 +197,8 @@ What is true since:
   any refused scene, then dropped and reported (`brief_rejected`).
 - **The fixed desk scene is not used when the style forbids what it
   shows.** A hero still off-topic after the second ask is then refused, not
-  drawn against the style: a missing image the owner is told about is
-  better than the stock picture they excluded.
+  drawn against the style. Until 2026-12-08 that left the article with no
+  featured image; since, the title card stands in (below).
 - **What a custom style asks for is allowed in its scenes.** A style that
   asks for abstract motifs, nodes, charts or interface shapes lifts those
   labels of the scene check for its own scenes (the rest of the check still
@@ -213,12 +216,64 @@ and the public docs say so.
 Tests: `tests/media/style-constraints.test.ts`,
 `tests/agents/image-brief.test.ts` ("the scene follows the chosen look").
 
+## Never without a featured image (2026-12-08)
+
+The case: the day after the look was added, the same site's article, a
+comparison of email tools by cost, went to its blog with no image at all,
+and the blog showed an empty slot. The step output had it:
+both scenes the model wrote were the style's motifs alone ("stacked frosted
+glass panels … a single electric blue accent", "abstract automation flow
+nodes"), sharing no word with the title or the keyword, so the relevance
+check refused them twice; the desk scene was forbidden by the style; nothing
+else stood behind the hero. No provider was called, nothing failed, and
+`brief_rejected` alerted nobody. The Gemini image account was paying (other
+sites rendered that day), and provider selection had not changed.
+
+What is true since:
+
+- **The first ask is grounded in the article.** The rule line names the
+  words a scene must use (`topicWords`: the title's and keyword's content
+  words, one per concept), and a custom look is told its motifs carry the
+  article's subject and never replace it. Image-brief version 8.
+- **The second ask changes the scene by the reason.** Each refused slot is
+  listed with its problems and a `change:` for each one (`retryChanges`):
+  off-topic names the words again (an inline slot adds its heading's), with
+  "drawn with the look's motifs, never the motifs alone" for a custom look;
+  a style rule says to remove what it forbids; abstract vocabulary or a
+  written surface is to be replaced by a physical object of the article's
+  situation. Still one retry, never a loop.
+- **The floor is the title card.** When no hero was rendered — the scene
+  refused twice, the brief failing, a billing refusal, the hour's pause, a
+  provider error — the enrich step draws the article's title card
+  (`lib/media/title-card.tsx`, `next/og`, the font it ships): the title in
+  the palette's lightest colour on its darkest, the most saturated as the
+  accent, the business's name and host; black or white when nothing in the
+  palette reads (contrast under 4.5); the site's defaults with no palette.
+  1600×900, stored like any hero (`hero.webp`, `media_assets` with provider
+  `title-card`, cost 0). On topic by construction and on brand, with no
+  model call. Its text is set by a font, so the "no text" rule, which is
+  about image models drawing letters, does not apply. It is not drawn when
+  the deployment has no image provider (`not_configured`: the deployment
+  does not do images), before a style is chosen (`no_style`), or over a
+  hero the document already has.
+- **A refused hero reaches the operator.** It is its own reason,
+  `hero_rejected` (an in-article scene left out stays `brief_rejected`, an
+  outcome), alerted once a day as "Articles are going out without a
+  featured image: no scene passed the checks". The owner reads that the
+  featured image is the title card and that regenerating tries again.
+
+Tests: `tests/media/title-card.test.ts`, `tests/agents/image-brief.test.ts`
+("the scene is grounded in the article from the first ask"),
+`tests/jobs/produce-article-enrich.test.ts` ("gives a custom style whose
+motif scenes stay off-topic the title card").
+
 ## When media cannot be produced
 
 A skip is a record (`lib/media/skips.ts`): `{ media, reason, count, detail }`,
 with `reason` one of `billing`, `paused`, `not_configured`, `provider_error`,
-`brief_rejected`, `no_style` (no image style chosen yet: nothing briefed or
-rendered; `detail` is "no image style chosen yet").
+`brief_rejected` (an in-article scene), `hero_rejected` (the featured image's
+scene; the title card stands in), `no_style` (no image style chosen yet:
+nothing briefed or rendered; `detail` is "no image style chosen yet").
 
 - **Step output**: `skips` on the `enrich` step, with the provider's own
   message in `detail`. For the operator.
@@ -231,7 +286,7 @@ rendered; `detail` is "no image style chosen yet").
   rendered by a calendar component yet. `get_article` answers the list as
   `mediaSkipped`, in every format.
 - **Operator**: one alert per UTC day per (media, reason), for `billing`,
-  `not_configured` and `provider_error`, on every operator channel (Sentry,
+  `not_configured`, `provider_error` and `hero_rejected`, on every operator channel (Sentry,
   email, the webhook; `lib/alerts/operator.ts`), deduped by the
   `operator_alerts` table the LLM billing alert uses
   (`lib/media/degradation.ts`, keys `media:<media>:<reason>`). A video search
@@ -311,7 +366,9 @@ rendered; `detail` is "no image style chosen yet").
   ceiling and one-image-per-section. Minimums are the model's job, maximums
   are code's — the standing rule. A hero the model leaves out, or whose scene
   the check refuses twice, is not rendered, and the article says why; one
-  still off-topic gets the fixed desk scene (2026-11-12, above).
+  still off-topic gets the fixed desk scene when the style allows it
+  (2026-11-12, above), and otherwise the title card is the featured image
+  (2026-12-08, above).
 - **Failure degrades, never blocks, and never silently.** A provider error
   means fewer images or no video, and the article publishes anyway; the
   reason is recorded for the owner and the operator (see "When media cannot

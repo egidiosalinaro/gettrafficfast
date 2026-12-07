@@ -147,6 +147,8 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             you do, articles go out without images. With a custom style, write what you do not want as &ldquo;no
             &hellip;&rdquo; (&ldquo;no people, no office scenes&rdquo;): every image is checked against it before it is
             made, the featured image included, and one that cannot follow it is left out rather than drawn against it.
+            An article is never published without a featured image: when no picture fits both the article and your
+            style, the featured image is a title card, the article&rsquo;s title on your brand colours.
           </li>
           <li>
             <Strong>Connect Search Console.</Strong> In <Place>Settings → Connections</Place>, sign in with Google and

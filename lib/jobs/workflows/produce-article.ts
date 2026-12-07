@@ -25,7 +25,7 @@ import {
 } from "@/lib/content/quality/blocking";
 import { findingsAfterTrim, namedFigures, trimUnverifiable } from "@/lib/content/quality/repair";
 import { logPipelineRun } from "@/lib/content/trace";
-import { slugify } from "@/lib/content/text";
+import { clampText, slugify } from "@/lib/content/text";
 import {
   CanonicalArticle,
   CanonicalMedia,
@@ -39,6 +39,9 @@ import type { ArticleImage } from "@/lib/media/figures";
 import { sectionExcerpts } from "@/lib/media/sections";
 import { MediaSkip, MediaSkipNote, mergeSkips, toSkipNotes } from "@/lib/media/skips";
 import { composeImagePrompt } from "@/lib/media/prompt";
+import { ALT_MAX_LENGTH } from "@/lib/media/scene-check";
+import { renderTitleCard, TITLE_CARD_MODEL, TITLE_CARD_PROVIDER } from "@/lib/media/title-card";
+import { hostOf } from "@/lib/content/quality/claims";
 import {
   IMAGE_ASPECT_RATIO,
   IMAGE_QUALITY,
@@ -1071,11 +1074,13 @@ export const produceArticleWorkflow: Workflow = {
                 supabaseRecorder(ctx.supabase)
               );
 
-              // Scenes the check refused twice are not rendered at all.
+              // Scenes the check refused twice are not rendered at all. A
+              // refused hero is the operator's to hear about: every article
+              // is asked for one (the title card below stands in for it).
               for (const rejected of brief.rejected) {
                 skip(
                   "images",
-                  "brief_rejected",
+                  rejected.slot === "hero" ? "hero_rejected" : "brief_rejected",
                   `${rejected.slot}: ${rejected.problems.join(", ")}${rejected.scene ? ` — "${rejected.scene}"` : ""}`
                 );
               }
@@ -1155,6 +1160,48 @@ export const produceArticleWorkflow: Workflow = {
               }
             } catch (err) {
               skip("images", "provider_error", `image briefing failed: ${messageOf(err)}`);
+            }
+          }
+
+          // The floor under the featured image (2026-12-08): when none was
+          // rendered, for whatever reason, the article gets its title card,
+          // drawn in code on the business's colours. Not when the platform
+          // has no image provider (the deployment does not do images), and
+          // not over a hero the document already has (a pause during a
+          // rewrite must not replace a real picture with a card).
+          const notConfigured = skips.some((s) => s.media === "images" && s.reason === "not_configured");
+          if (!hero && !notConfigured && !canonical.media?.hero) {
+            try {
+              const card = await renderTitleCard({
+                title: canonical.title,
+                siteName: production.businessName || hostOf(production.websiteUrl) || canonical.title,
+                host: hostOf(production.websiteUrl) || null,
+                palette: settings.brandPalette,
+              });
+              const stored = await storeImage({
+                supabase: ctx.supabase,
+                userId: production.userId,
+                businessId: production.businessId,
+                articleId: production.articleId,
+                kind: "hero",
+                index: 0,
+                bytes: card.bytes,
+                mimeType: card.mimeType,
+                provider: TITLE_CARD_PROVIDER,
+                model: TITLE_CARD_MODEL,
+                prompt: `title card: ${canonical.title}`,
+                costUsd: 0,
+              });
+              hero = {
+                url: stored.url,
+                alt: clampText(canonical.title, ALT_MAX_LENGTH),
+                caption: null,
+                slot: null,
+                ...(stored.width && stored.height ? { width: stored.width, height: stored.height } : {}),
+              };
+              notes.push("hero: no picture was rendered, the title card stands in");
+            } catch (err) {
+              skip("images", "provider_error", `title card: ${messageOf(err)}`);
             }
           }
         }

@@ -170,6 +170,24 @@ export function sharedConcepts(scene: string, article: { title: string; keyword:
   return [...conceptsOf(scene)].filter((concept) => wanted.some((w) => same(concept, w)));
 }
 
+/**
+ * The words of the title, keyword and heading a scene may name to belong to
+ * the article, as written, one per concept: what the agent is told when its
+ * scene was off-topic ("name one of: parcel, sorting").
+ */
+export function topicWords(article: { title: string; keyword: string; heading?: string }): string[] {
+  const seen = new Set<string>();
+  const words: string[] = [];
+  for (const word of `${article.title} ${article.keyword} ${article.heading ?? ""}`.split(/[^A-Za-z0-9]+/)) {
+    if (word.length < 2 || STOPWORDS.has(word.toLowerCase())) continue;
+    const concept = stem(word);
+    if (concept.length < 2 || seen.has(concept)) continue;
+    seen.add(concept);
+    words.push(word.toLowerCase());
+  }
+  return words;
+}
+
 /** The label the agent is told when its scene is about something else. */
 export const OFF_TOPIC = "off-topic: the scene shares no idea with the article's title or keyword";
 
@@ -183,7 +201,8 @@ export function relevanceProblems(scene: string, article: { title: string; keywo
  * The hero used when the model's scene is still off-topic after the second
  * ask: a person at a desk, the laptop seen from the side so no screen is in
  * the frame. Fixed text, not made from the title, and acceptable for every
- * subject.
+ * subject. Not for a style that forbids what it shows (people, offices):
+ * the image-brief agent then keeps the model's own scene in that style.
  */
 export const FALLBACK_HERO_SCENE = {
   scene:

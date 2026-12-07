@@ -126,7 +126,7 @@ export const getArticle = defineTool({
           reason: z
             .string()
             .describe(
-              "no_style: no image style chosen yet, so the article was written without images (update_media_settings with a style chooses it; regenerate the article to add them); billing, paused, not_configured, provider_error: the platform's side; brief_rejected: no concrete scene for an image."
+              "no_style: no image style chosen yet, so the article was written without images (update_media_settings with a style chooses it; regenerate the article to add them); billing, paused, not_configured, provider_error: the platform's side; brief_rejected: no concrete scene for an in-article image; hero_rejected: no scene for the featured image passed the checks, so the article's title card (its title on the site's colours, drawn in code) is the featured image."
             ),
           count: z.number(),
           message: z.string().describe("The sentence the owner reads."),

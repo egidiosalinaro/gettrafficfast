@@ -7,6 +7,7 @@ import {
   altIsFraming,
   relevanceProblems,
   sceneProblems,
+  topicWords,
 } from "@/lib/media/scene-check";
 import { IMAGE_STYLES, MAX_INLINE_IMAGES } from "@/lib/media/settings";
 import {
@@ -60,6 +61,17 @@ import { Agent, AgentContext, AgentResult } from "./contract";
  * featured image: the agent had never seen the style, and its own prompt
  * suggested exactly that scene. What a custom style asks for (abstract
  * motifs, charts, nodes) is allowed in its scenes; legible text never is.
+ *
+ * Since 8 December 2026 the scene is grounded in the article from the first
+ * ask. The day after the look was added, that site's article got no
+ * featured image at all: both scenes were the style's motifs alone (glass
+ * panels, flow nodes), naming nothing of its title (a comparison of email
+ * tools by cost), the desk scene was forbidden, and nothing was left.
+ * Now every ask names the article's words a scene must use (`topicWords`),
+ * a style made of motifs is told the motifs carry the subject, and the
+ * second ask says per slot what to change, with the words again for an
+ * off-topic one. A hero still refused is no longer the end: the enrich step
+ * draws the article's title card (lib/media/title-card.tsx).
  *
  * It renders nothing and knows nothing about providers: the scene is
  * inference, the look is settings applied by code, the rendering is a
@@ -252,7 +264,46 @@ function lookSection(input: ImageBriefInput, constraints: StyleConstraints): str
       `The look ASKS FOR: ${constraints.allowed.join(", ")}. These are allowed in a scene despite the rules below, as long as nothing in it carries legible writing.`
     );
   }
+  if (own) {
+    lines.push(
+      "The look's motifs carry the article's subject, they never replace it: a scene of the look's motifs alone (panels, nodes, glows) belongs to no article and is refused. Put the thing the title names into the motifs."
+    );
+  }
   return `\n${lines.join("\n")}\n`;
+}
+
+/** The article's words a scene in this slot may name to belong: the title and keyword, and an inline slot's heading. */
+function wordsFor(input: ImageBriefInput, slot: string): string[] {
+  return topicWords({
+    title: input.title,
+    keyword: input.keyword,
+    heading: slot === "hero" ? undefined : input.headings.find((h) => h.id === slot)?.text,
+  });
+}
+
+/**
+ * What the second ask tells the model to change in a refused slot, one
+ * instruction per problem: the reason itself, turned into the edit that
+ * removes it, so the rewrite is not the same scene asked for again.
+ */
+export function retryChanges(input: ImageBriefInput, item: { slot: string; problems: string[] }): string[] {
+  const changes = new Set<string>();
+  for (const problem of item.problems) {
+    if (problem === OFF_TOPIC) {
+      changes.add(
+        `show what the article is about: name at least one of ${wordsFor(input, item.slot).join(", ")}, as a thing in the frame${
+          input.look?.style === "custom" ? ", drawn with the look's motifs, never the motifs alone" : ""
+        }`
+      );
+    } else if (problem.startsWith("the image style forbids")) {
+      changes.add(`remove it: ${problem.replace(/^the image style forbids /, "")} must not be in the scene at all`);
+    } else if (problem === "no hero scene was returned") {
+      changes.add("write a hero scene; it is required");
+    } else {
+      changes.add(`replace "${problem}" with a physical object from the article's situation`);
+    }
+  }
+  return [...changes];
 }
 
 function buildPrompt(input: ImageBriefInput, feedback: Candidate[]): string {
@@ -275,6 +326,7 @@ function buildPrompt(input: ImageBriefInput, feedback: Candidate[]): string {
     .filter(Boolean)
     .join("\n");
 
+  const heroWords = wordsFor(input, "hero");
   const retry =
     feedback.length === 0
       ? ""
@@ -284,7 +336,7 @@ YOUR PREVIOUS PLAN WAS REJECTED. These scenes cannot be rendered:
 ${feedback
   .map(
     (item) =>
-      `- [${item.slot}] ${item.brief ? `"${item.brief.scene}"` : "(missing)"} — problem: ${item.problems.join(", ")}`
+      `- [${item.slot}] ${item.brief ? `"${item.brief.scene}"` : "(missing)"} — problem: ${item.problems.join(", ")} — change: ${retryChanges(input, item).join("; ")}`
   )
   .join("\n")}
 Write the whole plan again. For each rejected slot describe a DIFFERENT scene: ${noPeople ? "places, objects and motifs only" : "real people, places and objects only"}, none of the things named as problems, and do not mention those things even to say they are absent. An off-topic scene is replaced by one about this article's subject${deskAllowed ? ", or by a person working at a desk with a laptop" : ""}.`;
@@ -316,7 +368,7 @@ Plan:
 
 Rules for every scene (write scenes in English):
 - A scene is something that could be in front of a camera: ${noPeople ? "places, tools, materials, objects (NO people, no hands, no faces)" : "real people, places, tools, materials, objects"}, with a setting, a composition and a mood.
-- The scene is about THIS article's subject, "${input.title}" (keyword: ${input.keyword}): it shows something the title or the keyword names. A florist, a café, a garden, a shop or any other business is NOT allowed unless the article is about that business, even when such businesses are among the publisher's customers.
+- The scene is about THIS article's subject, "${input.title}" (keyword: ${input.keyword}): it shows something the title or the keyword names, and its description names at least one of these words: ${heroWords.join(", ")} (an in-article scene may use its section heading's words instead). A scene that names none of them is refused. A florist, a café, a garden, a shop or any other business is NOT allowed unless the article is about that business, even when such businesses are among the publisher's customers.
 ${
     noPeople
       ? `- For a "physical" business: show the business's own world as the article describes it, without people: its products, its tools, its materials, its place.
@@ -338,7 +390,7 @@ ${
 
 export const imageBriefAgent: Agent<ImageBriefInput, ImageBriefOutput> = {
   name: "image-brief",
-  version: 7,
+  version: 8,
   inputSchema: ImageBriefInput,
   outputSchema: ImageBriefOutput,
 
@@ -374,7 +426,9 @@ export const imageBriefAgent: Agent<ImageBriefInput, ImageBriefOutput> = {
     // A hero that is still about something else gets the one fixed desk
     // scene: a picture that fits a software article, never a florist.
     // Not when the style forbids what that scene shows ("no people", "no
-    // office scenes"): the hero is then refused, never drawn against the style.
+    // office scenes"): the hero is then refused, never drawn against the
+    // style, and the enrich step gives the article its title card instead
+    // (lib/media/title-card.tsx).
     const fallbacks: ImageBriefOutput["fallbacks"] = [];
     const fallbackFits = styleProblems(FALLBACK_HERO_SCENE.scene, constraintsOf(input)).length === 0;
     candidates = candidates.map((c) => {

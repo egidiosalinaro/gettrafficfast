@@ -284,7 +284,11 @@ describe("produce-article enrich", () => {
 
     // One refused call, not one per planned image.
     expect(images.requests).toHaveLength(1);
-    expect(output).toMatchObject({ hero: false, inline: 0 });
+    // The featured image is the title card, drawn without the provider.
+    expect(output).toMatchObject({ hero: true, inline: 0 });
+    expect(db.tables.media_assets).toEqual([
+      expect.objectContaining({ kind: "hero", provider: "title-card", width: 1600, height: 900 }),
+    ]);
     expect(output.skips).toEqual([
       expect.objectContaining({ media: "images", reason: "billing", count: 2 }),
     ]);
@@ -335,7 +339,7 @@ describe("produce-article enrich", () => {
     expect(readSkipNotes(stored("article-1"))[0].reason).toBe("provider_error");
   });
 
-  it("does not render a scene the check refused twice, and says which", async () => {
+  it("does not render a hero scene the check refused twice: the title card stands in, and the operator hears", async () => {
     seed({ ...CHOSEN, videosEnabled: false });
     setLlmProvider(
       llm({
@@ -355,10 +359,101 @@ describe("produce-article enrich", () => {
 
     // Nothing was paid to an image provider for it.
     expect(images.requests).toHaveLength(0);
+    expect(output.skips).toEqual([expect.objectContaining({ media: "images", reason: "hero_rejected" })]);
+    expect(readSkipNotes(stored("article-1"))[0].message).toContain("title card");
+    // The article is never shipped without a featured image.
+    expect(output.hero).toBe(true);
+    expect(stored("article-1").media?.hero).toMatchObject({
+      url: "https://storage.example.com/user-1/article-1/hero.webp",
+      alt: "How to bake sourdough",
+    });
+    expect(db.tables.media_assets[0]).toMatchObject({ provider: "title-card", prompt: "title card: How to bake sourdough" });
+    // Every article is asked for a featured image: losing the picture is the operator's to know.
+    expect(sentry.messages).toEqual(["Articles are going out without a featured image: no scene passed the checks"]);
+  });
+
+  it("leaves out an in-article scene refused twice without telling the operator", async () => {
+    seed({ ...CHOSEN, videosEnabled: false, inlineImagesPerArticle: 2 });
+    setLlmProvider(
+      llm({
+        subject: "physical",
+        hero: HERO,
+        inline: [{ ...INLINE, scene: "A glowing holographic dough ball floating above the counter" }],
+      }).provider
+    );
+    const images = imageProvider(() => picture());
+    setImageProvider("imagen", images.provider);
+
+    const output = await run("article-1");
+
+    expect(images.requests).toHaveLength(1);
+    expect(output).toMatchObject({ hero: true, inline: 0 });
     expect(output.skips).toEqual([expect.objectContaining({ media: "images", reason: "brief_rejected" })]);
-    expect(readSkipNotes(stored("article-1"))[0].message).toContain("no concrete, photographable scene");
-    // A refused scene is not the operator's problem.
+    expect(db.tables.media_assets[0]).toMatchObject({ provider: "imagen" });
     expect(sentry.messages).toHaveLength(0);
+  });
+
+  it("gives a custom style whose motif scenes stay off-topic the title card in its own colours (2026-12-08)", async () => {
+    // The production case, fictional: the style forbids people and offices, so
+    // the desk scene is not allowed, and both scenes were the style's motifs alone.
+    seed({
+      ...CHOSEN,
+      style: "custom",
+      styleInstructions:
+        "Dark backdrop, frosted glass panels, one bright accent. Abstract interface motifs: cards, flow nodes. No people, no office stock scenes, no text.",
+      brandPalette: ["#3355ee", "#0a0c10", "#eef1f4"],
+      videosEnabled: false,
+    });
+    const model = llm({
+      subject: "digital",
+      hero: {
+        scene: "Stacked frosted glass panels on a dark backdrop lit by a single accent light along the top edge",
+        alt: "Frosted glass panels on a dark backdrop",
+        caption: null,
+      },
+      inline: [],
+    });
+    setLlmProvider(model.provider);
+    const images = imageProvider(() => picture());
+    setImageProvider("imagen", images.provider);
+
+    const output = await run("article-1");
+
+    expect(model.calls()).toBe(2);
+    expect(images.requests).toHaveLength(0);
+    expect(output.hero).toBe(true);
+    expect(output.skips).toEqual([
+      expect.objectContaining({ media: "images", reason: "hero_rejected", detail: expect.stringContaining("off-topic") }),
+    ]);
+    expect(db.tables.media_assets[0]).toMatchObject({ kind: "hero", provider: "title-card" });
+    expect(uploads).toEqual(["user-1/article-1/hero.webp"]);
+  });
+
+  it("draws no title card when the platform has no image provider", async () => {
+    seed({ ...CHOSEN, videosEnabled: false });
+    setLlmProvider(llm({ subject: "physical", hero: HERO, inline: [] }).provider);
+    setImageProvider("imagen", null);
+    vi.stubEnv("IMAGES_ENABLED", "false");
+
+    const output = await run("article-1");
+
+    expect(output.hero).toBe(false);
+    expect(output.skips).toEqual([expect.objectContaining({ media: "images", reason: "not_configured" })]);
+    expect(uploads).toEqual([]);
+  });
+
+  it("keeps the hero a document already has instead of drawing a card over it", async () => {
+    seed({ ...CHOSEN, videosEnabled: false });
+    const existing = { url: "https://storage.example.com/user-1/article-1/hero.webp", alt: "A loaf", caption: null, slot: null };
+    const row = db.tables.articles.find((a) => a.id === "article-1")!;
+    row.canonical = { ...(row.canonical as object), media: { hero: existing, images: [], videos: [] } };
+    setLlmProvider(llm({ subject: "physical", hero: HERO, inline: [] }).provider);
+    setImageProvider("imagen", imageProvider(refuse402).provider);
+
+    await run("article-1");
+
+    expect(uploads).toEqual([]);
+    expect(stored("article-1").media?.hero).toMatchObject({ alt: "A loaf" });
   });
 
   it("says videos were skipped because no provider is configured, once to the operator", async () => {

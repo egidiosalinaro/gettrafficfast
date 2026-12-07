@@ -190,6 +190,18 @@ describe("operator alerts", () => {
     expect(needsOperator("paused")).toBe(false);
   });
 
+  it("alerts once a day when a featured image's scene was refused: every article is asked for one", async () => {
+    const hero: MediaSkip = { media: "images", reason: "hero_rejected", count: 1, detail: "hero: off-topic" };
+    expect(needsOperator("hero_rejected")).toBe(true);
+    expect(await alertMediaSkips(supabase(), [hero], context, new Date("2026-12-08T08:00:00Z"))).toEqual([
+      "media:images:hero_rejected",
+    ]);
+    expect(await alertMediaSkips(supabase(), [hero], context, new Date("2026-12-08T09:00:00Z"))).toEqual([]);
+    expect(sentry.messages.map((m) => m.message)).toEqual([
+      "Articles are going out without a featured image: no scene passed the checks",
+    ]);
+  });
+
   it("does not alert for no image style chosen: the person's to do, said on the article in their words", async () => {
     const noStyle: MediaSkip = { media: "images", reason: "no_style", count: 1, detail: "no image style chosen yet" };
     expect(await alertMediaSkips(supabase(), [noStyle], context)).toEqual([]);

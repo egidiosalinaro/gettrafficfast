@@ -27,6 +27,12 @@ export type MediaSkipReason =
   /** The scene could not be made concrete; nothing was rendered. */
   | "brief_rejected"
   /**
+   * The featured image's scene was refused twice, so the article has no
+   * featured image. Every article is asked for one: losing it is the
+   * platform's to look at, unlike an in-article image left out.
+   */
+  | "hero_rejected"
+  /**
    * The person has not chosen how the site's images look yet
    * (`media_settings.styleChosen`): nothing was briefed or rendered. Theirs
    * to do, not the platform's.
@@ -52,7 +58,12 @@ export interface MediaSkipNote {
 }
 
 /** Reasons the platform has to act on; the others are an outcome, not a fault. */
-export const OPERATOR_REASONS: readonly MediaSkipReason[] = ["billing", "not_configured", "provider_error"];
+export const OPERATOR_REASONS: readonly MediaSkipReason[] = [
+  "billing",
+  "not_configured",
+  "provider_error",
+  "hero_rejected",
+];
 
 export function needsOperator(reason: MediaSkipReason): boolean {
   return OPERATOR_REASONS.includes(reason);
@@ -69,6 +80,8 @@ const IMAGE_MESSAGES: Record<MediaSkipReason, string> = {
     "Some images were not generated: the image service returned an error. The article was written without them; regenerate it to try again.",
   brief_rejected:
     "An image was left out: no concrete, photographable scene could be planned for it, and a generic picture was not worth generating.",
+  hero_rejected:
+    "The featured image is the article's title card in your colours: no scene that fits both this article and your image style could be planned this time. Regenerate the article to try again for a picture.",
   no_style:
     "No images: no image style chosen yet. The article was written without them; choose a style in Settings, Autopilot, Images and video, and the articles written after that get a featured image.",
 };
@@ -82,7 +95,8 @@ const VIDEO_MESSAGES: Record<MediaSkipReason, string> = {
   provider_error:
     "No video was looked for: the video search returned an error. The article was written without one.",
   brief_rejected: "No video was added.",
-  // Videos never wait for an image style; listed so every reason has its sentence.
+  // Videos never wait for an image style or have a hero; listed so every reason has its sentence.
+  hero_rejected: "No video was added.",
   no_style: "No video was added.",
 };
 

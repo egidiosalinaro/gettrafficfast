@@ -48,11 +48,19 @@ export interface CanonicalMediaSkip {
   media: "images" | "videos";
   /**
    * Why: the account cannot pay, held by the pause that started, no provider
-   * set up, the provider failed, the scene could not be made concrete, or
-   * the person has not chosen an image style yet (no_style).
+   * set up, the provider failed, the scene could not be made concrete (the
+   * featured image's: hero_rejected), or the person has not chosen an image
+   * style yet (no_style).
    * The same codes as `MediaSkipReason` (lib/media/skips.ts).
    */
-  reason: "billing" | "paused" | "not_configured" | "provider_error" | "brief_rejected" | "no_style";
+  reason:
+    | "billing"
+    | "paused"
+    | "not_configured"
+    | "provider_error"
+    | "brief_rejected"
+    | "hero_rejected"
+    | "no_style";
   count: number;
   /** A sentence for the owner. */
   message: string;

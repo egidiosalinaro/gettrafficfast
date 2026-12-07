@@ -4,8 +4,8 @@ import { setLlmProvider } from "@/lib/providers/llm/registry";
 import type { LLMProvider, LlmStructuredResult, LlmTextResult } from "@/lib/providers/llm/types";
 import { createBudget, AgentContext } from "@/lib/agents/contract";
 import { runAgent } from "@/lib/agents/runner";
-import { imageBriefAgent, ImageBriefInput } from "@/lib/agents/image-brief";
-import { ALT_MAX_LENGTH } from "@/lib/media/scene-check";
+import { imageBriefAgent, ImageBriefInput, retryChanges } from "@/lib/agents/image-brief";
+import { ALT_MAX_LENGTH, OFF_TOPIC } from "@/lib/media/scene-check";
 
 /**
  * The image-brief agent: what it is told, what leaves it, and what it does
@@ -423,6 +423,82 @@ describe("image-brief agent", () => {
       expect(result.hero).toBeNull();
       expect(result.fallbacks).toEqual([]);
       expect(result.rejected[0].problems.join(" ")).toMatch(/off-topic/);
+    });
+  });
+
+  describe("the scene is grounded in the article from the first ask (2026-12-08)", () => {
+    // Fictional, shaped like the production case: a custom look of motifs,
+    // and a comparison title of brand names.
+    const LOOK = {
+      style: "custom",
+      styleInstructions:
+        "Near-black backdrop, frosted glass panels, one blue accent. Abstract product motifs: email cards, flow nodes, carts. No people, no office stock scenes, no text.",
+    };
+    const COMPARISON = {
+      title: "Parcelo Alternatives Compared by Cost",
+      keyword: "parcelo alternatives",
+      headings: [{ id: "price", level: 2, text: "How do the plans compare on price" }],
+    };
+    const MOTIFS_ONLY = {
+      scene: "Stacked frosted glass panels on a near-black backdrop, a single blue accent light along the top edge",
+      alt: "Frosted glass panels on a dark backdrop",
+      caption: null,
+    };
+    const ON_TOPIC = {
+      scene: "Frosted glass email cards for Parcelo alternatives set side by side, each beside a small cart, with a blue accent",
+      alt: "Glass email cards side by side, each beside a small cart",
+      caption: null,
+    };
+
+    it("names the article's words in the first ask, and tells a motif look its motifs carry the subject", async () => {
+      const llm = sequence([{ subject: "digital", hero: ON_TOPIC, inline: [] }]);
+      setLlmProvider(llm.provider);
+      await runAgent(imageBriefAgent, input({ ...COMPARISON, look: LOOK, maxInline: 0 }), ctx());
+      const prompt = llm.prompts[0];
+      expect(prompt).toContain("names at least one of these words: parcelo, alternatives, compared, cost");
+      expect(prompt).toContain("The look's motifs carry the article's subject, they never replace it");
+      expect(llm.prompts).toHaveLength(1);
+    });
+
+    it("turns each rejection reason into the change the second ask asks for, and takes an on-topic rewrite", async () => {
+      const llm = sequence([
+        { subject: "digital", hero: MOTIFS_ONLY, inline: [] },
+        { subject: "digital", hero: ON_TOPIC, inline: [] },
+      ]);
+      setLlmProvider(llm.provider);
+      const result = await runAgent(imageBriefAgent, input({ ...COMPARISON, look: LOOK, maxInline: 0 }), ctx());
+
+      expect(llm.prompts).toHaveLength(2);
+      const retry = llm.prompts[1];
+      expect(retry).toContain("problem: off-topic");
+      expect(retry).toContain(
+        "change: show what the article is about: name at least one of parcelo, alternatives, compared, cost, as a thing in the frame, drawn with the look's motifs, never the motifs alone"
+      );
+      expect(result.hero?.scene).toBe(ON_TOPIC.scene);
+      expect(result.rejected).toEqual([]);
+    });
+
+    it("refuses the hero when the motifs stay off-topic and the style forbids the desk: the card is the enrich step's", async () => {
+      const llm = sequence([{ subject: "digital", hero: MOTIFS_ONLY, inline: [] }]);
+      setLlmProvider(llm.provider);
+      const result = await runAgent(imageBriefAgent, input({ ...COMPARISON, look: LOOK, maxInline: 0 }), ctx());
+      expect(result.hero).toBeNull();
+      expect(result.fallbacks).toEqual([]);
+      expect(result.rejected[0]).toMatchObject({ slot: "hero", problems: [expect.stringContaining("off-topic")] });
+    });
+
+    it("gives an in-article slot its heading's words, and a style rule its own change", () => {
+      const brief = input({ ...COMPARISON, look: LOOK, maxInline: 1 });
+      expect(retryChanges(brief, { slot: "price", problems: [OFF_TOPIC] })[0]).toContain(
+        // "compare" is the same concept as "compared": named once.
+        "name at least one of parcelo, alternatives, compared, cost, plans, price,"
+      );
+      expect(retryChanges(brief, { slot: "hero", problems: ['the image style forbids people ("colleagues")'] })).toEqual([
+        'remove it: people ("colleagues") must not be in the scene at all',
+      ]);
+      expect(retryChanges(brief, { slot: "hero", problems: ["glowing"] })).toEqual([
+        'replace "glowing" with a physical object from the article\'s situation',
+      ]);
     });
   });
 

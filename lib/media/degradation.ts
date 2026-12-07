@@ -90,6 +90,7 @@ const HEADLINES: Record<string, string> = {
   "images:billing": "Image generation refused: the image account cannot pay",
   "images:not_configured": "Image generation is not configured",
   "images:provider_error": "Image generation is failing",
+  "images:hero_rejected": "Articles are going out without a featured image: no scene passed the checks",
   "videos:billing": "Video search refused: the account cannot pay",
   "videos:not_configured": "Video search is not configured, and businesses have videos turned on",
   "videos:provider_error": "Video search is failing",

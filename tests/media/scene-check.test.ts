@@ -9,6 +9,7 @@ import {
   relevanceProblems,
   sceneProblems,
   sharedConcepts,
+  topicWords,
   writtenSurfacesIn,
 } from "@/lib/media/scene-check";
 
@@ -153,5 +154,18 @@ describe("the scene belongs to the article (2026-11-12)", () => {
   it("reads an inline scene against its section's heading too", () => {
     const article = { title: "How parcel sorting works", keyword: "parcel sorting", heading: "Loading the vans" };
     expect(relevanceProblems("A courier loading a white van outside a warehouse", article)).toEqual([]);
+  });
+
+  it("names the words a scene may use to belong, one per concept, without filler", () => {
+    expect(topicWords({ title: "How Parcel Sorting Works: the best guide", keyword: "parcel sorting" })).toEqual([
+      "parcel",
+      "sorting",
+      "works",
+    ]);
+    // Every word it names makes a scene that uses it belong.
+    const article = { title: "Parcelo Alternatives Compared by Cost", keyword: "parcelo alternatives" };
+    for (const word of topicWords(article)) {
+      expect(relevanceProblems(`Glass cards about ${word} on a dark backdrop`, article)).toEqual([]);
+    }
   });
 });
