@@ -198,7 +198,7 @@ describe("operator alerts", () => {
     ]);
     expect(await alertMediaSkips(supabase(), [hero], context, new Date("2026-12-08T09:00:00Z"))).toEqual([]);
     expect(sentry.messages.map((m) => m.message)).toEqual([
-      "Articles are going out without a featured image: no scene passed the checks",
+      "Featured image fell back to the title card: no scene fit both the article and the image style",
     ]);
   });
 

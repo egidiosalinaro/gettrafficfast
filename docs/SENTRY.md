@@ -35,6 +35,10 @@ per deployment: every value below comes from the environment.
 The DSN is public by design (it ships in the browser bundle) and is read from
 `NEXT_PUBLIC_SENTRY_DSN` by the three `*.config.ts` init files.
 `enabled: NODE_ENV === "production"` keeps local dev noise out.
+`attachStacktrace: false` on the server and the edge (2026-12-14): since
+SDK v11 the default attaches a synthetic stack to every `captureMessage`,
+and Sentry then titled each operator alert after the minified function that
+sent it ("p") instead of its headline. Exceptions keep their own stack.
 
 A provider refusal because the account cannot pay (`LlmError` with
 `report: false`: Gemini 402 / depleted credits; Claude 402, the tier's

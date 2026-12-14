@@ -46,7 +46,8 @@ import { Agent, AgentContext, AgentResult } from "./contract";
  * the section's heading), or it is the generic "person at a desk with a
  * laptop" (lib/media/scene-check.ts, `relevanceProblems`). That day an
  * article about AI SEO content writers got a florist arranging tulips. A
- * hero still off-topic after the second ask is replaced by one fixed scene,
+ * hero still refused after the second ask (off-topic or, since 14 December
+ * 2026, for any other problem) is replaced by one fixed scene,
  * `FALLBACK_HERO_SCENE`, recorded in `fallbacks`; it is not made from the
  * title. For a digital subject a laptop or monitor is allowed when its
  * screen shows only blurred shapes.
@@ -131,7 +132,7 @@ export const ImageBriefOutput = z.object({
   rejected: z
     .array(z.object({ slot: z.string(), scene: z.string(), problems: z.array(z.string()) }))
     .default([]),
-  /** Off-topic scenes replaced by the fixed desk scene (the hero only), with the scene that was replaced. */
+  /** Refused hero scenes replaced by the fixed desk scene, with the scene that was replaced and why. */
   fallbacks: z
     .array(z.object({ slot: z.string(), scene: z.string(), problems: z.array(z.string()) }))
     .default([]),
@@ -423,17 +424,20 @@ export const imageBriefAgent: Agent<ImageBriefInput, ImageBriefOutput> = {
       );
     }
 
-    // A hero that is still about something else gets the one fixed desk
+    // A hero still refused after the second ask gets the one fixed desk
     // scene: a picture that fits a software article, never a florist.
-    // Not when the style forbids what that scene shows ("no people", "no
-    // office scenes"): the hero is then refused, never drawn against the
-    // style, and the enrich step gives the article its title card instead
-    // (lib/media/title-card.tsx).
+    // Since 14 December 2026 for any refusal, not only an off-topic one:
+    // that day a hero refused for "sticky notes" (signage) sent the article
+    // out with its title card and an operator alert, when the desk scene
+    // fit the style. Not when the style forbids what that scene shows ("no
+    // people", "no office scenes"): the hero is then refused, never drawn
+    // against the style, and the enrich step gives the article its title
+    // card instead (lib/media/title-card.tsx).
     const fallbacks: ImageBriefOutput["fallbacks"] = [];
     const fallbackFits = styleProblems(FALLBACK_HERO_SCENE.scene, constraintsOf(input)).length === 0;
     candidates = candidates.map((c) => {
-      if (c.slot !== "hero" || !c.brief || !c.problems.includes(OFF_TOPIC) || !fallbackFits) return c;
-      fallbacks.push({ slot: c.slot, scene: clampText(c.brief.scene, 600), problems: c.problems });
+      if (c.slot !== "hero" || c.problems.length === 0 || !fallbackFits) return c;
+      fallbacks.push({ slot: c.slot, scene: c.brief ? clampText(c.brief.scene, 600) : "", problems: c.problems });
       return { slot: c.slot, brief: { ...FALLBACK_HERO_SCENE }, problems: [] };
     });
 

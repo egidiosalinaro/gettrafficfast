@@ -16,8 +16,8 @@ canonical article (validated, audited)
                            and a scene that shares no concept with the article (2026-11-12),
                            and a scene that breaks the custom style's "no X" (2026-12-06);
                            one re-ask that says per slot what to change; still failing = not
-                           rendered, an off-topic hero = the fixed desk scene when the style
-                           allows it (lib/media/scene-check.ts)
+                           rendered, a refused hero = the fixed desk scene when the style
+                           allows it (2026-12-14) (lib/media/scene-check.ts)
   → composeImagePrompt     the look, applied deterministically in code, coherent with the subject
   → image provider         renders (Google | OpenAI — lib/providers/images)
   → title card             no hero rendered, for any reason but "no provider": the title on the
@@ -100,8 +100,9 @@ passes keeps its first scene, a slot that failed takes the rewrite. A scene
 that still fails is dropped and reported in `rejected`: nothing is rendered
 for it. There is no scene written by code from the title (`fallbackHeroBrief`
 is gone): a scene made from a title is the generic picture the check exists
-to stop. The one exception, since 2026-11-12, is a hero still off-topic after
-the second ask: it gets one fixed scene, not made from anything (below). A
+to stop. The one exception, since 2026-11-12, is a hero still refused after
+the second ask (off-topic; since 2026-12-14 for any problem): it gets one
+fixed scene, not made from anything (below). A
 clean plan costs one model call, a rejected one two; never more.
 
 The brief also returns `subject`: `physical` (a shop, a trade, a product, a
@@ -150,14 +151,18 @@ What is true since:
   it is the generic "person at a desk with a laptop or monitor". Otherwise
   the label is `off-topic`, and the agent is asked once more like any other
   problem.
-- **The fallback.** A hero still off-topic after the second ask is replaced
+- **The fallback.** A hero still refused after the second ask is replaced
   by `FALLBACK_HERO_SCENE`: "A person working at a desk with an open laptop
   seen from the side, a paper notebook and a cup of coffee beside it, soft
   natural window light". Fixed text, no screen in the frame, accepted for
   every subject. The replaced scene is reported in the brief's `fallbacks`
   and in the step's notes, not as a skip: an image was rendered. An inline
-  scene still off-topic is dropped like any refused scene. A hero that is on
-  topic but still abstract is dropped as before.
+  scene still off-topic is dropped like any refused scene. Until 2026-12-14
+  only an off-topic hero got the fallback, and a hero refused for anything
+  else (that day: "colored sticky notes", a written surface) went out with
+  the title card and an operator alert; since, every refused hero, and a
+  hero the model left out, gets the desk scene when the style allows it.
+  The replaced scene and its problems are in `fallbacks`.
 
 Tests: `tests/media/scene-check.test.ts` ("a digital subject's laptop", "the
 scene belongs to the article", with the florist production rendered),
@@ -196,7 +201,7 @@ What is true since:
   scene check already. A scene that breaks a rule is asked again once, like
   any refused scene, then dropped and reported (`brief_rejected`).
 - **The fixed desk scene is not used when the style forbids what it
-  shows.** A hero still off-topic after the second ask is then refused, not
+  shows.** A hero still refused after the second ask is then refused, not
   drawn against the style. Until 2026-12-08 that left the article with no
   featured image; since, the title card stands in (below).
 - **What a custom style asks for is allowed in its scenes.** A style that
@@ -258,8 +263,11 @@ What is true since:
   hero the document already has.
 - **A refused hero reaches the operator.** It is its own reason,
   `hero_rejected` (an in-article scene left out stays `brief_rejected`, an
-  outcome), alerted once a day as "Articles are going out without a
-  featured image: no scene passed the checks". The owner reads that the
+  outcome), alerted once a day as "Featured image fell back to the title
+  card: no scene fit both the article and the image style" (until
+  2026-12-14 the headline said the article had no featured image, which the
+  title card had already made false). It only happens when the style also
+  forbids the desk scene. The owner reads that the
   featured image is the title card and that regenerating tries again.
 
 Tests: `tests/media/title-card.test.ts`, `tests/agents/image-brief.test.ts`
@@ -365,9 +373,9 @@ nothing briefed or rendered; `detail` is "no image style chosen yet").
   of those the article deserves, down to none, and the boundary enforces the
   ceiling and one-image-per-section. Minimums are the model's job, maximums
   are code's — the standing rule. A hero the model leaves out, or whose scene
-  the check refuses twice, is not rendered, and the article says why; one
-  still off-topic gets the fixed desk scene when the style allows it
-  (2026-11-12, above), and otherwise the title card is the featured image
+  the check refuses twice, is not rendered: it gets the fixed desk scene
+  when the style allows it (2026-11-12 off-topic, 2026-12-14 any refusal,
+  above), and otherwise the title card is the featured image
   (2026-12-08, above).
 - **Failure degrades, never blocks, and never silently.** A provider error
   means fewer images or no video, and the article publishes anyway; the

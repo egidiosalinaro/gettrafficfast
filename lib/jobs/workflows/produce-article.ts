@@ -1088,7 +1088,7 @@ export const produceArticleWorkflow: Workflow = {
               // An off-topic hero replaced by the fixed desk scene: rendered,
               // so not a skip, but the step says so.
               for (const replaced of brief.fallbacks) {
-                notes.push(`${replaced.slot}: off-topic scene replaced by the desk scene — "${replaced.scene}"`);
+                notes.push(`${replaced.slot}: scene refused (${replaced.problems.join(", ")}), replaced by the desk scene — "${replaced.scene}"`);
               }
 
               const planned = [

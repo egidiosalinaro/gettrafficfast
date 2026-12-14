@@ -175,6 +175,14 @@ describe("searchXCloseAccounts", () => {
 });
 
 describe("the close step of the daily X job", () => {
+  // The seeded replies are dated around NOW; on the real clock they age out
+  // of the close-account window (the suite went red on 2026-12-14).
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   const step = (name: string) => xDiscoveryWorkflow.steps.find((s) => s.name === name)!;
   const ctx = (db: LedgerFake, jobId = "job-1"): StepContext => ({
     job: { id: jobId, user_id: USER, article_id: null, type: "x-post-discovery", input: { businessId: SITE }, status: "running", current_step: null, attempts: 1, max_attempts: 2, last_error: null },

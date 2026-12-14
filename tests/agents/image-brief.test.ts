@@ -5,7 +5,7 @@ import type { LLMProvider, LlmStructuredResult, LlmTextResult } from "@/lib/prov
 import { createBudget, AgentContext } from "@/lib/agents/contract";
 import { runAgent } from "@/lib/agents/runner";
 import { imageBriefAgent, ImageBriefInput, retryChanges } from "@/lib/agents/image-brief";
-import { ALT_MAX_LENGTH, OFF_TOPIC } from "@/lib/media/scene-check";
+import { ALT_MAX_LENGTH, FALLBACK_HERO_SCENE, OFF_TOPIC } from "@/lib/media/scene-check";
 
 /**
  * The image-brief agent: what it is told, what leaves it, and what it does
@@ -149,7 +149,11 @@ describe("image-brief agent", () => {
     expect(result.rejected).toEqual([]);
   });
 
-  it("drops a scene that is still abstract after the second ask, and says so", async () => {
+  // A look whose own rules forbid the fixed desk scene: a refused hero then
+  // stays refused, and the enrich step draws the title card.
+  const NO_DESK_LOOK = { style: "custom", styleInstructions: "Bright flat colours. No people, no office scenes." };
+
+  it("never renders a scene that is still abstract after the second ask, and says so", async () => {
     const llm = sequence([{ subject: "digital", hero: ABSTRACT_HERO, inline: [INLINE_ONE] }]);
     setLlmProvider(llm.provider);
 
@@ -157,12 +161,25 @@ describe("image-brief agent", () => {
 
     // Exactly one retry, never a loop.
     expect(llm.prompts).toHaveLength(2);
-    expect(result.hero).toBeNull();
+    // The abstract scene is replaced by the fixed desk scene, and recorded.
+    expect(result.hero?.scene).toBe(FALLBACK_HERO_SCENE.scene);
     expect(result.inline.map((i) => i.headingId)).toEqual(["one"]);
+    expect(result.rejected).toEqual([]);
+    expect(result.fallbacks).toHaveLength(1);
+    expect(result.fallbacks[0].scene).toContain("holographic parcel sorting calendar");
+    expect(result.fallbacks[0].problems).toEqual(expect.arrayContaining(["holographic", "glowing", "calendar"]));
+  });
+
+  it("drops a refused hero when the look forbids the desk scene too", async () => {
+    const llm = sequence([{ subject: "digital", hero: ABSTRACT_HERO, inline: [] }]);
+    setLlmProvider(llm.provider);
+
+    const result = await runAgent(imageBriefAgent, input({ look: NO_DESK_LOOK, maxInline: 0 }), ctx());
+
+    expect(result.hero).toBeNull();
+    expect(result.fallbacks).toEqual([]);
     expect(result.rejected).toHaveLength(1);
     expect(result.rejected[0].slot).toBe("hero");
-    expect(result.rejected[0].scene).toContain("holographic parcel sorting calendar");
-    expect(result.rejected[0].problems).toEqual(expect.arrayContaining(["holographic", "glowing", "calendar"]));
   });
 
   it("rejects scenes with screens, dashboards or charts in them", async () => {
@@ -179,7 +196,7 @@ describe("image-brief agent", () => {
     ]);
     setLlmProvider(llm.provider);
 
-    const result = await runAgent(imageBriefAgent, input({ maxInline: 0 }), ctx());
+    const result = await runAgent(imageBriefAgent, input({ look: NO_DESK_LOOK, maxInline: 0 }), ctx());
 
     expect(result.hero).toBeNull();
     expect(result.rejected[0].problems).toEqual(expect.arrayContaining(["screen", "dashboard", "chart"]));
@@ -192,7 +209,7 @@ describe("image-brief agent", () => {
     ]);
     setLlmProvider(llm.provider);
 
-    const result = await runAgent(imageBriefAgent, input({ maxInline: 0 }), ctx());
+    const result = await runAgent(imageBriefAgent, input({ look: NO_DESK_LOOK, maxInline: 0 }), ctx());
 
     expect(llm.prompts).toHaveLength(2);
     // No scene made up from the title: that is the generic picture.
@@ -200,6 +217,43 @@ describe("image-brief agent", () => {
     expect(result.rejected).toEqual([
       { slot: "hero", scene: "", problems: ["no hero scene was returned"] },
     ]);
+  });
+
+  it("puts the desk scene on a hero refused twice for any reason, when the look allows it (2026-12-14)", async () => {
+    // Shaped like the production case: sticky notes are a written surface.
+    const NOTES = {
+      scene: "Three colleagues around a wooden table comparing colored sticky notes about parcel routes",
+      alt: "Colleagues comparing sticky notes",
+      caption: null,
+    };
+    const llm = sequence([
+      { subject: "digital", hero: NOTES, inline: [] },
+      { subject: "digital", hero: NOTES, inline: [] },
+    ]);
+    setLlmProvider(llm.provider);
+
+    const result = await runAgent(imageBriefAgent, input({ maxInline: 0 }), ctx());
+
+    expect(llm.prompts).toHaveLength(2);
+    expect(result.hero).toEqual(expect.objectContaining({ scene: FALLBACK_HERO_SCENE.scene }));
+    expect(result.rejected).toEqual([]);
+    expect(result.fallbacks).toEqual([
+      expect.objectContaining({ slot: "hero", scene: NOTES.scene, problems: expect.arrayContaining(["signage"]) }),
+    ]);
+  });
+
+  it("puts the desk scene on a hero the model left out twice", async () => {
+    const llm = sequence([
+      { subject: "physical", hero: null, inline: [] },
+      { subject: "physical", hero: null, inline: [] },
+    ]);
+    setLlmProvider(llm.provider);
+
+    const result = await runAgent(imageBriefAgent, input({ maxInline: 0 }), ctx());
+
+    expect(result.hero).toEqual(expect.objectContaining({ scene: FALLBACK_HERO_SCENE.scene }));
+    expect(result.rejected).toEqual([]);
+    expect(result.fallbacks).toEqual([expect.objectContaining({ slot: "hero", scene: "" })]);
   });
 
   it("discards briefs slotted against unknown headings and caps the count", async () => {

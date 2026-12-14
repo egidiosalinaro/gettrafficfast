@@ -340,7 +340,8 @@ describe("produce-article enrich", () => {
   });
 
   it("does not render a hero scene the check refused twice: the title card stands in, and the operator hears", async () => {
-    seed({ ...CHOSEN, videosEnabled: false });
+    // A look that forbids the fixed desk scene too, so nothing is left to render.
+    seed({ ...CHOSEN, style: "custom", styleInstructions: "Bright flat colours. No people, no office scenes.", videosEnabled: false });
     setLlmProvider(
       llm({
         subject: "digital",
@@ -369,7 +370,7 @@ describe("produce-article enrich", () => {
     });
     expect(db.tables.media_assets[0]).toMatchObject({ provider: "title-card", prompt: "title card: How to bake sourdough" });
     // Every article is asked for a featured image: losing the picture is the operator's to know.
-    expect(sentry.messages).toEqual(["Articles are going out without a featured image: no scene passed the checks"]);
+    expect(sentry.messages).toEqual(["Featured image fell back to the title card: no scene fit both the article and the image style"]);
   });
 
   it("leaves out an in-article scene refused twice without telling the operator", async () => {
