@@ -214,9 +214,14 @@ export const nodeTransport: Transport = (url, request, { signal, lookupAll, maxB
               for (const v of Array.isArray(value) ? value : [value]) headers.append(name, v);
             }
             const raw = Buffer.concat(chunks);
-            const body = NULL_BODY_STATUS.has(status)
-              ? null
-              : decode(raw, res.headers["content-encoding"] as string | undefined);
+            // A HEAD answer carries the GET's content-encoding with no body:
+            // decompressing nothing would throw, and the answer was fine.
+            const body =
+              NULL_BODY_STATUS.has(status) || request.method === "HEAD"
+                ? null
+                : raw.length === 0
+                  ? raw
+                  : decode(raw, res.headers["content-encoding"] as string | undefined);
             resolve(
               new Response(body ? new Uint8Array(body) : null, {
                 status: status < 200 || status > 599 ? 502 : status,

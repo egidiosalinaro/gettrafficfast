@@ -495,6 +495,13 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
               guessed.
             </li>
             <li>
+              The live link is the address your site serves the post at. Right after each delivery GTF opens the
+              address your site answered, follows its permanent redirects on the same domain, and reads the
+              page&apos;s canonical tag: a canonical on the same host that opens directly becomes the live link. The
+              Google index check, Search Console matching and the links to the post from your other articles all use
+              it. If the page cannot be opened yet, the address your site answered is kept and checked again later.
+            </li>
+            <li>
               An article keeps every address it has had. If your site moves a post with a permanent redirect (301 or
               308) on the same domain, GTF follows it within a few days, updates the live link, and keeps counting
               Google&apos;s numbers for the old address too. If you add a language prefix (from /blog/post to

@@ -49,3 +49,30 @@ export const fetchHop: FetchHop = async (url) => {
   if (head.status < 400) return head;
   return ask(url, "GET");
 };
+
+export interface PageAnswer {
+  status: number;
+  /** The body of a 2xx HTML answer; null for anything else. */
+  html: string | null;
+}
+
+/** Reads one page's HTML, redirects NOT followed. Throws on a network failure, a timeout or a refused address. */
+export type FetchPage = (url: string) => Promise<PageAnswer>;
+
+export const fetchPage: FetchPage = async (url) => {
+  const response = await safeFetch(
+    url,
+    {
+      method: "GET",
+      redirect: "manual",
+      headers: { "User-Agent": URL_CHECK_USER_AGENT, Accept: "text/html,application/xhtml+xml" },
+    },
+    { timeoutMs: HOP_TIMEOUT_MS, maxBytes: MAX_BYTES, maxRedirects: 0 }
+  );
+  const type = response.headers.get("content-type") ?? "";
+  if (response.status < 200 || response.status >= 300 || !/html/i.test(type)) {
+    await response.body?.cancel().catch(() => undefined);
+    return { status: response.status, html: null };
+  }
+  return { status: response.status, html: await response.text() };
+};

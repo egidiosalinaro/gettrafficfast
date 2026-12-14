@@ -380,6 +380,22 @@ describe("listIndexStatus", () => {
     expect(one.rows).toHaveLength(1);
     expect(one.rows[0]).toMatchObject({ state: "not_indexed", inspectionResultLink: expect.stringContaining("search-console/inspect") });
   });
+
+  it("drops the inspection of an address the article moved away from, and keeps a row of an article no longer live", async () => {
+    const db = seed();
+    const client = db as unknown as SupabaseClient;
+    const moved = "https://acme.test/en/blog/ai-seo";
+    db.tables.articles.find((a) => a.id === A1)!.published_url = moved;
+    db.tables.index_status = [
+      { business_id: SITE, user_id: USER, url: URLS[A1], article_id: A1, checked_at: daysAgo(2), verdict: "NEUTRAL", coverage_state: "URL is unknown to Google" },
+      { business_id: SITE, user_id: USER, url: moved, article_id: A1, checked_at: daysAgo(1), verdict: "PASS", coverage_state: "Submitted and indexed" },
+      { business_id: SITE, user_id: USER, url: "https://acme.test/blog/retired", article_id: "retired", checked_at: daysAgo(3), verdict: "PASS", coverage_state: "Submitted and indexed" },
+    ];
+    const listing = await listIndexStatus(client, SITE);
+    expect(listing.rows.map((r) => r.url)).toEqual([moved, "https://acme.test/blog/retired"]);
+    expect(listing.summary).toMatchObject({ checked: 2, indexed: 2, unknown: 0 });
+    expect((await listIndexStatus(client, SITE, { articleId: A1 })).rows.map((r) => r.url)).toEqual([moved]);
+  });
 });
 
 describe("inspectUrlNow", () => {

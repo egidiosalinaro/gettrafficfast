@@ -132,7 +132,8 @@ open on someone's network.
 - Config: `{site_url, username, application_password_encrypted}`.
 - Publish: `POST /wp-json/wp/v2/posts` with `{title, content, status: "publish",
   slug}` (slug derived from the keyword); the returned `link` becomes
-  `articles.published_url`.
+  `articles.published_url`, resolved like every delivery (docs/ANALYTICS.md
+  "At publish").
 
 ## Webhook (`lib/publishing/adapters/webhook.ts`) — for custom sites
 
@@ -174,7 +175,9 @@ open on someone's network.
     has no timestamp: a captured delivery verifies forever. It will be
     dropped only after an announced notice period, never in place.
 - The endpoint must answer `200` with `{"url": "https://..."}` — the public URL
-  of the published post, stored in `articles.published_url`.
+  of the published post. `articles.published_url` stores it after the
+  redirects and the page's canonical are followed (docs/ANALYTICS.md "At
+  publish"); the answer itself stays the delivery's `external_post_id`.
 
 For customers on custom Next.js sites, `docs/NEXTJS_WEBHOOK_RECEIVER.md` has a
 complete copy-paste receiving endpoint (HMAC verification included).

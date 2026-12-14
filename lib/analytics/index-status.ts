@@ -528,16 +528,21 @@ export async function listIndexStatus(
 
   const connected = Boolean(connection && connection.status !== "disconnected");
   const siteUrl = connected ? ((connection?.site_url as string | null) ?? null) : null;
-  const views = (rows ?? []).map((row) => viewOf(row as Record<string, unknown>));
+  const live = (articles ?? [])
+    .map((row) => ({ id: row.id as string, url: ((row.published_url as string | null) ?? "").trim() }))
+    .filter((row) => row.url);
+  // An inspection of an address a live article has moved away from (a
+  // redirect, a canonical) describes the old address, not the article: the
+  // current address's row answers for it.
+  const currentById = new Map(live.map((row) => [row.id, normalizeUrl(row.url)]));
+  const views = (rows ?? [])
+    .map((row) => viewOf(row as Record<string, unknown>))
+    .filter((view) => !view.articleId || !currentById.has(view.articleId) || currentById.get(view.articleId) === normalizeUrl(view.url));
 
   // The URLs there are to check are the published articles' live addresses;
   // a checked URL outside that set (an article unpublished since) still counts
   // as checked, never pushing "checked" above "total".
-  const liveUrls = new Set(
-    (articles ?? [])
-      .map((row) => ((row.published_url as string | null) ?? "").trim())
-      .filter((url) => url && (!siteUrl || urlInProperty(siteUrl, url)))
-  );
+  const liveUrls = new Set(live.map((row) => row.url).filter((url) => !siteUrl || urlInProperty(siteUrl, url)));
   const summary = summarizeIndexing(views, liveUrls.size);
 
   const limit = Math.min(Math.max(filter.limit ?? 200, 1), 500);

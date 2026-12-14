@@ -1,7 +1,10 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import {
   BlockedAddressError,
   isPublicAddress,
+  nodeTransport,
   safeFetch,
   type LookupAll,
   type Transport,
@@ -178,6 +181,32 @@ describe("safeFetch", () => {
     );
     expect(err).toBeInstanceOf(TypeError);
     expect((err as { cause?: { code?: string } }).cause?.code).toBe("ENOTFOUND");
+  });
+
+  it("answers a HEAD that carries a content-encoding and no body, instead of failing to decompress it", async () => {
+    const server = createServer((req, res) => {
+      res.writeHead(200, { "content-type": "text/html", "content-encoding": req.url === "/br" ? "br" : "gzip" });
+      res.end();
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const { port } = server.address() as AddressInfo;
+    // An IP literal: node connects without the pinned lookup, so the real transport runs locally.
+    const ask = (path: string, method: string) =>
+      nodeTransport(new URL(`http://127.0.0.1:${port}${path}`), { method, headers: {}, body: null }, {
+        signal: new AbortController().signal,
+        lookupAll: async () => [],
+        maxBytes: 1024,
+      });
+    try {
+      for (const path of ["/gzip", "/br"]) {
+        const head = await ask(path, "HEAD");
+        expect(head.status).toBe(200);
+        expect(head.body).toBeNull();
+        expect((await ask(path, "GET")).status).toBe(200);
+      }
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
   });
 
   it("times out as an AbortError", async () => {

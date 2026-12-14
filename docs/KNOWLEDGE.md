@@ -107,7 +107,8 @@ articles has 6 to 12 internal links.
   fill the block: fewer than three, or no block, is a normal outcome.
 - **Only live pages, only real addresses.** Every candidate has
   `published_url`, the address the destination answered a successful
-  delivery with; it is written as it is, escaped, and only when it is http(s)
+  delivery with, resolved to the page the site serves and declares canonical
+  (docs/ANALYTICS.md "At publish"); it is written as it is, escaped, and only when it is http(s)
   (`withReadNext`). No URL is built.
 - **The block** (`withReadNext`, lib/content/anatomy.ts) is written on the
   document: an `<h2 id="read-next">` labelled in the site's language ("Leggi

@@ -351,6 +351,14 @@ reads "not checked". Indexed means verdict `PASS` (or `PARTIAL`, a value
 Google reserves and no longer sends); `FAIL` and `NEUTRAL` are not indexed;
 anything else is unknown and counted apart.
 
+**A moved article answers for its current address.** The listing
+(`listIndexStatus`: the Results summary, the article line, Growth,
+`list_index_status`) leaves out a row whose article is still published at
+another address (a redirect or a canonical moved it): that row describes
+the old address, typically "URL is unknown to Google" for a page Google
+only knows under its new one. A row of an article no longer live still
+counts as checked.
+
 ### What gets inspected, and when
 
 `lib/analytics/index-status.ts`, daily cron `/api/cron/inspect-index` at
@@ -422,7 +430,7 @@ addresses have to count for the same article, for every customer.
 
 `article_urls` (migration `20261205130000_article_urls.sql`): one row per
 `(article_id, url)`, with `business_id`, `user_id`, `normalized_url`,
-`source` (`published`, `redirect`, `canonical` reserved, `manual`),
+`source` (`published`, `redirect`, `canonical`, `manual`),
 `first_seen`, `last_seen`, and the redirect follower's latest answer for
 that address (`checked_at`, `check_result`, `http_status`, `redirect_to`).
 RLS on: the owner selects, the service role writes; in `OWNED_TABLES`.
@@ -459,13 +467,66 @@ before. What reads per article benefits by itself: Results and
 `loadPageQueries`), `get_search_queries`' `articleId`. AI answers' cited
 pages (`loadPromptHistory`, `lib/visibility/read.ts`) use the same matcher.
 
+### At publish (`lib/lifecycle/live-url.ts`, 2026-12-14)
+
+A destination answers a delivery with the address it published at (the
+webhook's `{url}`, WordPress's `link`), but the site may serve the page
+elsewhere: a receiver that still answers `/blog/<slug>` while the site
+308s it to `/en/blog/<slug>` on its `www.` host. Google indexes the page's
+canonical, and every reader of `published_url` has to use that address:
+the index check (URL Inspection), Search Console attribution, internal
+links (read-next, push links, the overlap consolidation link, grow).
+
+`publishArticle` (`lib/content/service.ts`, the one place a delivery's
+address is stored, first publish and republish alike) calls
+`resolveLiveUrl` right after a successful delivery:
+
+1. walk the redirects with `traceUrl` (the redirect follower's rules
+   below: 301/308 only, same registrable domain, at most 3 hops, ending
+   on a 200);
+2. read the landing page (GET, HTML only, `fetchPage`) and its head's
+   `<link rel="canonical">` with `node-html-parser` (`canonicalOf`: one
+   canonical, or several that agree; relative resolved, fragment dropped,
+   http(s) only; one in the body is ignored, as search engines ignore it);
+3. take the canonical only when it is on the landing page's own host
+   and answers 200 itself, with no redirect.
+
+| What happens | `published_url` |
+| --- | --- |
+| the page answers 200 where delivered, no other canonical | the delivered address (as before) |
+| permanent redirects on the same site to a 200 | the landing address (`redirect`) |
+| a canonical on the same host that answers 200 | the canonical (`canonical`) |
+| a canonical on another host, invalid, conflicting, redirecting or broken | the landing address |
+| unreachable, a 5xx, a 404, a temporary or cross-site redirect | the delivered address (as before) |
+
+When the stored address differs from the delivered one, the delivered
+address is written to `article_urls` as a `published` alias and the
+resolved one with its source (`redirect` or `canonical`, checked now,
+`ok`) before `published_url` changes, so Search Console rows for either
+land on the article. `external_post_id` stays the destination's own
+answer (the webhook's update identity). A republish whose page cannot be
+reached keeps the current address when an earlier resolution or the
+redirect follower found it (its alias row is `redirect` or `canonical`),
+instead of going back to the destination's answer. Bounded: at most
+about five requests to the customer's own site, 8 seconds each, 20
+seconds for the whole resolution (`RESOLVE_BUDGET_MS`); free; never
+throws, never fails a delivery. Logged as `article_url.resolved`.
+
+IndexNow (`lib/seo/recrawl.ts`) submits only this deployment's own pages
+(the blog receiver's posts, the fixed public pages), filtered to its own
+host: a customer's article address is never submitted, so it has no
+address to resolve.
+
 ### The redirect follower (`lib/lifecycle/url-check.ts`)
 
 For each published article's current address, one request at a time
 through `safeFetch` (HEAD; GET when HEAD answers 400 or more, so a 404 is
 never recorded on HEAD's word alone; `lib/providers/http-status.ts`, user
 agent `GetTrafficFast-LinkCheck/1.0`, 8 seconds per request), redirects
-walked by hand:
+walked by hand. A HEAD answer is read without a body: until 2026-12-14
+`safeFetch` tried to decompress the empty body of a HEAD answered with a
+`content-encoding` (most sites behind a CDN), threw, and every such page
+was recorded as `error` and never followed:
 
 | Answer | Recorded as | `published_url` |
 | --- | --- | --- |
@@ -529,7 +590,15 @@ cap and rotation, an unreadable alias table changes nothing),
 article in `content_metrics`, `content_queries` and `search_queries`; the
 article's note; the suggestions), `tests/analytics/search-console-moved.test.ts`
 (the ingest asks about silent articles and matches again),
-`tests/analytics/article-urls-ui.test.tsx` (the line, the migration).
+`tests/analytics/article-urls-ui.test.tsx` (the line, the migration),
+`tests/lifecycle/live-url.test.ts` (redirects then canonical at publish;
+off-host, conflicting, body, redirecting or missing canonicals ignored;
+unreachable and temporary fall back; the budget),
+`tests/content/service-publish.test.ts` (the resolved address stored, the
+delivered one kept as an alias, a resolved address never lost to an
+unreachable republish), `tests/providers/safe-fetch.test.ts` (a HEAD with a
+`content-encoding` and no body), `tests/analytics/index-status.test.ts`
+(an inspection of an address the article moved away from is not listed).
 
 ## Not in this slice
 
