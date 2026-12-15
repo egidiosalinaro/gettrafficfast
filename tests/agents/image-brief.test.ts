@@ -152,6 +152,13 @@ describe("image-brief agent", () => {
   // A look whose own rules forbid the fixed desk scene: a refused hero then
   // stays refused, and the enrich step draws the title card.
   const NO_DESK_LOOK = { style: "custom", styleInstructions: "Bright flat colours. No people, no office scenes." };
+  // And one whose rules also forbid every word of the article, so the
+  // style's own fallback has nothing to show: only then the title card.
+  const NO_FALLBACK = {
+    title: "Parcel sorting",
+    keyword: "parcel sorting",
+    look: { style: "custom", styleInstructions: "Bright flat colours. No people, no office scenes, no parcels, no sorting." },
+  };
 
   it("never renders a scene that is still abstract after the second ask, and says so", async () => {
     const llm = sequence([{ subject: "digital", hero: ABSTRACT_HERO, inline: [INLINE_ONE] }]);
@@ -170,11 +177,25 @@ describe("image-brief agent", () => {
     expect(result.fallbacks[0].problems).toEqual(expect.arrayContaining(["holographic", "glowing", "calendar"]));
   });
 
-  it("drops a refused hero when the look forbids the desk scene too", async () => {
+  it("puts the style's own fallback on a refused hero when the look forbids the desk scene (2026-12-15)", async () => {
     const llm = sequence([{ subject: "digital", hero: ABSTRACT_HERO, inline: [] }]);
     setLlmProvider(llm.provider);
 
     const result = await runAgent(imageBriefAgent, input({ look: NO_DESK_LOOK, maxInline: 0 }), ctx());
+
+    expect(result.hero?.scene).toBe(
+      "A still life of everyday objects tied to parcel, sorting, works, arranged on a plain surface in soft light with lots of negative space"
+    );
+    expect(result.hero?.alt).toBe("How parcel sorting works");
+    expect(result.rejected).toEqual([]);
+    expect(result.fallbacks).toHaveLength(1);
+  });
+
+  it("drops a refused hero when neither the desk scene nor the style's fallback fits the look", async () => {
+    const llm = sequence([{ subject: "digital", hero: ABSTRACT_HERO, inline: [] }]);
+    setLlmProvider(llm.provider);
+
+    const result = await runAgent(imageBriefAgent, input({ ...NO_FALLBACK, maxInline: 0 }), ctx());
 
     expect(result.hero).toBeNull();
     expect(result.fallbacks).toEqual([]);
@@ -196,7 +217,7 @@ describe("image-brief agent", () => {
     ]);
     setLlmProvider(llm.provider);
 
-    const result = await runAgent(imageBriefAgent, input({ look: NO_DESK_LOOK, maxInline: 0 }), ctx());
+    const result = await runAgent(imageBriefAgent, input({ ...NO_FALLBACK, maxInline: 0 }), ctx());
 
     expect(result.hero).toBeNull();
     expect(result.rejected[0].problems).toEqual(expect.arrayContaining(["screen", "dashboard", "chart"]));
@@ -209,7 +230,7 @@ describe("image-brief agent", () => {
     ]);
     setLlmProvider(llm.provider);
 
-    const result = await runAgent(imageBriefAgent, input({ look: NO_DESK_LOOK, maxInline: 0 }), ctx());
+    const result = await runAgent(imageBriefAgent, input({ ...NO_FALLBACK, maxInline: 0 }), ctx());
 
     expect(llm.prompts).toHaveLength(2);
     // No scene made up from the title: that is the generic picture.
@@ -456,13 +477,15 @@ describe("image-brief agent", () => {
       expect(result.hero?.scene).toBe(MOTIF.scene);
     });
 
-    it("never renders a hero against the style: still people after the second ask, it is dropped", async () => {
+    it("never renders a hero against the style: still people after the second ask, the style's fallback stands in", async () => {
       const llm = sequence([{ subject: "digital", hero: STOCK_DESK, inline: [] }]);
       setLlmProvider(llm.provider);
       const result = await runAgent(imageBriefAgent, input({ look: LOOK, maxInline: 0 }), ctx());
-      expect(result.hero).toBeNull();
-      expect(result.rejected[0].slot).toBe("hero");
-      expect(result.rejected[0].problems.join(" ")).toMatch(/forbids people/);
+      expect(result.hero?.scene).toBe(
+        "A calm composition of the image style's own motifs for parcel, sorting, works, set on a plain backdrop with lots of negative space"
+      );
+      expect(result.rejected).toEqual([]);
+      expect(result.fallbacks[0].problems.join(" ")).toMatch(/forbids people/);
     });
 
     it("does not fall back to the desk scene when the style forbids it", async () => {
@@ -474,9 +497,9 @@ describe("image-brief agent", () => {
       const llm = sequence([{ subject: "digital", hero: OFF_TOPIC_MOTIF, inline: [] }]);
       setLlmProvider(llm.provider);
       const result = await runAgent(imageBriefAgent, input({ look: LOOK, maxInline: 0 }), ctx());
-      expect(result.hero).toBeNull();
-      expect(result.fallbacks).toEqual([]);
-      expect(result.rejected[0].problems.join(" ")).toMatch(/off-topic/);
+      expect(result.hero?.scene).not.toBe(FALLBACK_HERO_SCENE.scene);
+      expect(result.hero?.scene).toContain("the image style's own motifs for parcel, sorting");
+      expect(result.fallbacks[0].problems.join(" ")).toMatch(/off-topic/);
     });
   });
 
@@ -532,13 +555,13 @@ describe("image-brief agent", () => {
       expect(result.rejected).toEqual([]);
     });
 
-    it("refuses the hero when the motifs stay off-topic and the style forbids the desk: the card is the enrich step's", async () => {
+    it("gives the hero the style's motifs on the article's words when the motifs stay off-topic and the style forbids the desk", async () => {
       const llm = sequence([{ subject: "digital", hero: MOTIFS_ONLY, inline: [] }]);
       setLlmProvider(llm.provider);
       const result = await runAgent(imageBriefAgent, input({ ...COMPARISON, look: LOOK, maxInline: 0 }), ctx());
-      expect(result.hero).toBeNull();
-      expect(result.fallbacks).toEqual([]);
-      expect(result.rejected[0]).toMatchObject({ slot: "hero", problems: [expect.stringContaining("off-topic")] });
+      expect(result.hero?.scene).toContain("the image style's own motifs for parcelo");
+      expect(result.rejected).toEqual([]);
+      expect(result.fallbacks[0]).toMatchObject({ slot: "hero", problems: [expect.stringContaining("off-topic")] });
     });
 
     it("gives an in-article slot its heading's words, and a style rule its own change", () => {

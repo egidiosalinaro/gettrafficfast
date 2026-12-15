@@ -214,6 +214,37 @@ export function briefSceneProblems(
   ];
 }
 
+/**
+ * The hero for a style that forbids the desk scene (2026-12-15): a still
+ * life of the article's own words, in the style's motifs when the style is
+ * made of motifs, else as plain objects. The look itself is applied by code
+ * (lib/media/prompt.ts), so the scene names no colour or finish. It goes
+ * through the same checks as the model's scenes; null when it fails them,
+ * and the enrich step draws the title card. That day a site whose style
+ * says "no people, no office stock scenes" got the title card twice: its
+ * hero was refused, and the desk scene was the only fallback.
+ */
+export function styleFallbackHero(
+  input: ImageBriefInput,
+  subject: "physical" | "digital"
+): { scene: string; alt: string; caption: null } | null {
+  const constraints = constraintsOf(input);
+  // Only the words the checks accept on their own: "customers" is people
+  // to a style that says "no people", "dashboard" is a written surface.
+  const article = { title: input.title, keyword: input.keyword };
+  const words = topicWords(article)
+    .filter((word) => sceneProblems(word, subject).length === 0 && styleProblems(word, constraints).length === 0)
+    .slice(0, 4);
+  if (words.length === 0) return null;
+  const topic = words.join(", ");
+  const scene =
+    constraints.allowed.length > 0
+      ? `A calm composition of the image style's own motifs for ${topic}, set on a plain backdrop with lots of negative space`
+      : `A still life of everyday objects tied to ${topic}, arranged on a plain surface in soft light with lots of negative space`;
+  if (briefSceneProblems(scene, subject, article, constraints).length > 0) return null;
+  return { scene, alt: clampText(input.title, ALT_MAX_LENGTH), caption: null };
+}
+
 function candidatesOf(plan: LlmPlan, input: ImageBriefInput): Candidate[] {
   const headingIds = new Set(input.headings.map((h) => h.id));
   const subject = plan.subject;
@@ -433,12 +464,16 @@ export const imageBriefAgent: Agent<ImageBriefInput, ImageBriefOutput> = {
     // people", "no office scenes"): the hero is then refused, never drawn
     // against the style, and the enrich step gives the article its title
     // card instead (lib/media/title-card.tsx).
+    // When the style forbids the desk scene, the style's own fallback
+    // (styleFallbackHero) stands in; the title card only when that fails
+    // the checks too (2026-12-15).
     const fallbacks: ImageBriefOutput["fallbacks"] = [];
     const fallbackFits = styleProblems(FALLBACK_HERO_SCENE.scene, constraintsOf(input)).length === 0;
+    const fallbackHero = fallbackFits ? { ...FALLBACK_HERO_SCENE } : styleFallbackHero(input, subject);
     candidates = candidates.map((c) => {
-      if (c.slot !== "hero" || c.problems.length === 0 || !fallbackFits) return c;
+      if (c.slot !== "hero" || c.problems.length === 0 || !fallbackHero) return c;
       fallbacks.push({ slot: c.slot, scene: c.brief ? clampText(c.brief.scene, 600) : "", problems: c.problems });
-      return { slot: c.slot, brief: { ...FALLBACK_HERO_SCENE }, problems: [] };
+      return { slot: c.slot, brief: { ...fallbackHero }, problems: [] };
     });
 
     const accepted = candidates.filter((c) => c.brief && c.problems.length === 0);

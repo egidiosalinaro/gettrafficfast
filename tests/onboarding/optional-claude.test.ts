@@ -9,7 +9,8 @@ import { FakeSupabase } from "../support/fake-supabase";
  * keeps it open: the app does everything on its own.
  */
 
-const LATER = "2026-12-14T10:00:00Z";
+// Far in the future: a fixed date close to today expires on the real clock.
+const LATER = "2099-01-01T00:00:00Z";
 
 describe("the optional Connect Claude step", () => {
   it("is not one of the steps that count toward done", () => {

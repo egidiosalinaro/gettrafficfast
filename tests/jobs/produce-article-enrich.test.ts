@@ -340,8 +340,14 @@ describe("produce-article enrich", () => {
   });
 
   it("does not render a hero scene the check refused twice: the title card stands in, and the operator hears", async () => {
-    // A look that forbids the fixed desk scene too, so nothing is left to render.
-    seed({ ...CHOSEN, style: "custom", styleInstructions: "Bright flat colours. No people, no office scenes.", videosEnabled: false });
+    // A look that forbids the desk scene and every word of the title, so
+    // neither fallback is left to render.
+    seed({
+      ...CHOSEN,
+      style: "custom",
+      styleInstructions: "Bright flat colours. No people, no office scenes, no sourdough, no bake.",
+      videosEnabled: false,
+    });
     setLlmProvider(
       llm({
         subject: "digital",
@@ -394,7 +400,7 @@ describe("produce-article enrich", () => {
     expect(sentry.messages).toHaveLength(0);
   });
 
-  it("gives a custom style whose motif scenes stay off-topic the title card in its own colours (2026-12-08)", async () => {
+  it("gives a custom style whose motif scenes stay off-topic a picture of its own motifs on the article's words (2026-12-15)", async () => {
     // The production case, fictional: the style forbids people and offices, so
     // the desk scene is not allowed, and both scenes were the style's motifs alone.
     seed({
@@ -420,14 +426,15 @@ describe("produce-article enrich", () => {
 
     const output = await run("article-1");
 
+    // Until 2026-12-15 this was the title card and an operator alert; now
+    // the style's own fallback is rendered, and nobody is alerted.
     expect(model.calls()).toBe(2);
-    expect(images.requests).toHaveLength(0);
+    expect(images.requests).toHaveLength(1);
     expect(output.hero).toBe(true);
-    expect(output.skips).toEqual([
-      expect.objectContaining({ media: "images", reason: "hero_rejected", detail: expect.stringContaining("off-topic") }),
-    ]);
-    expect(db.tables.media_assets[0]).toMatchObject({ kind: "hero", provider: "title-card" });
-    expect(uploads).toEqual(["user-1/article-1/hero.webp"]);
+    expect(output.skips).toEqual([]);
+    expect(db.tables.media_assets[0]).toMatchObject({ kind: "hero" });
+    expect(db.tables.media_assets[0].provider).not.toBe("title-card");
+    expect(sentry.messages).toEqual([]);
   });
 
   it("draws no title card when the platform has no image provider", async () => {

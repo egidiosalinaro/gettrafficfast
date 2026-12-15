@@ -201,9 +201,17 @@ What is true since:
   scene check already. A scene that breaks a rule is asked again once, like
   any refused scene, then dropped and reported (`brief_rejected`).
 - **The fixed desk scene is not used when the style forbids what it
-  shows.** A hero still refused after the second ask is then refused, not
-  drawn against the style. Until 2026-12-08 that left the article with no
-  featured image; since, the title card stands in (below).
+  shows.** Since 2026-12-15 the style's own fallback stands in
+  (`styleFallbackHero` in `lib/agents/image-brief.ts`): a still life of up
+  to four of the article's words, "the image style's own motifs" when the
+  style asks for motifs, everyday objects otherwise, each word kept only if
+  the checks accept it alone ("customers" is people to a style that says
+  "no people"). It goes through the same checks as the model's scenes and
+  the look is applied by code as for any scene. That day a site whose style
+  says "no people, no office stock scenes" got the title card twice in
+  three days. Only when it fails the checks too is the hero refused: until
+  2026-12-08 that left the article with no featured image; since, the
+  title card stands in (below).
 - **What a custom style asks for is allowed in its scenes.** A style that
   asks for abstract motifs, nodes, charts or interface shapes lifts those
   labels of the scene check for its own scenes (the rest of the check still
@@ -267,7 +275,8 @@ What is true since:
   card: no scene fit both the article and the image style" (until
   2026-12-14 the headline said the article had no featured image, which the
   title card had already made false). It only happens when the style also
-  forbids the desk scene. The owner reads that the
+  forbids the desk scene and the style's own fallback fails the checks.
+  The owner reads that the
   featured image is the title card and that regenerating tries again.
 
 Tests: `tests/media/title-card.test.ts`, `tests/agents/image-brief.test.ts`
