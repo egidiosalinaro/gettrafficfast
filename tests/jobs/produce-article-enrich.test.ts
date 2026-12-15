@@ -464,6 +464,24 @@ describe("produce-article enrich", () => {
     expect(stored("article-1").media?.hero).toMatchObject({ alt: "A loaf" });
   });
 
+  it("searches videos by the article's title, fifteen at a time (2026-12-15)", async () => {
+    seed({ ...CHOSEN, videosEnabled: true });
+    setLlmProvider(llm({ subject: "physical", hero: HERO, inline: [] }).provider);
+    setImageProvider("imagen", imageProvider(() => picture()).provider);
+    const requests: Array<{ query: string; maxResults?: number }> = [];
+    setVideoProvider({
+      name: "youtube",
+      async search(request) {
+        requests.push(request);
+        return [];
+      },
+    });
+
+    await run("article-1");
+
+    expect(requests).toEqual([expect.objectContaining({ query: "How to bake sourdough", maxResults: 15 })]);
+  });
+
   it("says videos were skipped because no provider is configured, once to the operator", async () => {
     seed({ ...CHOSEN, videosEnabled: true });
     setLlmProvider(llm({ subject: "physical", hero: HERO, inline: [] }).provider);

@@ -48,6 +48,30 @@ describe("video-select agent", () => {
     },
   ];
 
+  it("tells the judge to refuse a rival's channel and to accept a tool's own tutorial (2026-12-15)", async () => {
+    let prompt = "";
+    setLlmProvider(stubProvider({ selections: [] }, (p) => (prompt = p)));
+
+    await runAgent(
+      videoSelectAgent,
+      {
+        keyword: "parcel sorting",
+        businessName: "Parcelo",
+        businessNiche: "parcel tracking software",
+        language: "English",
+        title: "How parcel sorting works",
+        headings: HEADINGS,
+        candidates: CANDIDATES,
+        maxSelections: 1,
+      },
+      ctx()
+    );
+
+    expect(prompt).toContain("A video from a company that sells what Parcelo sells (parcel tracking software)");
+    expect(prompt).toContain("The official tutorial of a tool the section is about counts");
+    expect(prompt).not.toContain("promotional");
+  });
+
   it("returns selections tied to real candidates and sections", async () => {
     setLlmProvider(
       stubProvider({

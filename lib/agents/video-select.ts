@@ -13,6 +13,9 @@ import { Agent, AgentContext, AgentResult } from "./contract";
 
 export const VideoSelectInput = z.object({
   keyword: z.string().min(1),
+  /** The business the article is for: a rival's own channel is never embedded. */
+  businessName: z.string().optional(),
+  businessNiche: z.string().optional(),
   language: z.string().min(2),
   title: z.string().min(1),
   headings: z.array(z.object({ id: z.string(), level: z.number(), text: z.string() })),
@@ -66,9 +69,12 @@ const LlmVideoSelectOutput = z.object({
 /** Below this the workflow does not embed, whatever the agent picked. */
 export const VIDEO_CONFIDENCE_THRESHOLD = 0.7;
 
+/** Candidates asked of the video search: one call, the same quota at 6 or 15. */
+export const VIDEO_SEARCH_RESULTS = 15;
+
 export const videoSelectAgent: Agent<VideoSelectInput, VideoSelectOutput> = {
   name: "video-select",
-  version: 1,
+  version: 2,
   inputSchema: VideoSelectInput,
   outputSchema: VideoSelectOutput,
 
@@ -87,7 +93,12 @@ export const videoSelectAgent: Agent<VideoSelectInput, VideoSelectOutput> = {
       )
       .join("\n");
 
-    const prompt = `An article is being published and MAY include a YouTube video — only if one genuinely helps its readers.
+    const business = (input.businessName ?? "").trim();
+    const niche = (input.businessNiche ?? "").trim();
+    const rival = business
+      ? `- A video from a company that sells what ${business} sells${niche ? ` (${niche})` : ""}, or that promotes such a product, is a rejection: the article must not send its readers to ${business}'s competitors. A neutral creator comparing or reviewing tools is fine.\n`
+      : "";
+    const prompt = `An article is being published and MAY include a YouTube video, when one helps its readers.
 
 Article: ${input.title}
 Target keyword: ${input.keyword}
@@ -97,11 +108,11 @@ ${outline}
 Candidate videos:
 ${list}
 
-Select AT MOST ${input.maxSelections} video(s). The bar is high:
-- The video must add something the article's text cannot (a demonstration, a walkthrough, footage).
-- It must match a SPECIFIC section — assign the headingId it belongs under.
-- Tangential, promotional, clickbait or outdated videos are rejections.
-- If no candidate clears the bar, return an empty selections list. That is the expected outcome most of the time, and it is a good outcome.
+Select AT MOST ${input.maxSelections} video(s):
+- Pick a video that shows what a section explains: a walkthrough, a setup tutorial, a demonstration. The official tutorial of a tool the section is about counts: showing how it is done is the point, not promotion.
+- It must match a SPECIFIC section: assign the headingId it belongs under.
+${rival}- Off-topic, clickbait, a pure advert with nothing to learn, or a video about an older version of the thing that no longer applies are rejections.
+- If no candidate fits, return an empty selections list.
 
 confidence is your honest probability (0-1) that a reader of that section would thank you for the embed. Write reason in ${input.language}.`;
 

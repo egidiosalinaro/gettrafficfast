@@ -9,6 +9,7 @@ import { aeoAgent, AeoOutput } from "@/lib/agents/aeo";
 import { imageBriefAgent } from "@/lib/agents/image-brief";
 import {
   VIDEO_CONFIDENCE_THRESHOLD,
+  VIDEO_SEARCH_RESULTS,
   videoSelectAgent,
 } from "@/lib/agents/video-select";
 import { knowledgeExtractAgent } from "@/lib/agents/knowledge-extract";
@@ -1213,9 +1214,14 @@ export const produceArticleWorkflow: Workflow = {
             skip("videos", "not_configured", "no video provider configured");
           } else {
             try {
+              // The article's title, not its keyword (2026-12-15): a keyword
+              // taken from a forum question ("Need cart follow ups in german
+              // and french, any recs?") found history clips. Fifteen results
+              // cost the same quota as six (one search call either way).
               const candidates = await videoProvider.search({
-                query: production.keyword,
+                query: canonical.title || production.keyword,
                 language: production.language,
+                maxResults: VIDEO_SEARCH_RESULTS,
                 signal: ctx.signal,
               });
               if (candidates.length > 0) {
@@ -1223,6 +1229,8 @@ export const produceArticleWorkflow: Workflow = {
                   videoSelectAgent,
                   {
                     keyword: production.keyword,
+                    businessName: production.businessName ?? "",
+                    businessNiche: production.businessNiche ?? "",
                     language: production.language,
                     title: canonical.title,
                     headings: canonical.headings.map((h) => ({

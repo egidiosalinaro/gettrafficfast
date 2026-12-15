@@ -27,8 +27,10 @@ canonical article (validated, audited)
   → embedInlineImages      <figure> at the end of its section (tree op), width/height, lazy
   → renderHeroFigure       <figure class="gtf-hero"> on top, at delivery and in the preview
 
-  → video provider search  YouTube candidates (lib/providers/video)
-  → video-select agent     relevance judgement; empty selection = success
+  → video provider search  YouTube candidates for the article's title, 15 per
+                           search (lib/providers/video)
+  → video-select agent     relevance judgement; never a rival's channel;
+                           empty selection = success
   → canonical.media.videos structural only — never embedded in bodyHtml
 ```
 
@@ -36,6 +38,16 @@ Three concerns, three places: the **scene** and **how many** (under the
 business's cap) are inference (agent), the **style** is settings applied by
 code, the **render** is a provider call. Videos are retrieval plus judgement —
 the platform never generates video.
+
+Since 2026-12-15 the search uses the article's title, not its keyword, and
+asks for 15 candidates (one search call, the same quota as 6). The judge
+(video-select v2) is told the business's name and niche: a video from a
+company that sells what the business sells is refused, and a tool's official
+tutorial for a section about that tool is accepted, not read as promotion.
+Until then one site got one video in nine articles: keywords taken from
+forum questions ("Need cart follow ups in german and french, any recs?")
+found history clips, and "promotional" refused a setup tutorial that fit
+its section.
 
 ## What changed on 2026-11-10, and the evidence
 
