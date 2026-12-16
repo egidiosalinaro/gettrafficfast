@@ -67,7 +67,9 @@ const LlmVideoSelectOutput = z.object({
 });
 
 /** Below this the workflow does not embed, whatever the agent picked. */
-export const VIDEO_CONFIDENCE_THRESHOLD = 0.7;
+// 0.7 until 2026-12-16: that day the judge picked a video that showed the
+// section's exact step and gave it 0.55, and nothing was embedded.
+export const VIDEO_CONFIDENCE_THRESHOLD = 0.5;
 
 /** Candidates asked of the video search: one call, the same quota at 6 or 15. */
 export const VIDEO_SEARCH_RESULTS = 15;

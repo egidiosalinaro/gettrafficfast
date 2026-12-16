@@ -479,7 +479,26 @@ describe("produce-article enrich", () => {
 
     await run("article-1");
 
-    expect(requests).toEqual([expect.objectContaining({ query: "How to bake sourdough", maxResults: 15 })]);
+    expect(requests[0]).toEqual(expect.objectContaining({ query: "How to bake sourdough", maxResults: 15 }));
+  });
+
+  it("searches the keyword when the title finds no video, and says when neither does (2026-12-16)", async () => {
+    seed({ ...CHOSEN, videosEnabled: true });
+    setLlmProvider(llm({ subject: "physical", hero: HERO, inline: [] }).provider);
+    setImageProvider("imagen", imageProvider(() => picture()).provider);
+    const queries: string[] = [];
+    setVideoProvider({
+      name: "youtube",
+      async search(request) {
+        queries.push(request.query);
+        return [];
+      },
+    });
+
+    const output = (await run("article-1")) as unknown as { notes?: string[] };
+
+    expect(queries).toEqual(["How to bake sourdough", "sourdough"]);
+    expect(output.notes).toContain("video: the search found no candidates for the title or the keyword");
   });
 
   it("says videos were skipped because no provider is configured, once to the operator", async () => {

@@ -1218,12 +1218,23 @@ export const produceArticleWorkflow: Workflow = {
               // taken from a forum question ("Need cart follow ups in german
               // and french, any recs?") found history clips. Fifteen results
               // cost the same quota as six (one search call either way).
-              const candidates = await videoProvider.search({
-                query: canonical.title || production.keyword,
-                language: production.language,
-                maxResults: VIDEO_SEARCH_RESULTS,
-                signal: ctx.signal,
-              });
+              // When the title finds nothing, the keyword is tried once
+              // (2026-12-16): a title naming the business ("SendCore vs
+              // Omnisend: …") found no video at all. A second search only
+              // in that case, so a normal article still costs one.
+              const searchVideos = (query: string) =>
+                videoProvider.search({
+                  query,
+                  language: production.language,
+                  maxResults: VIDEO_SEARCH_RESULTS,
+                  signal: ctx.signal,
+                });
+              const titleQuery = canonical.title || production.keyword;
+              let candidates = await searchVideos(titleQuery);
+              if (candidates.length === 0 && production.keyword && production.keyword !== titleQuery) {
+                candidates = await searchVideos(production.keyword);
+              }
+              if (candidates.length === 0) notes.push("video: the search found no candidates for the title or the keyword");
               if (candidates.length > 0) {
                 const selection = await runAgent(
                   videoSelectAgent,

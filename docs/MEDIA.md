@@ -49,6 +49,12 @@ forum questions ("Need cart follow ups in german and french, any recs?")
 found history clips, and "promotional" refused a setup tutorial that fit
 its section.
 
+Since 2026-12-16 a title that finds nothing is followed by one search on the
+keyword (a title naming the business, "SendCore vs Omnisend: …", found no
+video), the step's notes say when neither found a candidate, and a pick is
+embedded from confidence 0.5 (`VIDEO_CONFIDENCE_THRESHOLD`, 0.7 before: that
+day the judge gave 0.55 to a video showing the section's exact step).
+
 ## What changed on 2026-11-10, and the evidence
 
 An audit of production on 2026-11-10 found:
