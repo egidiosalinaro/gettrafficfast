@@ -113,7 +113,7 @@ export async function addVideosToPublished(params: {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("articles")
-      .select("id, business_id, published_at, video_checked_at, videos:canonical->media->videos")
+      .select("id, business_id, published_at:created_at, video_checked_at, videos:canonical->media->videos")
       .eq("status", "published")
       .not("canonical", "is", null)
       .in("business_id", [...enabled])

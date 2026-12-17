@@ -67,7 +67,7 @@
     },
     {
       "path": "/api/cron/add-videos",
-      "schedule": "10 11 * * *"
+      "schedule": "50 11 * * *"
     },
     {
       "path": "/api/cron/prune-tool-calls",
