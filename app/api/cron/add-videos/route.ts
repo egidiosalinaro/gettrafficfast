@@ -8,7 +8,7 @@ import { getVideoProvider } from "@/lib/providers/video/registry";
 /**
  * Daily: a video on the articles published before (lib/media/video-backfill.ts,
  * docs/MEDIA.md "Videos"). At most VIDEO_BACKFILL_DAILY_ARTICLES articles for
- * the whole platform, inside a 270-second budget. At 11:50 UTC, after the
+ * the whole platform, inside a 270-second budget. At 12:20 UTC, after the
  * morning's articles were written and their searches spent.
  */
 

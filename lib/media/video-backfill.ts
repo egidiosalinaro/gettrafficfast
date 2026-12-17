@@ -129,11 +129,15 @@ export async function addVideosToPublished(params: {
       result.stopped = "deadline";
       break;
     }
-    const { data: full } = await admin
+    // The foreign key is named: articles has more than one relationship with
+    // keywords, and an unnamed embed is refused as ambiguous (2026-12-17:
+    // the first run read no article and said nothing).
+    const { data: full, error: readError } = await admin
       .from("articles")
-      .select(`${LIVE_ARTICLE_COLUMNS}, keywords(keyword)`)
+      .select(`${LIVE_ARTICLE_COLUMNS}, keywords!articles_keyword_id_fkey(keyword)`)
       .eq("id", pending.id)
       .maybeSingle();
+    if (readError) throw new Error(`could not read article ${pending.id}: ${readError.message}`);
     const row = full as (LiveArticleRow & { keywords?: { keyword?: string } | null }) | null;
     const canonical = row?.canonical as CanonicalArticle | null | undefined;
     if (!row || !canonical || row.status !== "published") continue;

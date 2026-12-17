@@ -75,7 +75,7 @@ rival's own channel. The notes say which video was refused and for which
 product, and say when no candidate from any search fitted.
 
 Articles published before get the same search and judgement from a daily
-sweep (`/api/cron/add-videos`, 11:50 UTC, `lib/media/video-backfill.ts`):
+sweep (`/api/cron/add-videos`, 12:20 UTC, `lib/media/video-backfill.ts`):
 first the articles whose video was chosen by the older rule (the new answer
 replaces the old pick, or removes it when no video passes), then the newest
 articles without a video. At most `VIDEO_BACKFILL_DAILY_ARTICLES` (10)
