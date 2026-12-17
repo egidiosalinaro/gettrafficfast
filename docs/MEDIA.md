@@ -31,7 +31,8 @@ canonical article (validated, audited)
                            search (lib/providers/video)
   → video-select agent     relevance judgement; never a rival's channel;
                            empty selection = success
-  → canonical.media.videos structural only — never embedded in bodyHtml
+  → canonical.media.videos structural in the document; delivered in the body
+                           as figure.gtf-video (webhook v8, 2026-12-17)
 ```
 
 Three concerns, three places: the **scene** and **how many** (under the
@@ -502,12 +503,21 @@ Webhook payload **v4**: everything in v1/v2/v3 unchanged, plus
 "media": {
   "hero":   { "url", "alt", "caption", "embedded" } | null,
   "images": [{ "url", "alt", "caption", "slot" }],   // also embedded in body_html
-  "videos": [{ "provider", "video_id", "url", "embed_url", "title", "thumbnail_url", "slot" }]
+  "videos": [{ "provider", "video_id", "url", "embed_url", "title", "thumbnail_url", "slot", "embedded" }]
 }
 ```
 
 Receivers that render `body_html` get the hero as the first `<figure
 class="gtf-hero">`. `media.hero` is for OG images and card thumbnails;
 `embedded` is true whenever that figure is in the body, so do not render it a
-second time. Videos are never in the HTML — embed `embed_url` in an iframe, or
-link. Details in `docs/NEXTJS_WEBHOOK_RECEIVER.md`.
+second time. Since payload v8 (2026-12-17) each video is in the body too,
+at the end of its section, as `<figure class="gtf-video">`: its thumbnail
+and its title linking to the video, markup every receiver keeps, and
+`media.videos[].embedded` is true. A receiver that plays videos swaps the
+figure for a player (gettrafficfa.st does: `lib/blog/anatomy.ts`, a
+youtube-nocookie iframe, only for a YouTube watch link). Until then videos
+were chosen and stored but travelled only as `media.videos`, and no site
+showed them: not the product's own blog, which stored them, nor a
+customer's receiver that renders the body. Posts stored before v8 get the
+figure when read (`lib/blog/posts.ts`). Details in
+`docs/NEXTJS_WEBHOOK_RECEIVER.md`.

@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { extractDataset, extractFaq, type ArticleDataset, type FaqPair } from "@/lib/publishing/seo";
+import { embedVideoFigures } from "@/lib/media/embed";
 import { faqFrom, sanitizeBlogHtml } from "./receive";
 
 /**
@@ -66,6 +67,8 @@ export interface PostRow {
   meta_title?: string | null;
   faq?: unknown;
   modified_at?: string | null;
+  /** The delivery's media.videos, as received. */
+  videos?: unknown;
 }
 
 /**
@@ -87,11 +90,32 @@ function toHero(value: unknown): BlogHero | null {
   };
 }
 
+/** The stored media.videos entries that name a YouTube watch URL. */
+function toVideos(value: unknown): Array<{ url: string; title: string; thumbnailUrl: string; slot: string }> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const video = entry as Record<string, unknown>;
+    const url = typeof video.url === "string" ? video.url : "";
+    if (!/^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(url)) return [];
+    return [
+      {
+        url,
+        title: typeof video.title === "string" ? video.title : "",
+        thumbnailUrl: typeof video.thumbnail_url === "string" ? video.thumbnail_url : "",
+        slot: typeof video.slot === "string" ? video.slot : "",
+      },
+    ];
+  });
+}
+
 /** One stored row to one post. Pure, so the mapping is testable without a database. */
 export function toPost(row: PostRow): BlogPost {
   const stamp = row.published_on ?? row.updated_at ?? null;
   const date = stamp ? stamp.slice(0, 10) : null;
-  const bodyHtml = sanitizeBlogHtml(row.body_html ?? "");
+  // A post delivered before payload v8 has its videos only in the row's
+  // videos: they are put in the body here, so it shows them too (2026-12-17).
+  const bodyHtml = sanitizeBlogHtml(embedVideoFigures(row.body_html ?? "", toVideos(row.videos)));
   const modifiedDay = typeof row.modified_at === "string" && !Number.isNaN(Date.parse(row.modified_at)) ? row.modified_at.slice(0, 10) : null;
   return {
     metaTitle: row.meta_title?.trim() || null,

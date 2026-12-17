@@ -39,7 +39,8 @@ fields. New receivers should use the structured ones:
     "images": [{ "url": "https://…", "alt": "…", "caption": "…", "slot": "first-section" }],
     "videos": [{ "provider": "youtube", "video_id": "…", "url": "https://youtube.com/watch?v=…",
                  "embed_url": "https://www.youtube-nocookie.com/embed/…", "title": "…",
-                 "thumbnail_url": "https://…", "slot": "first-section" }]
+                 "thumbnail_url": "https://…", "slot": "first-section",
+                 "embedded": true }]                       // v8
   },
 
   // v5 — additive: what you need to render structured data (section 5)
@@ -57,6 +58,9 @@ fields. New receivers should use the structured ones:
   // v7 — additive: unique per request (the test included); a retry is a new
   // request with a new id. Pair it with the timestamped signature (section 1).
   "delivery_id": "0b6f3c1e-4a8e-4c9b-9f61-2d7f0e5a1c33"
+
+  // v8 — additive: each video is also in body_html (figure.gtf-video) and
+  // media.videos[].embedded is true.
 }
 ```
 
@@ -107,6 +111,15 @@ Key points:
   the signed body, so it cannot be swapped; remember the ones you have seen
   for ten minutes and refuse a repeat (section 1). It is not the article's
   identity: upsert by `article_id` as before.
+
+- **v8** puts each chosen video in `html` and `body_html` too, at the end of
+  its section: `<figure class="gtf-video"><a href="…watch…"><img src="…thumbnail…"
+  alt="Video: …"></a><figcaption>Video: <a href="…">title</a></figcaption></figure>`.
+  Image and link markup, so a receiver that renders the body shows the video
+  without any change, even one whose sanitizer strips iframes, and
+  `media.videos[].embedded` is true. To play it in the page, replace the
+  figure with an iframe on `embed_url`; never render `media.videos` a second
+  time when `embedded` is true.
 
 - **The article's anatomy** (since 15 November 2026) is all inside
   `body_html`, so a receiver that renders the body shows it: the first

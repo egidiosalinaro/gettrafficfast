@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { CanonicalArticle } from "@/lib/content/types";
 import { renderHeroFigure } from "@/lib/media/figures";
+import { embedVideoFigures } from "@/lib/media/embed";
 import {
   DeliveryResult,
   PublisherAdapter,
@@ -36,10 +37,12 @@ export { signPayload } from "../webhook-signature";
  * data as a schema.org Dataset names it; v7 adds `delivery_id`, unique per
  * request (a retry is a new request with a new id), which goes with the
  * timestamped signature (../webhook-signature.ts) so a receiver can drop a
- * replay. Everything in v1 and v2 is unchanged in shape, so existing
- * receivers keep working untouched.
+ * replay; v8 puts each chosen video in html/body_html as a
+ * `figure.gtf-video` (its thumbnail and title linking to the video) and adds
+ * `media.videos[].embedded`. Everything in v1 and v2 is unchanged in shape,
+ * so existing receivers keep working untouched.
  */
-export const WEBHOOK_PAYLOAD_SCHEMA_VERSION = 7;
+export const WEBHOOK_PAYLOAD_SCHEMA_VERSION = 8;
 
 export interface WebhookCredentials {
   url: string;
@@ -58,6 +61,11 @@ export function deliveryBody(payload: Record<string, unknown>, deliveryId: strin
 export function buildWebhookPayload(article: CanonicalArticle): Record<string, unknown> {
   const hero = article.media?.hero ?? null;
   const heroFigure = hero ? renderHeroFigure(hero) : "";
+  // The videos in the body (v8): until 2026-12-17 they travelled only as
+  // media.videos, and no receiver showed them.
+  const videos = article.media?.videos ?? [];
+  const bodyHtml = embedVideoFigures(article.bodyHtml, videos);
+  const withVideos = bodyHtml === article.bodyHtml ? article : { ...article, bodyHtml };
   const dataset = extractDataset(article.bodyHtml, article.title);
 
   return {
@@ -65,13 +73,13 @@ export function buildWebhookPayload(article: CanonicalArticle): Record<string, u
     event: "article.publish",
     title: article.title,
     slug: article.slug || null,
-    html: renderFullHtml(article, { afterTitle: heroFigure }),
+    html: renderFullHtml(withVideos, { afterTitle: heroFigure }),
     keyword: article.keyword || null,
     scheduled_date: article.scheduledDate,
     // ── v2 — additive ──────────────────────────────────────────────────────
     schema_version: WEBHOOK_PAYLOAD_SCHEMA_VERSION,
     article_id: article.articleId || null,
-    body_html: `${heroFigure}${article.bodyHtml}`,
+    body_html: `${heroFigure}${bodyHtml}`,
     excerpt: article.excerpt,
     seo: {
       // The document's meta title when it has one; the headline otherwise,
@@ -82,7 +90,8 @@ export function buildWebhookPayload(article: CanonicalArticle): Record<string, u
     headings: article.headings,
     // ── v3 / v4 — additive ─────────────────────────────────────────────────
     // Inline images and the hero are both in html/body_html as <figure>.
-    // Videos are never embedded (embed mechanics are destination-specific).
+    // Videos are in the body as a linked thumbnail (v8); a receiver that
+    // plays them can swap figure.gtf-video for a player from media.videos.
     // media.hero is still sent for OG images and card thumbnails; `embedded`
     // is true whenever the figure is in the body, so a receiver that also
     // renders media.hero does not show the same picture twice.
@@ -109,6 +118,7 @@ export function buildWebhookPayload(article: CanonicalArticle): Record<string, u
         title: video.title,
         thumbnail_url: video.thumbnailUrl,
         slot: video.slot,
+        embedded: true,
       })),
     },
     // ── v5 — additive ──────────────────────────────────────────────────────

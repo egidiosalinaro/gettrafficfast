@@ -70,12 +70,36 @@ describe("webhook payload contract", () => {
     expect(payload.body_html).toBe(article.bodyHtml);
   });
 
+  it("puts a chosen video in the body as a linked thumbnail at its section's end (v8, 2026-12-17)", () => {
+    const body = '<h2 id="setup">Setup</h2><p>Steps.</p><h2 id="next">Next</h2><p>More.</p>';
+    const video = {
+      provider: "youtube" as const,
+      videoId: "abcdefghijk",
+      url: "https://www.youtube.com/watch?v=abcdefghijk",
+      embedUrl: "https://www.youtube-nocookie.com/embed/abcdefghijk",
+      title: "Setup &amp; flows",
+      thumbnailUrl: "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+      slot: "setup",
+    };
+    const out = buildWebhookPayload({ ...article, bodyHtml: body, media: { hero: null, images: [], videos: [video] } });
+    const html = String(out.body_html);
+    // After the section's paragraph, before the next heading.
+    expect(html.indexOf('<figure class="gtf-video">')).toBeGreaterThan(html.indexOf("<p>Steps.</p>"));
+    expect(html.indexOf('<figure class="gtf-video">')).toBeLessThan(html.indexOf('<h2 id="next">'));
+    expect(html).toContain('<a href="https://www.youtube.com/watch?v=abcdefghijk"><img src="https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg" alt="Video: Setup &amp; flows"');
+    expect(html).toContain('<figcaption>Video: <a href="https://www.youtube.com/watch?v=abcdefghijk">Setup &amp; flows</a></figcaption>');
+    expect(String(out.html)).toContain('<figure class="gtf-video">');
+    // Once only, even when the body already has it.
+    const again = buildWebhookPayload({ ...article, bodyHtml: String(out.body_html), media: { hero: null, images: [], videos: [video] } });
+    expect(String(again.body_html).split('class="gtf-video"')).toHaveLength(2);
+  });
+
   it("carries an empty media object when the article has none", () => {
     expect(payload.media).toEqual({ hero: null, images: [], videos: [] });
   });
 
   it("maps media into snake_case receiver fields (v3)", () => {
-    expect(WEBHOOK_PAYLOAD_SCHEMA_VERSION).toBe(7);
+    expect(WEBHOOK_PAYLOAD_SCHEMA_VERSION).toBe(8);
     const withMedia = buildWebhookPayload({
       ...article,
       media: {
@@ -125,6 +149,7 @@ describe("webhook payload contract", () => {
           title: "Demo",
           thumbnail_url: "https://i.ytimg.com/vi/abc123/hqdefault.jpg",
           slot: "first-section",
+          embedded: true,
         },
       ],
     });
@@ -212,7 +237,7 @@ describe("webhook payload contract", () => {
 
     it("adds only keys: every earlier field keeps its value", () => {
       const v5 = buildWebhookPayload(article);
-      expect(v5.schema_version).toBe(7);
+      expect(v5.schema_version).toBe(8);
       expect(v5.faq).toEqual([]);
       expect(v5.date_modified).toBeNull();
       // A document with no meta title of its own still sends the headline, as v2 always did.

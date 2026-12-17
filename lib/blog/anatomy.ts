@@ -28,6 +28,23 @@ export function decorateArticleBody(bodyHtml: string): string {
     }
   }
 
+  // A video's figure (figure.gtf-video, a linked thumbnail) becomes a player
+  // on this site (2026-12-17). The id is read from the link and must be a
+  // YouTube id, so nothing else can become an iframe src.
+  for (const figure of root.querySelectorAll("figure")) {
+    if (!(figure.getAttribute("class") ?? "").split(/\s+/).includes("gtf-video")) continue;
+    const href = figure.querySelector("a")?.getAttribute("href") ?? "";
+    const id = href.match(/^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/)?.[1];
+    if (!id) continue;
+    const caption = figure.querySelector("figcaption");
+    const title = (caption?.text ?? "Video").replace(/^Video:\s*/, "").replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    figure.set_content(
+      `<iframe src="https://www.youtube-nocookie.com/embed/${id}" title="${title}" loading="lazy" ` +
+        `style="width:100%;aspect-ratio:16/9;border:0" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" ` +
+        `referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>${caption ? caption.toString() : ""}`
+    );
+  }
+
   // Read next: its heading and everything after it, inside one <nav>.
   const at = blocks.findIndex(
     (block) => tagOf(block) === "H2" && isReadNextHeading({ id: block.getAttribute("id"), text: block.text })

@@ -1,8 +1,8 @@
 import { HTMLElement, parse } from "node-html-parser";
 import { CanonicalVideo } from "@/lib/content/types";
-import { ArticleImage, escapeText, renderFigure } from "./figures";
+import { ArticleImage, escapeText, renderFigure, renderVideoFigure } from "./figures";
 
-export { renderFigure, renderHeroFigure } from "./figures";
+export { renderFigure, renderHeroFigure, renderVideoFigure } from "./figures";
 
 /**
  * Media placement in the article body — tree operations only, per the
@@ -78,5 +78,31 @@ export function appendVideoParagraphs(bodyHtml: string, videos: CanonicalVideo[]
     else root.insertAdjacentHTML("beforeend", paragraph);
   }
 
+  return root.toString();
+}
+
+/**
+ * Puts each chosen video in the body as its figure (`renderVideoFigure`), at
+ * the end of its section, or at the end of the body when the section is gone.
+ * Idempotent: a video whose figure is already there is not added again.
+ */
+export function embedVideoFigures(
+  bodyHtml: string,
+  videos: ReadonlyArray<Pick<CanonicalVideo, "url" | "title" | "thumbnailUrl" | "slot">>
+): string {
+  if (videos.length === 0) return bodyHtml;
+  const root = parse(bodyHtml, { comment: false });
+  for (const video of videos) {
+    if (!video.url) continue;
+    const already = root
+      .querySelectorAll("figure")
+      .some((figure) => (figure.getAttribute("class") ?? "").split(/\s+/).includes("gtf-video") && figure.querySelectorAll("a").some((a) => a.getAttribute("href") === video.url));
+    if (already) continue;
+    const figure = renderVideoFigure(video);
+    const heading = video.slot ? root.querySelector(`[id="${video.slot.replace(/"/g, "")}"]`) : null;
+    const boundary = heading ? sectionEnd(root, heading) : null;
+    if (boundary) boundary.insertAdjacentHTML("beforebegin", figure);
+    else root.insertAdjacentHTML("beforeend", figure);
+  }
   return root.toString();
 }
