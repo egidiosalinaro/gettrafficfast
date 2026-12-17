@@ -7,13 +7,7 @@ import { guideCanRank, serpAnalysisAgent } from "@/lib/agents/serp-analysis";
 import { revisionAgent, writingAgent } from "@/lib/agents/writing";
 import { aeoAgent, AeoOutput } from "@/lib/agents/aeo";
 import { imageBriefAgent } from "@/lib/agents/image-brief";
-import {
-  VIDEO_CONFIDENCE_THRESHOLD,
-  VIDEO_SEARCH_RESULTS,
-  videoSearchQueries,
-  videoSelectAgent,
-} from "@/lib/agents/video-select";
-import { loadNamedTools } from "@/lib/keywords/named-tools";
+import { findArticleVideo } from "@/lib/media/find-video";
 import { knowledgeExtractAgent } from "@/lib/agents/knowledge-extract";
 import { MAX_IN_BODY_LINKS, internalLinksAgent } from "@/lib/agents/internal-links";
 import { buildQualityReport, runContentPipeline, QualityReport } from "@/lib/content/pipeline";
@@ -64,7 +58,7 @@ import {
   persistExtraction,
   recordAppliedLinks,
 } from "@/lib/knowledge/repository";
-import { recordVideoAsset, storeImage } from "@/lib/media/storage";
+import { storeImage } from "@/lib/media/storage";
 import { getImageProvider } from "@/lib/providers/images/registry";
 import { classifyError } from "@/lib/providers/failure";
 import { imageFailureKind } from "@/lib/providers/images/types";
@@ -1224,98 +1218,27 @@ export const produceArticleWorkflow: Workflow = {
               // that pushes a competitor). Each round is one search and one
               // fast judge call, at most MAX_VIDEO_SEARCHES; the first video
               // that passes ends the ladder.
-              const namedTools = production.businessId
-                ? (await loadNamedTools(ctx.supabase, production.businessId, {
-                    businessName: production.businessName,
-                    websiteUrl: production.websiteUrl,
-                  })).map((t) => t.name)
-                : [];
-              const headings = canonical.headings.map((h) => ({ id: h.id, level: h.level, text: h.text }));
-              const queries = videoSearchQueries({
-                title: canonical.title || production.keyword,
-                keyword: production.keyword,
-                headings,
-              });
-              const judged = new Set<string>();
-              let found = 0;
-              for (const query of queries) {
-                if (videos.length > 0) break;
-                const results = await videoProvider.search({
-                  query,
+              const video = await findArticleVideo({
+                supabase: ctx.supabase,
+                provider: videoProvider,
+                agentContext: await agentContext(ctx, production),
+                recorder: supabaseRecorder(ctx.supabase),
+                article: {
+                  articleId: production.articleId,
+                  userId: production.userId,
+                  businessId: production.businessId,
+                  keyword: production.keyword,
                   language: production.language,
-                  maxResults: VIDEO_SEARCH_RESULTS,
-                  signal: ctx.signal,
-                });
-                const candidates = results.filter((c) => !judged.has(c.videoId));
-                for (const c of candidates) judged.add(c.videoId);
-                found += candidates.length;
-                if (candidates.length === 0) continue;
-                const selection = await runAgent(
-                  videoSelectAgent,
-                  {
-                    keyword: production.keyword,
-                    businessName: production.businessName ?? "",
-                    businessNiche: production.businessNiche ?? "",
-                    namedTools,
-                    language: production.language,
-                    title: canonical.title,
-                    headings,
-                    candidates: candidates.map((c) => ({
-                      videoId: c.videoId,
-                      title: c.title,
-                      channel: c.channel,
-                      description: c.description,
-                      publishedAt: c.publishedAt,
-                    })),
-                    maxSelections: 1,
-                  },
-                  await agentContext(ctx, production),
-                  supabaseRecorder(ctx.supabase)
-                );
-                for (const rival of selection.rivals) {
-                  notes.push(`video ${rival.videoId} refused: it shows a competitor's product (${rival.product || "unnamed"})`);
-                }
-
-                for (const pick of selection.selections) {
-                  if (pick.confidence < VIDEO_CONFIDENCE_THRESHOLD) {
-                    notes.push(
-                      `video ${pick.videoId} below confidence threshold (${pick.confidence})`
-                    );
-                    continue;
-                  }
-                  const candidate = candidates.find((c) => c.videoId === pick.videoId);
-                  if (!candidate) continue;
-                  videos.push({
-                    provider: "youtube",
-                    videoId: candidate.videoId,
-                    url: candidate.url,
-                    embedUrl: candidate.embedUrl,
-                    title: candidate.title,
-                    thumbnailUrl: candidate.thumbnailUrl,
-                    slot: pick.headingId,
-                  });
-                  await recordVideoAsset({
-                    supabase: ctx.supabase,
-                    userId: production.userId,
-                    businessId: production.businessId,
-                    articleId: production.articleId,
-                    provider: "youtube",
-                    url: candidate.url,
-                    meta: {
-                      video_id: candidate.videoId,
-                      slot: pick.headingId,
-                      confidence: pick.confidence,
-                      reason: pick.reason,
-                      query,
-                    },
-                  });
-                }
-              }
-              if (found === 0) {
-                notes.push("video: the search found no candidates for the title, the keyword or the sections");
-              } else if (videos.length === 0) {
-                notes.push(`video: none of ${found} candidates from ${queries.length} searches fit the article without a competitor`);
-              }
+                  title: canonical.title,
+                  headings: canonical.headings,
+                  businessName: production.businessName,
+                  businessNiche: production.businessNiche,
+                  websiteUrl: production.websiteUrl,
+                },
+                notes,
+                signal: ctx.signal,
+              });
+              if (video) videos.push(video);
             } catch (err) {
               // A refusal for billing is its own reason (and its own alert);
               // a used-up quota or a refused key stays a provider error,

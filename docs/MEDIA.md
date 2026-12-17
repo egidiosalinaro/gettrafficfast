@@ -32,6 +32,7 @@ canonical article (validated, audited)
                            most 4 searches (lib/providers/video)
   → video-select agent     relevance judgement per search; a video showing a
                            rival's product is refused in code, whoever made it
+                           (lib/media/find-video.ts)
   → canonical.media.videos structural in the document; delivered in the body
                            as figure.gtf-video (webhook v8, 2026-12-17)
 ```
@@ -72,6 +73,19 @@ video: the day before, an independent creator's tutorial of a rival email
 platform passed on an email-marketing site because the rule only refused a
 rival's own channel. The notes say which video was refused and for which
 product, and say when no candidate from any search fitted.
+
+Articles published before get the same search and judgement from a daily
+sweep (`/api/cron/add-videos`, 11:10 UTC, `lib/media/video-backfill.ts`):
+first the articles whose video was chosen by the older rule (the new answer
+replaces the old pick, or removes it when no video passes), then the newest
+articles without a video. At most `VIDEO_BACKFILL_DAILY_ARTICLES` (10)
+articles a day for the whole platform: at most 4,000 of the YouTube API's
+10,000 daily units, the rest left to new articles. A changed article goes
+through the live-update path (archived, stored, delivered as an update of the
+same post, so the receiver gets the video in the body); its text does not
+change. `articles.video_checked_at` records the sweep's look: an article
+that got no video is looked at again after 30 days. A provider error (a
+used-up quota) stops the run; the rest go first the next day.
 
 ## What changed on 2026-11-10, and the evidence
 
