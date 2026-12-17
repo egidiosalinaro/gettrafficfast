@@ -98,12 +98,23 @@ for its engine; see the table below for what that costs.
 
 **ChatGPT** (`OPENAI_API_KEY`) asks an OpenAI
 model through the Responses API with the hosted `web_search` tool (default
-`gpt-5-mini`, low reasoning effort, `CITATIONS_CHATGPT_MODEL` overrides). The
+`gpt-6-luna`, low reasoning effort, `CITATIONS_CHATGPT_MODEL` overrides). The
 sources are the `url_citation` annotations on the answer text: the pages the
 answer cites, not every page the search read. OpenAI appends
 `utm_source=openai` to the links it cites; the parser removes it so the exact
 URL match against the article still works. ChatGPT matters most: it is the
 engine the plan wants citing the site, so it is first in the registry.
+
+OpenAI retires models on a schedule
+([deprecations](https://platform.openai.com/docs/deprecations)); a retired
+model answers 404 on every probe. That is stored as `error`, never as
+`not_cited`, so the week reads as "not measured" for ChatGPT, not as zero.
+`gpt-5-mini`, the default until 2026-12-17, was shut down on 2026-12-11: the
+article sweep of 2026-12-15 and the prompt runs of 2026-12-16 have no
+ChatGPT samples. Every probe records the model that answered (`model`), so a
+rate before and after a model change can be told apart. Check the page for
+the default before its shutdown date; `CITATIONS_CHATGPT_MODEL` swaps it
+without a deploy.
 
 **Claude** (on the existing `ANTHROPIC_API_KEY`) asks
 the fast-tier model (`ANTHROPIC_MODEL_FAST`, `CITATIONS_CLAUDE_MODEL`
@@ -163,7 +174,7 @@ published list prices, recorded per probe in `cost_usd`:
 | Engine | Per ask (estimate) | Per week at 85 asks |
 | --- | --- | --- |
 | Gemini (grounded flash) | ≈ $0.036 (measured: $2.18 over 60 prompt asks) | ≈ $3.10 |
-| ChatGPT (`gpt-5-mini` + web search) | ≈ $0.015 ($0.01 per search + tokens) | ≈ $1.30 |
+| ChatGPT (`gpt-6-luna` + web search) | ≈ $0.012 ($0.01 per search + tokens; the retired `gpt-5-mini` measured $0.015) | ≈ $1.00 |
 | Claude (Haiku + web search, 1 search) | ≈ $0.012 ($0.01 per search + tokens) | ≈ $1.00 |
 | Perplexity (`sonar`) | ≈ $0.006 ($0.005 per request + tokens) | ≈ $0.50 |
 

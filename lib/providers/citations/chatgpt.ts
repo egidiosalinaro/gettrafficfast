@@ -25,8 +25,13 @@ import {
 
 const ENDPOINT = "https://api.openai.com/v1/responses";
 
-/** A small search-capable model: we want the sources, not the prose. */
-const DEFAULT_MODEL = "gpt-5-mini";
+/**
+ * A small search-capable model: we want the sources, not the prose. OpenAI
+ * retires models on a schedule (platform.openai.com/docs/deprecations) and a
+ * retired one answers 404 on every probe: `gpt-5-mini` was shut down on
+ * 2026-12-11. `CITATIONS_CHATGPT_MODEL` swaps it without a deploy.
+ */
+export const DEFAULT_CHATGPT_CITATION_MODEL = "gpt-6-luna";
 
 export function isChatGptCitationsEnabled(): boolean {
   return engineEnabled("CITATIONS_CHATGPT", process.env.OPENAI_API_KEY);
@@ -51,12 +56,13 @@ export interface ChatGptResponse {
 
 /**
  * Published list prices, used only to ESTIMATE a probe's cost: a fee per web
- * search call plus the mini tier's tokens (search content is billed as input).
- * One place to edit when a price moves; recorded on the probe as an estimate.
+ * search call plus the default model's tokens (search content is billed as
+ * input). One place to edit when a price or the default moves; recorded on the
+ * probe as an estimate.
  */
 const SEARCH_CALL_FEE_USD = 0.01;
-const MINI_INPUT_USD_PER_MILLION = 0.25;
-const MINI_OUTPUT_USD_PER_MILLION = 2;
+const INPUT_USD_PER_MILLION = 0.1;
+const OUTPUT_USD_PER_MILLION = 0.5;
 
 export function estimateChatGptCost(payload: ChatGptResponse): number {
   const calls = (payload.output ?? []).filter((item) => item.type === "web_search_call").length;
@@ -65,8 +71,8 @@ export function estimateChatGptCost(payload: ChatGptResponse): number {
   return Number(
     (
       calls * SEARCH_CALL_FEE_USD +
-      (input / 1_000_000) * MINI_INPUT_USD_PER_MILLION +
-      (output / 1_000_000) * MINI_OUTPUT_USD_PER_MILLION
+      (input / 1_000_000) * INPUT_USD_PER_MILLION +
+      (output / 1_000_000) * OUTPUT_USD_PER_MILLION
     ).toFixed(6)
   );
 }
@@ -131,7 +137,7 @@ export class ChatGptCitationProvider implements CitationProvider {
 
   constructor(
     private readonly apiKey: string,
-    private readonly model: string = process.env.CITATIONS_CHATGPT_MODEL || DEFAULT_MODEL
+    private readonly model: string = process.env.CITATIONS_CHATGPT_MODEL?.trim() || DEFAULT_CHATGPT_CITATION_MODEL
   ) {
     if (!apiKey) throw new CitationProviderError("OPENAI_API_KEY is not set", "chatgpt");
   }
@@ -152,7 +158,7 @@ export class ChatGptCitationProvider implements CitationProvider {
         tools: [{ type: "web_search" }],
         // Only reasoning models accept the field; a non-reasoning override
         // would be refused with a 400.
-        ...(/^(gpt-5|o\d)/.test(this.model) ? { reasoning: { effort: "low" } } : {}),
+        ...(/^(gpt-[5-9]|o\d)/.test(this.model) ? { reasoning: { effort: "low" } } : {}),
         store: false,
       }),
       signal: query.signal ?? null,

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { estimateChatGptCost, isChatGptCitationsEnabled, parseChatGptResponse } from "@/lib/providers/citations/chatgpt";
+import {
+  ChatGptCitationProvider,
+  DEFAULT_CHATGPT_CITATION_MODEL,
+  estimateChatGptCost,
+  isChatGptCitationsEnabled,
+  parseChatGptResponse,
+} from "@/lib/providers/citations/chatgpt";
+import { CitationProviderError } from "@/lib/providers/citations/types";
 
 /**
  * ChatGPT's sources are the url_citation annotations on the answer. A parser
@@ -8,7 +15,7 @@ import { estimateChatGptCost, isChatGptCitationsEnabled, parseChatGptResponse } 
  */
 
 const payload = {
-  model: "gpt-5-mini-2026-01-01",
+  model: "gpt-6-luna-2026-01-01",
   output: [
     { type: "reasoning" },
     { type: "web_search_call" },
@@ -41,7 +48,7 @@ describe("parseChatGptResponse", () => {
       { url: "https://www.example.com/seasoning", domain: "example.com", title: "Seasoning guide" },
       { url: "https://other.test/basics?ref=a", domain: "other.test", title: "Basics" },
     ]);
-    expect(answer.model).toBe("gpt-5-mini-2026-01-01");
+    expect(answer.model).toBe("gpt-6-luna-2026-01-01");
   });
 
   it("an answer without citations has no sources, never invented ones", () => {
@@ -53,8 +60,50 @@ describe("parseChatGptResponse", () => {
   });
 
   it("estimates the search fee per call plus tokens", () => {
-    expect(estimateChatGptCost(payload)).toBeCloseTo(0.01 + 0.002 + 0.002, 6);
+    expect(estimateChatGptCost(payload)).toBeCloseTo(0.01 + 0.0008 + 0.0005, 6);
     expect(estimateChatGptCost({ output: [] })).toBe(0);
+  });
+});
+
+describe("ChatGptCitationProvider.probe", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  function stubFetch(response: Response) {
+    const fetchMock = vi.fn().mockResolvedValue(response);
+    vi.stubGlobal("fetch", fetchMock);
+    return () => JSON.parse(fetchMock.mock.calls[0][1].body as string) as Record<string, unknown>;
+  }
+
+  // gpt-5-mini was shut down on 2026-12-11 and answered 404 on every probe.
+  it("asks the current default model, never the retired gpt-5-mini, at low reasoning effort", async () => {
+    vi.stubEnv("CITATIONS_CHATGPT_MODEL", "");
+    const sent = stubFetch(new Response(JSON.stringify(payload), { status: 200 }));
+    const answer = await new ChatGptCitationProvider("sk-test-fictional").probe({ query: "q", language: "en" });
+    expect(DEFAULT_CHATGPT_CITATION_MODEL).not.toMatch(/^gpt-5-mini/);
+    expect(sent()).toMatchObject({
+      model: DEFAULT_CHATGPT_CITATION_MODEL,
+      tools: [{ type: "web_search" }],
+      reasoning: { effort: "low" },
+    });
+    expect(answer.sources).toHaveLength(2);
+  });
+
+  it("CITATIONS_CHATGPT_MODEL overrides the default; a non-reasoning model gets no reasoning field", async () => {
+    vi.stubEnv("CITATIONS_CHATGPT_MODEL", " chat-fictional ");
+    const sent = stubFetch(new Response(JSON.stringify(payload), { status: 200 }));
+    await new ChatGptCitationProvider("sk-test-fictional").probe({ query: "q", language: "en" });
+    expect(sent().model).toBe("chat-fictional");
+    expect(sent()).not.toHaveProperty("reasoning");
+  });
+
+  it("a retired model's 404 is a provider error, never an answer that reads as not cited", async () => {
+    stubFetch(new Response(JSON.stringify({ error: { message: "The model has been deprecated" } }), { status: 404 }));
+    const probe = new ChatGptCitationProvider("sk-test-fictional", "gpt-retired").probe({ query: "q", language: "en" });
+    await expect(probe).rejects.toBeInstanceOf(CitationProviderError);
+    await expect(probe).rejects.toMatchObject({ status: 404 });
   });
 });
 
