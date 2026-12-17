@@ -72,7 +72,9 @@ product the video shows and say whether it competes with the business
 video: the day before, an independent creator's tutorial of a rival email
 platform passed on an email-marketing site because the rule only refused a
 rival's own channel. The notes say which video was refused and for which
-product, and say when no candidate from any search fitted.
+product, and say when no candidate from any search fitted. A YouTube Short
+(#shorts in its title or description) is never a candidate: the sweep's
+first run picked one for a platform comparison.
 
 Articles published before get the same search and judgement from a daily
 sweep (`/api/cron/add-videos`, 12:20 UTC, `lib/media/video-backfill.ts`):

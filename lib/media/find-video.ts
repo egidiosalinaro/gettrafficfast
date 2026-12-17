@@ -12,6 +12,11 @@ import { loadNamedTools } from "@/lib/keywords/named-tools";
 import type { VideoProvider } from "@/lib/providers/video/types";
 import { recordVideoAsset } from "./storage";
 
+/** A YouTube Short: its title or description carries the #shorts tag. */
+export function isShort(video: { title: string; description: string }): boolean {
+  return /#shorts?\b/i.test(`${video.title} ${video.description}`);
+}
+
 /**
  * Finds the one video an article embeds (docs/MEDIA.md, "Videos"): the
  * search ladder (title, keyword, sections, at most MAX_VIDEO_SEARCHES), each
@@ -63,7 +68,9 @@ export async function findArticleVideo(params: {
       maxResults: VIDEO_SEARCH_RESULTS,
       signal: params.signal,
     });
-    const candidates = results.filter((c) => !judged.has(c.videoId));
+    // A YouTube Short teaches nothing a section explains, and plays as a
+    // vertical clip (2026-12-17: one was picked for a platform comparison).
+    const candidates = results.filter((c) => !judged.has(c.videoId) && !isShort(c));
     for (const c of candidates) judged.add(c.videoId);
     found += candidates.length;
     if (candidates.length === 0 || headings.length === 0) continue;

@@ -42,3 +42,12 @@ describe("videoBackfillOrder", () => {
     expect(videoBackfillOrder(rows, new Set([SITE]), NOW)).toHaveLength(VIDEO_BACKFILL_DAILY_ARTICLES);
   });
 });
+
+describe("isShort", () => {
+  it("knows a YouTube Short by its #shorts tag, in the title or the description", async () => {
+    const { isShort } = await import("@/lib/media/find-video");
+    expect(isShort({ title: "A team with no employees #shorts #ai", description: "" })).toBe(true);
+    expect(isShort({ title: "Win-back emails", description: "Clip #Shorts" })).toBe(true);
+    expect(isShort({ title: "What is churn? (How to fix it)", description: "A full walkthrough" })).toBe(false);
+  });
+});
