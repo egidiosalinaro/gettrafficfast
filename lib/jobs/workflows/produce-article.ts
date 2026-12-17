@@ -10,8 +10,10 @@ import { imageBriefAgent } from "@/lib/agents/image-brief";
 import {
   VIDEO_CONFIDENCE_THRESHOLD,
   VIDEO_SEARCH_RESULTS,
+  videoSearchQueries,
   videoSelectAgent,
 } from "@/lib/agents/video-select";
+import { loadNamedTools } from "@/lib/keywords/named-tools";
 import { knowledgeExtractAgent } from "@/lib/agents/knowledge-extract";
 import { MAX_IN_BODY_LINKS, internalLinksAgent } from "@/lib/agents/internal-links";
 import { buildQualityReport, runContentPipeline, QualityReport } from "@/lib/content/pipeline";
@@ -1215,40 +1217,49 @@ export const produceArticleWorkflow: Workflow = {
           } else {
             try {
               // The article's title, not its keyword (2026-12-15): a keyword
-              // taken from a forum question ("Need cart follow ups in german
-              // and french, any recs?") found history clips. Fifteen results
-              // cost the same quota as six (one search call either way).
-              // When the title finds nothing, the keyword is tried once
-              // (2026-12-16): a title naming the business ("SendCore vs
-              // Omnisend: …") found no video at all. A second search only
-              // in that case, so a normal article still costs one.
-              const searchVideos = (query: string) =>
-                videoProvider.search({
+              // taken from a forum question found history clips. Then the
+              // keyword (2026-12-16: a title naming the business found
+              // nothing), then the sections, until a video passes (owner's
+              // decision, 2026-12-17: a video on every article, never one
+              // that pushes a competitor). Each round is one search and one
+              // fast judge call, at most MAX_VIDEO_SEARCHES; the first video
+              // that passes ends the ladder.
+              const namedTools = production.businessId
+                ? (await loadNamedTools(ctx.supabase, production.businessId, {
+                    businessName: production.businessName,
+                    websiteUrl: production.websiteUrl,
+                  })).map((t) => t.name)
+                : [];
+              const headings = canonical.headings.map((h) => ({ id: h.id, level: h.level, text: h.text }));
+              const queries = videoSearchQueries({
+                title: canonical.title || production.keyword,
+                keyword: production.keyword,
+                headings,
+              });
+              const judged = new Set<string>();
+              let found = 0;
+              for (const query of queries) {
+                if (videos.length > 0) break;
+                const results = await videoProvider.search({
                   query,
                   language: production.language,
                   maxResults: VIDEO_SEARCH_RESULTS,
                   signal: ctx.signal,
                 });
-              const titleQuery = canonical.title || production.keyword;
-              let candidates = await searchVideos(titleQuery);
-              if (candidates.length === 0 && production.keyword && production.keyword !== titleQuery) {
-                candidates = await searchVideos(production.keyword);
-              }
-              if (candidates.length === 0) notes.push("video: the search found no candidates for the title or the keyword");
-              if (candidates.length > 0) {
+                const candidates = results.filter((c) => !judged.has(c.videoId));
+                for (const c of candidates) judged.add(c.videoId);
+                found += candidates.length;
+                if (candidates.length === 0) continue;
                 const selection = await runAgent(
                   videoSelectAgent,
                   {
                     keyword: production.keyword,
                     businessName: production.businessName ?? "",
                     businessNiche: production.businessNiche ?? "",
+                    namedTools,
                     language: production.language,
                     title: canonical.title,
-                    headings: canonical.headings.map((h) => ({
-                      id: h.id,
-                      level: h.level,
-                      text: h.text,
-                    })),
+                    headings,
                     candidates: candidates.map((c) => ({
                       videoId: c.videoId,
                       title: c.title,
@@ -1261,6 +1272,9 @@ export const produceArticleWorkflow: Workflow = {
                   await agentContext(ctx, production),
                   supabaseRecorder(ctx.supabase)
                 );
+                for (const rival of selection.rivals) {
+                  notes.push(`video ${rival.videoId} refused: it shows a competitor's product (${rival.product || "unnamed"})`);
+                }
 
                 for (const pick of selection.selections) {
                   if (pick.confidence < VIDEO_CONFIDENCE_THRESHOLD) {
@@ -1292,9 +1306,15 @@ export const produceArticleWorkflow: Workflow = {
                       slot: pick.headingId,
                       confidence: pick.confidence,
                       reason: pick.reason,
+                      query,
                     },
                   });
                 }
+              }
+              if (found === 0) {
+                notes.push("video: the search found no candidates for the title, the keyword or the sections");
+              } else if (videos.length === 0) {
+                notes.push(`video: none of ${found} candidates from ${queries.length} searches fit the article without a competitor`);
               }
             } catch (err) {
               // A refusal for billing is its own reason (and its own alert);

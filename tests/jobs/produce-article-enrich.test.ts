@@ -482,7 +482,7 @@ describe("produce-article enrich", () => {
     expect(requests[0]).toEqual(expect.objectContaining({ query: "How to bake sourdough", maxResults: 15 }));
   });
 
-  it("searches the keyword when the title finds no video, and says when neither does (2026-12-16)", async () => {
+  it("searches the title, the keyword, then the sections, at most four times (2026-12-17)", async () => {
     seed({ ...CHOSEN, videosEnabled: true });
     setLlmProvider(llm({ subject: "physical", hero: HERO, inline: [] }).provider);
     setImageProvider("imagen", imageProvider(() => picture()).provider);
@@ -497,8 +497,72 @@ describe("produce-article enrich", () => {
 
     const output = (await run("article-1")) as unknown as { notes?: string[] };
 
+    expect(queries).toEqual(["How to bake sourdough", "sourdough", "one", "two"]);
+    expect(output.notes).toContain("video: the search found no candidates for the title, the keyword or the sections");
+  });
+
+  const CANDIDATE = {
+    provider: "youtube",
+    videoId: "abcdefghijk",
+    url: "https://www.youtube.com/watch?v=abcdefghijk",
+    embedUrl: "https://www.youtube-nocookie.com/embed/abcdefghijk",
+    title: "Shaping a sourdough loaf",
+    channel: "Home Baker",
+    description: "Step by step",
+    thumbnailUrl: "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+    publishedAt: "2025-01-01T00:00:00Z",
+  };
+
+  it("never embeds a video the judge says shows a competitor's product, whoever made it (2026-12-17)", async () => {
+    seed({ ...CHOSEN, videosEnabled: true });
+    setLlmProvider(
+      llm({
+        subject: "physical",
+        hero: HERO,
+        inline: [],
+        selections: [
+          { videoId: CANDIDATE.videoId, headingId: "one", reason: "Shows the shaping step", confidence: 0.9, product: "RivalBake", rival: true },
+        ],
+      }).provider
+    );
+    setImageProvider("imagen", imageProvider(() => picture()).provider);
+    setVideoProvider({ name: "youtube", search: async () => [CANDIDATE] });
+
+    const output = (await run("article-1")) as unknown as { videos: number; notes?: string[] };
+
+    expect(output.videos).toBe(0);
+    expect(stored("article-1").media?.videos).toEqual([]);
+    expect(output.notes).toContain(`video ${CANDIDATE.videoId} refused: it shows a competitor's product (RivalBake)`);
+    expect(output.notes).toContain("video: none of 1 candidates from 4 searches fit the article without a competitor");
+  });
+
+  it("goes on searching until a video passes, then stops (2026-12-17)", async () => {
+    seed({ ...CHOSEN, videosEnabled: true });
+    setLlmProvider(
+      llm({
+        subject: "physical",
+        hero: HERO,
+        inline: [],
+        selections: [
+          { videoId: CANDIDATE.videoId, headingId: "two", reason: "Shows the shaping step", confidence: 0.8, product: "", rival: false },
+        ],
+      }).provider
+    );
+    setImageProvider("imagen", imageProvider(() => picture()).provider);
+    const queries: string[] = [];
+    setVideoProvider({
+      name: "youtube",
+      async search(request) {
+        queries.push(request.query);
+        return request.query === "sourdough" ? [CANDIDATE] : [];
+      },
+    });
+
+    const output = (await run("article-1")) as unknown as { videos: number };
+
     expect(queries).toEqual(["How to bake sourdough", "sourdough"]);
-    expect(output.notes).toContain("video: the search found no candidates for the title or the keyword");
+    expect(output.videos).toBe(1);
+    expect(stored("article-1").media?.videos).toEqual([expect.objectContaining({ videoId: CANDIDATE.videoId, slot: "two" })]);
   });
 
   it("says videos were skipped because no provider is configured, once to the operator", async () => {

@@ -4,7 +4,7 @@ import { setLlmProvider } from "@/lib/providers/llm/registry";
 import type { LLMProvider, LlmStructuredResult, LlmTextResult } from "@/lib/providers/llm/types";
 import { createBudget, AgentContext } from "@/lib/agents/contract";
 import { runAgent } from "@/lib/agents/runner";
-import { videoSelectAgent } from "@/lib/agents/video-select";
+import { videoSearchQueries, videoSelectAgent } from "@/lib/agents/video-select";
 
 const usage = { model: "stub", inputTokens: 50, outputTokens: 100, costUsd: 0.001 };
 
@@ -48,7 +48,7 @@ describe("video-select agent", () => {
     },
   ];
 
-  it("tells the judge to refuse a rival's channel and to accept a tool's own tutorial (2026-12-15)", async () => {
+  it("asks the judge, per pick, whether the video shows a rival's product, whoever made it (2026-12-17)", async () => {
     let prompt = "";
     setLlmProvider(stubProvider({ selections: [] }, (p) => (prompt = p)));
 
@@ -58,6 +58,7 @@ describe("video-select agent", () => {
         keyword: "parcel sorting",
         businessName: "Parcelo",
         businessNiche: "parcel tracking software",
+        namedTools: ["ShipRival", "Shopify"],
         language: "English",
         title: "How parcel sorting works",
         headings: HEADINGS,
@@ -67,16 +68,37 @@ describe("video-select agent", () => {
       ctx()
     );
 
-    expect(prompt).toContain("A video from a company that sells what Parcelo sells (parcel tracking software)");
-    expect(prompt).toContain("The official tutorial of a tool the section is about counts");
+    expect(prompt).toContain("An article for Parcelo (parcel tracking software)");
+    expect(prompt).toContain("set rival to true when that product competes with Parcelo");
+    expect(prompt).toContain("WHOEVER made it, an independent creator included");
+    expect(prompt).toContain("ShipRival, Shopify");
     expect(prompt).not.toContain("promotional");
+  });
+
+  it("drops a pick marked as a rival's product and says which (2026-12-17)", async () => {
+    setLlmProvider(
+      stubProvider({
+        selections: [
+          { videoId: "real1", headingId: "two", reason: "A rival's setup tutorial", confidence: 0.9, product: "ShipRival", rival: true },
+        ],
+      })
+    );
+
+    const result = await runAgent(
+      videoSelectAgent,
+      { keyword: "parcel sorting", language: "English", title: "T", headings: HEADINGS, candidates: CANDIDATES, maxSelections: 1 },
+      ctx()
+    );
+
+    expect(result.selections).toEqual([]);
+    expect(result.rivals).toEqual([{ videoId: "real1", product: "ShipRival" }]);
   });
 
   it("returns selections tied to real candidates and sections", async () => {
     setLlmProvider(
       stubProvider({
         selections: [
-          { videoId: "real1", headingId: "two", reason: "Shows the machine in motion", confidence: 0.9 },
+          { videoId: "real1", headingId: "two", reason: "Shows the machine in motion", confidence: 0.9, product: "", rival: false },
         ],
       })
     );
@@ -102,8 +124,8 @@ describe("video-select agent", () => {
     setLlmProvider(
       stubProvider({
         selections: [
-          { videoId: "made-up", headingId: "two", reason: "Looks plausible but is invented", confidence: 0.95 },
-          { videoId: "real1", headingId: "nowhere", reason: "Real video, invented section", confidence: 0.95 },
+          { videoId: "made-up", headingId: "two", reason: "Looks plausible but is invented", confidence: 0.95, rival: false },
+          { videoId: "real1", headingId: "nowhere", reason: "Real video, invented section", confidence: 0.95, rival: false },
         ],
       })
     );
@@ -139,5 +161,24 @@ describe("video-select agent", () => {
       ctx()
     );
     expect(result.selections).toEqual([]);
+  });
+});
+
+describe("videoSearchQueries", () => {
+  it("tries the title, the keyword, then the sections, skipping repeats and generic headings, at most four", () => {
+    expect(
+      videoSearchQueries({
+        title: "How to reduce churn",
+        keyword: "how to reduce churn",
+        headings: [
+          { level: 2, text: "Why customers leave" },
+          { level: 3, text: "A sub point" },
+          { level: 2, text: "FAQ" },
+          { level: 2, text: "Win-back emails that work" },
+          { level: 2, text: "Measuring retention" },
+          { level: 2, text: "One too many" },
+        ],
+      })
+    ).toEqual(["How to reduce churn", "Why customers leave", "Win-back emails that work", "Measuring retention"]);
   });
 });

@@ -27,10 +27,11 @@ canonical article (validated, audited)
   → embedInlineImages      <figure> at the end of its section (tree op), width/height, lazy
   → renderHeroFigure       <figure class="gtf-hero"> on top, at delivery and in the preview
 
-  → video provider search  YouTube candidates for the article's title, 15 per
-                           search (lib/providers/video)
-  → video-select agent     relevance judgement; never a rival's channel;
-                           empty selection = success
+  → video provider search  YouTube candidates, 15 per search: the title, the
+                           keyword, then the sections, until one passes, at
+                           most 4 searches (lib/providers/video)
+  → video-select agent     relevance judgement per search; a video showing a
+                           rival's product is refused in code, whoever made it
   → canonical.media.videos structural in the document; delivered in the body
                            as figure.gtf-video (webhook v8, 2026-12-17)
 ```
@@ -51,10 +52,26 @@ found history clips, and "promotional" refused a setup tutorial that fit
 its section.
 
 Since 2026-12-16 a title that finds nothing is followed by one search on the
-keyword (a title naming the business, "SendCore vs Omnisend: …", found no
+keyword (a title naming the business, "Acme vs Rival: …", found no
 video), the step's notes say when neither found a candidate, and a pick is
 embedded from confidence 0.5 (`VIDEO_CONFIDENCE_THRESHOLD`, 0.7 before: that
 day the judge gave 0.55 to a video showing the section's exact step).
+
+Since 2026-12-17 (owner's decision: a video on every article, never one that
+pushes a competitor) the search is a ladder: the title, the keyword, then the
+article's H2 sections (generic ones such as FAQ or Conclusion skipped), at
+most `MAX_VIDEO_SEARCHES` (4) searches, each followed by one fast judge call
+on the candidates not judged yet, and the first video that passes ends it. A
+normal article still costs one search (100 units of the YouTube daily quota)
+and one judge call; one that finds nothing costs four of each. The judge
+(video-select v3) is given the products and platforms the site's own data
+names (`lib/keywords/named-tools.ts`) and, for every pick, must name the
+product the video shows and say whether it competes with the business
+(`rival`). A rival pick is dropped by the agent's code, whoever made the
+video: the day before, an independent creator's tutorial of a rival email
+platform passed on an email-marketing site because the rule only refused a
+rival's own channel. The notes say which video was refused and for which
+product, and say when no candidate from any search fitted.
 
 ## What changed on 2026-11-10, and the evidence
 

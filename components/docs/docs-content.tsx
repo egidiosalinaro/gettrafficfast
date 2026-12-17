@@ -380,7 +380,8 @@ export function DocsContent({ engines, toolGroups, limits }: DocsContentProps) {
             choose how your images look: in <Place>Settings → Autopilot</Place>, under Images and video, pick a style
             and save. Until then articles go out without images, and Getting started, Content and the article say so.
             There you can also add your brand colors, allow up to three more images in the text, and turn off the
-            relevant YouTube video added when one fits.
+            YouTube video each article looks for: one that teaches what a section explains, never one that shows a
+            competitor&apos;s product.
           </li>
         </Bullets>
 
