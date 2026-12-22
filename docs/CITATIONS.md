@@ -52,7 +52,8 @@ lib/providers/citations/gemini.ts      Gemini with Google Search grounding
 lib/providers/citations/perplexity.ts  Perplexity sonar (pure parser + client)
 lib/providers/citations/registry.ts    every configured engine, or none
 lib/lifecycle/citations.ts             matching (pure) + persistence + rate
-app/api/cron/probe-citations/route.ts  weekly sweep
+lib/lifecycle/citation-sweep.ts        the sweep's probing: parallel, bounded, deadline
+app/api/cron/probe-citations/route.ts  weekly sweep: which articles are due
 ```
 
 Migration: `supabase/migrations/20260828100000_ai_citations.sql`.
@@ -200,6 +201,40 @@ by the number of engines. One run covers at most 25 articles, skipping any
 probed in the last 7 days, so the catalogue rotates instead of the first
 articles being re-probed forever.
 
+### Timing (2026-12-22)
+
+The sweep runs in one function with a 300 s limit (`maxDuration`). It used to
+ask one engine at a time, article after article: about 13 s an article at the
+2026-12-22 latencies (ChatGPT 4.4 s, Claude 7.0 s, Gemini 1.4 s, medians), so
+25 articles needed about 330 s. Vercel killed the run at 300 s on 2026-12-22
+(23 articles fully asked, the 24th only by ChatGPT, the 25th never) and on
+2026-12-08 (15 articles, at a slower ChatGPT).
+
+`probeArticleCitations` (`lib/lifecycle/citation-sweep.ts`) now:
+
+- asks an article's engines at once (`Promise.allSettled`): one engine's
+  error or timeout is a note, an operator report (`reportProviderError`) and
+  a Sentry event, and never costs the other engines their rows;
+- runs 4 articles at once (`SWEEP_LIMITS.articleConcurrency`), so no engine
+  has more than 4 calls in flight;
+- cuts one call off at 45 s, or sooner near the deadline;
+- on a 429 or a 5xx pauses that engine for its `Retry-After` (at most 20 s,
+  2 s without one) and asks once more; still rate limited, the engine is
+  stopped for the rest of the run (`rateLimited` in the response) and the
+  others go on;
+- starts no article, and no retry, with less than 15 s left of its 270 s
+  budget (`SWEEP_BUDGET_MS`). An article not started has no row and is due
+  again next week (`notStarted` in the response). An engine skipped or
+  failed on a started article has no row for that week; the article's other
+  engines do.
+
+Simulated with fake timers at those latencies, 25 articles take about 50 s;
+at the visibility runs' 90th percentile (ChatGPT 36.8 s) about 260 s. These
+are estimates from the simulation (`tests/lifecycle/citation-sweep.test.ts`),
+not a measured run. The AI Visibility run shares the providers, not this
+code: it has its own tick deadline, concurrency and retries
+(`lib/jobs/workflows/aeo-run.ts`).
+
 The sweep measures and enqueues nothing. What a falling citation rate should
 *trigger* is a decision for a later slice; collecting the history is the part
 that cannot be done retroactively.
@@ -211,6 +246,10 @@ that cannot be done retroactively.
   unusable URLs dropped. A parser that silently finds no sources is
   indistinguishable from "not cited", which is the one confusion this metric
   cannot afford.
+- `tests/lifecycle/citation-sweep.test.ts` — engines asked at once, one
+  failing or hung engine never costs the others their rows, no more calls per
+  engine in flight than articles, a 429 pauses and retries then stops the
+  engine, nothing starts after the deadline, 25 articles fit the budget.
 - `tests/lifecycle/citations.test.ts` — exact vs domain matching, and the rule
   that an unmeasured article reports null rather than zero.
 - `tests/format.test.tsx` ("sampled rates") — the threshold is 10, a count

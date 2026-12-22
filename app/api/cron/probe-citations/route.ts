@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { reportProviderError } from "@/lib/alerts/provider-failure";
-import * as Sentry from "@sentry/nextjs";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { findCitation, recordCitationProbe } from "@/lib/lifecycle/citations";
+import { probeArticleCitations, SWEEP_BUDGET_MS } from "@/lib/lifecycle/citation-sweep";
 import { getCitationProviders } from "@/lib/providers/citations/registry";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { logOwnerSkip, skipSummary, spendingOwners, type OwnerSkipReason } from "@/lib/limits/owners";
@@ -23,6 +21,9 @@ import { logOwnerSkip, skipSummary, spendingOwners, type OwnerSkipReason } from 
  * filtered out of the pool before the rotation picks, so a lapsed account's
  * catalogue neither costs probes nor takes paying accounts' slots. Each
  * owner left out is logged once per run.
+ *
+ * Asking the engines is lib/lifecycle/citation-sweep.ts: engines in parallel,
+ * a few articles at once, and a deadline inside `maxDuration`.
  */
 
 export const maxDuration = 300;
@@ -40,6 +41,7 @@ const CANDIDATE_POOL = 200;
 const PROBE_INTERVAL_DAYS = 7;
 
 async function run(request: NextRequest) {
+  const startedAt = Date.now();
   if (!isCronAuthorized(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -120,73 +122,39 @@ async function run(request: NextRequest) {
   // Language is a property of the site, so the cache is keyed by site: two
   // businesses on one account can publish in two languages, and probing in
   // the wrong one asks a question nobody would ask.
-  const languages = new Map<string, string>();
-  const resolveLanguage = async (businessId: string | null): Promise<string> => {
-    if (!businessId) return "en";
+  const languages = new Map<string, Promise<string>>();
+  const resolveLanguage = (businessId: string | null): Promise<string> => {
+    if (!businessId) return Promise.resolve("en");
     const cached = languages.get(businessId);
     if (cached) return cached;
-    const { data } = await supabase
-      .from("businesses")
-      .select("content_language")
-      .eq("id", businessId)
-      .maybeSingle();
-    const language = (data?.content_language as string) ?? "en";
-    languages.set(businessId, language);
-    return language;
+    const lookup = Promise.resolve(
+      supabase.from("businesses").select("content_language").eq("id", businessId).maybeSingle()
+    ).then(({ data }) => (data?.content_language as string) ?? "en");
+    languages.set(businessId, lookup);
+    return lookup;
   };
 
-  let probed = 0;
-  let cited = 0;
-  const notes: string[] = [];
-
-  for (const article of due) {
-    const language = await resolveLanguage(article.businessId);
-
-    for (const provider of providers) {
-      try {
-        const answer = await provider.probe({ query: article.keyword, language });
-        const match = findCitation(answer.sources, article.publishedUrl);
-
-        await recordCitationProbe({
-          supabase,
-          userId: article.userId,
-          businessId: article.businessId,
-          articleId: article.id,
-          engine: answer.engine,
-          query: article.keyword,
-          match,
-          answer: answer.answer,
-        });
-
-        probed += 1;
-        if (match) cited += 1;
-      } catch (err) {
-        // One engine failing must not cost the other engines' measurements,
-        // nor the rest of the sweep.
-        const message = err instanceof Error ? err.message : String(err);
-        notes.push(`${article.id} via ${provider.name}: ${message}`);
-        await reportProviderError(supabase, err, {
-          provider: provider.name,
-          surface: "citations",
-          source: "cron.probe-citations",
-        });
-        Sentry.captureException(err, {
-          tags: { stage: "citation_sweep", engine: provider.name },
-          extra: { article_id: article.id },
-        });
-      }
-    }
-  }
+  const sweep = await probeArticleCitations({
+    supabase,
+    providers,
+    articles: due,
+    languageOf: resolveLanguage,
+    deadline: startedAt + SWEEP_BUDGET_MS,
+  });
 
   return NextResponse.json({
     candidates: candidates.length,
     skippedUnpaid: skipSummary(unpaid, "unpaid"),
     skippedSpendCap: skipSummary(unpaid, "spend"),
     due: due.length,
-    probed,
-    cited,
+    probed: sweep.probed,
+    cited: sweep.cited,
+    errors: sweep.errors,
+    // Due but never started before the deadline: no row, so still due next run.
+    notStarted: due.length - sweep.started,
+    rateLimited: sweep.rateLimited,
     engines: providers.map((p) => p.name),
-    notes: notes.slice(0, 10),
+    notes: sweep.notes.slice(0, 10),
   });
 }
 
