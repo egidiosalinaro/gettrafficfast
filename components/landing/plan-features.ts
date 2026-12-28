@@ -45,7 +45,7 @@ export function planGroups(engines: readonly AnswerEngine[]): PlanGroup[] {
       title: "SEO",
       features: [
         "A keyword plan built from your site, with model-estimated volume and difficulty",
-        "One article a day, planned against the current Google results, 900 to 1,500 words",
+        "One article a day, planned against the current search results, 900 to 1,500 words",
         "Images in the style you pick, and a YouTube video when one fits",
         "Internal links to your other articles, placed automatically",
         "Auto-publishing to WordPress, or to any platform via webhook",

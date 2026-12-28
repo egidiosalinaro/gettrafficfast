@@ -192,7 +192,7 @@ Every layer depends only on the ones below it. No layer reaches sideways.
 | Pipeline | `lib/content/` — stages, gates, canonical model | keep; becomes the *Validation* stage of the larger flow and is reused for **every** LLM artifact, not just articles |
 | Publishers | `lib/publishing/` — adapter interface + registry | keep as-is; already the target shape |
 | Application | `lib/jobs/workflows/` (production), `lib/content/service.ts` (publishing) | **done** for article production; further use cases land in `lib/jobs/workflows/` |
-| Providers | `lib/providers/` — llm, images (Google/OpenAI), video (YouTube), serp (Serper) | **done** for LLM, images, video and SERP. Analytics still to build |
+| Providers | `lib/providers/` — llm, images (Google/OpenAI), video (YouTube), serp (Brave Search, Serper) | **done** for LLM, images, video and SERP. Analytics still to build |
 | Domain | `lib/domain/lifecycle.ts` | **done** for the states in use; extend as later phases produce new ones |
 | Agents | `lib/agents/` — contract, runner, outline, writing, AEO audit | **done** for the first slice; the rest of the roster follows |
 | Media | `lib/media/` — settings, prompt composition, storage, tree-based embedding | **done** for Phase 2 |
@@ -401,7 +401,7 @@ configuration. Adding a vendor is one file; switching vendors is one setting.
 | LLM | `generate<T>(prompt, schema, opts)` | Gemini; Claude (`lib/providers/llm/anthropic.ts`) as the fallback when its key is set (`LLM_FALLBACK` names another or `none`); the article writer can have its own primary, `LLM_WRITER_PROVIDER`; the article agents can alternate between providers by day, `LLM_ARTICLE_ROTATION` | OpenAI, routing for more roles |
 | Images | `generate(prompt, aspect, quality)` | Google `gemini-*-image` (`lib/providers/images/google.ts`) | OpenAI (done), Ideogram, Flux, Fal |
 | Video | `search(query, intent)` | YouTube Data API | Vimeo, TikTok, Loom |
-| SERP | `search(keyword, language)` | Serper.dev (`SERPER_API_KEY`, optional) | multiple, with fallback |
+| SERP | `search(keyword, language)` | Brave Search API (`BRAVE_SEARCH_API_KEY`) or Serper.dev (`SERPER_API_KEY`), both optional, chosen by `SERP_PROVIDER` or by which key is set | fallback between them on failure |
 | Analytics | `metrics(site, range)` | Google Search Console (`lib/providers/analytics/`) | GA4, Bing |
 | Citations | `probe(query)` | ChatGPT, Claude, Gemini (search-grounded) and Perplexity (`lib/providers/citations/`), each on when its key is present, `CITATIONS_<ENGINE>=false` to turn one off | Bing Copilot |
 
@@ -640,7 +640,7 @@ in `article_links`. See `docs/KNOWLEDGE.md`.
 *Compounds: every article makes the next one better.*
 
 **Phase 4 — Intelligence.** ✅ *Done (first slice).* SERP provider layer
-(Serper.dev behind `lib/providers/serp/`, optional — production degrades
+(Brave Search or Serper.dev behind `lib/providers/serp/`, optional — production degrades
 gracefully without it); a `research` step opens `produce-article`: the SERP is
 fetched (snapshots reused for 7 days — SERPs move on the scale of weeks, every
 fetch is paid), recorded verbatim in `serp_snapshots`, competitors are

@@ -50,7 +50,7 @@ export function faqItems({ engines, operatorName, contactEmail }: FaqContext): F
       id: "writing",
       question: "Is the writing good enough?",
       answer: [
-        "Good enough to publish, not an industry specialist. Each article is planned against the current Google results and written from your business description and the facts you give it; the writer may not invent numbers, quotes, prices or features. Every article passes quality checks before it goes out: one that fails is repaired or skipped, never published broken. You can take any article off the calendar before its day, or regenerate it. Articles can’t be edited in the app yet.",
+        "Good enough to publish, not an industry specialist. Each article is planned against the current search results and written from your business description and the facts you give it; the writer may not invent numbers, quotes, prices or features. Every article passes quality checks before it goes out: one that fails is repaired or skipped, never published broken. You can take any article off the calendar before its day, or regenerate it. Articles can’t be edited in the app yet.",
       ],
     },
     {

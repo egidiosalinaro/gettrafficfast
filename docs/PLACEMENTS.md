@@ -96,7 +96,7 @@ disabled only when none is configured.
 | --- | --- | --- |
 | `reddit` | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` (only with an app Reddit has approved; self-serve app creation is closed) | threads with score, comments, author, date |
 | `github` | `PLACEMENTS_GITHUB=true` (free, no key) or `GITHUB_TOKEN` (raises the rate limit) | open issues asking for what the business does, awesome-lists in its category |
-| `web-search` | `SERPER_API_KEY` (the platform's SERP provider) | public pages on `reddit.com`, `github.com`, `linkedin.com/pulse` and `/posts`, `x.com` posts and articles, Hacker News, Stack Exchange, Quora, Indie Hackers and DEV, via `site:` scopes |
+| `web-search` | the platform's SERP provider (`BRAVE_SEARCH_API_KEY` or `SERPER_API_KEY`, docs/INTELLIGENCE.md) | public pages on `reddit.com`, `github.com`, `linkedin.com/pulse` and `/posts`, `x.com` posts and articles, Hacker News, Stack Exchange, Quora, Indie Hackers and DEV, via `site:` scopes |
 
 Web search is the universal fallback: when Reddit's API is not connected,
 Reddit threads still arrive through it, with what a search result knows
@@ -814,7 +814,7 @@ Replies queue (`/placements`, `components/placements/`).
 ## Configuration
 
 Discovery sources are **deployment settings**, not a per-site integration.
-A customer never connects Serper, GitHub or Reddit; env var names never
+A customer never connects a SERP vendor, GitHub or Reddit; env var names never
 appear in the UI. If nothing is on, Run discovery is disabled and the empty
 state says discovery is not searching yet.
 
@@ -835,9 +835,9 @@ state says discovery is not searching yet.
 | `GET /api/placements/reply-stats` | the period on X summed and the followers; stored rows only |
 | `X_API_BEARER_TOKEN` | the official X API, on when set (`X_API_ENABLED=false` turns it off); `X_API_MONTHLY_CAP_USD` (default 20) is the hard monthly cap |
 | `X_OAUTH_CLIENT_ID` + `X_OAUTH_CLIENT_SECRET` | connecting the X account a site posts from (Post on X, `post_on_x`); without them it is not offered. Posts count under the same monthly cap |
-| `SERPER_API_KEY` | web search discovery (paid per query) |
+| `BRAVE_SEARCH_API_KEY` or `SERPER_API_KEY` | web search discovery through the SERP provider (paid per query); Reddit's archive window is Serper's `tbs` or Brave's `freshness` |
 | `PLACEMENTS_GITHUB=true` / `GITHUB_TOKEN` | GitHub discovery (free API; a token raises the rate limit) |
-| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | Reddit's own API, only with an approved app; `SERPER_API_KEY` already finds Reddit threads without it |
+| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | Reddit's own API, only with an approved app; the SERP provider already finds Reddit threads without it |
 
 The cron schedules live in `vercel.json`; a deployment that is not on
 Vercel calls the same routes from any scheduler with

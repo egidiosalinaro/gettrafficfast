@@ -61,15 +61,17 @@ describe("the sitemap's contents", () => {
 describe("lastmod", () => {
   it("is the same on two builds of the same data, whatever the clock says", () => {
     const posts = fictionalPosts(5);
+    // The clock runs days after every date in the data, the legal pages' included.
+    const clock = Date.parse(`${LEGAL_LAST_UPDATED}T15:00:00Z`) + 4 * 24 * 60 * 60 * 1000;
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-05T15:00:00Z"));
+    vi.setSystemTime(new Date(clock));
     const first = buildSitemap({ baseUrl: BASE, posts, builtAt: "2026-12-01T10:00:00.000Z" });
-    vi.setSystemTime(new Date("2026-12-05T15:05:00Z"));
+    vi.setSystemTime(new Date(clock + 5 * 60 * 1000));
     const second = buildSitemap({ baseUrl: BASE, posts, builtAt: "2026-12-01T10:00:00.000Z" });
     vi.useRealTimers();
     expect(JSON.stringify(second)).toBe(JSON.stringify(first));
     for (const entry of first) {
-      if (entry.lastModified) expect(new Date(entry.lastModified).getTime()).toBeLessThan(Date.parse("2026-12-05T15:00:00Z"));
+      if (entry.lastModified) expect(new Date(entry.lastModified).getTime()).toBeLessThan(clock);
     }
   });
 

@@ -33,8 +33,11 @@ export const OPERATOR_FAILURE_KINDS: readonly ProviderFailureKind[] = ["billing"
 export const BILLING_TEXT =
   /credits?\s*(?:are\s*|have\s*been\s*)?depleted|creditsdepleted|prepayment credits|insufficient\s*credits|not enough credits|payment\s*required|billing_hard_limit_reached|billing_not_active|insufficient_quota|credit balance is too low|account cannot pay|usage\s*cap|spend\s*cap|enforced_spend_limit_reached|reached your specified (?:workspace )?API usage limits/i;
 
-/** A quota that resets by itself: YouTube's units, Resend's sends. */
-export const QUOTA_TEXT = /quotaExceeded|dailyLimitExceeded|daily_quota_exceeded|monthly_quota_exceeded/i;
+/** A quota that resets by itself: YouTube's units, Resend's sends, Brave's month. */
+export const QUOTA_TEXT = /quotaExceeded|dailyLimitExceeded|daily_quota_exceeded|monthly_quota_exceeded|QUOTA_LIMITED/i;
+
+/** A key refused without a 401/403: Brave answers an invalid token with a 422. */
+const AUTH_TEXT = /SUBSCRIPTION_TOKEN_INVALID/i;
 
 const RATE_TEXT = /rate limit|too many requests/i;
 
@@ -51,7 +54,7 @@ export function classifyProviderFailure(input: { status?: number | null; message
   if (QUOTA_TEXT.test(message)) return "quota";
   // GitHub answers a rate limit with a 403.
   if ((status === 403 || status === 429) && RATE_TEXT.test(message)) return "rate_limit";
-  if (status === 401 || status === 403) return "auth";
+  if (status === 401 || status === 403 || AUTH_TEXT.test(message)) return "auth";
   if (status === 429) return "rate_limit";
   if ((status !== null && status >= 500) || TRANSIENT_TEXT.test(message)) return "transient";
   return "other";

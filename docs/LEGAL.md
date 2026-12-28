@@ -29,7 +29,9 @@ Sentry, Supabase; not set are `PERPLEXITY_API_KEY`, `REDDIT_CLIENT_ID`,
 Every provider is on when its key is set (owner's decision, 2026-12-01,
 AGENTS.md §12), with no code change and no second switch, so **setting a key
 in production is what turns its vendor on**. Perplexity is listed in
-`SERVICE_PROVIDERS` ahead of its key for that reason. OpenAI is listed for
+`SERVICE_PROVIDERS` ahead of its key for that reason, and so is the Brave
+Search API (since 2026-12-28, `BRAVE_SEARCH_API_KEY`): the second SERP vendor,
+which gets the same search queries Serper gets, no account data. OpenAI is listed for
 the answer checks and for article images: with `OPENAI_API_KEY` set, a site
 whose media settings pick `openai` renders its images there (it was
 `openai-images` in `DISABLED_INTEGRATIONS` until 2026-12-01). What reaches

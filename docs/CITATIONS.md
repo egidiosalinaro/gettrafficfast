@@ -151,9 +151,9 @@ the registry returns and lists every other one as not asked.
 
 - **Copilot**: Microsoft offers no official API that answers a question with
   the sources Copilot cited. Scraping the consumer app is not an API.
-- **Google AI Overviews**: the SERP vendor in use (Serper) returns organic
-  results, People also ask, the answer box and the knowledge graph, and no AI
-  Overview block, so there are no Overview sources to read. Measuring
+- **Google AI Overviews**: the SERP vendors in the code return no AI
+  Overview block (Serper returns organic results, People also ask, the answer
+  box and the knowledge graph; Brave its own index's organic results), so there are no Overview sources to read. Measuring
   Overviews would need a SERP vendor that returns them reliably, as a new
   provider; until then the public pages say Overviews are not asked.
 

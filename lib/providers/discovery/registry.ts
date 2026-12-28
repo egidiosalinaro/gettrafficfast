@@ -40,7 +40,7 @@ export function getDiscoveryProviders(): DiscoveryProvider[] {
     providers.push(new GitHubDiscoveryProvider(process.env.GITHUB_TOKEN || null));
   }
 
-  // The SERP vendor is already on by its key (SERPER_API_KEY); reusing it
+  // The SERP vendor is already on by its key (lib/providers/serp/registry.ts); reusing it
   // for discovery adds scopes, not a vendor.
   const serp = getSerpProvider();
   if (serp) providers.push(new WebSearchDiscoveryProvider(serp));

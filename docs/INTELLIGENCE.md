@@ -8,7 +8,7 @@ agent, and fed into the outline.
 ## What exists
 
 ```
-lib/providers/serp/            SERP boundary: types, Serper.dev, registry
+lib/providers/serp/            SERP boundary: types, Brave Search, Serper.dev, registry
 lib/intelligence/serp.ts       snapshots, reuse, competitor discovery (code)
 lib/agents/serp-analysis.ts    what the SERP MEANS: intent, difficulty, angle, gaps
 ```
@@ -17,15 +17,61 @@ Migration: `supabase/migrations/20260810100000_serp_intelligence.sql`.
 
 ## Configuration
 
-One optional environment variable:
+Two vendors behind one interface (`SerpProvider`), all variables optional:
 
 | variable | effect |
 |---|---|
-| `SERPER_API_KEY` | enables SERP research via [Serper.dev](https://serper.dev). Without it the `research` step reports `skipped` and production behaves exactly as before |
+| `BRAVE_SEARCH_API_KEY` | enables SERP research via the [Brave Search API](https://api-dashboard.search.brave.com) (Web Search, Brave's own index) |
+| `SERPER_API_KEY` | enables SERP research via [Serper.dev](https://serper.dev) (Google results) |
+| `SERP_PROVIDER` | `brave` or `serper`: use that vendor and only that one (no key for it means no provider, like `IMAGE_PROVIDER`). Unset: Brave when its key is set, else Serper when its key is set, else none |
+| `BRAVE_SEARCH_ENABLED`, `SERPER_ENABLED` | kill switches (`lib/providers/switch.ts`): `false`/`0`/`off`/`no` turns the vendor off despite its key |
+
+Without any provider the `research` step reports `skipped` and production
+behaves exactly as before. The registry reads the environment once per server
+instance, so a change of variables takes effect on the next deployment.
 
 Vendors stay behind `lib/providers/serp/registry.ts` — nothing above the
-provider layer names one. Locale follows the business `content_language`
-(en→us, it→it, es/fr/de likewise).
+provider layer names one. Locale follows the business `content_language`:
+Serper gets `gl`/`hl` (en→us, it→it, es/fr/de likewise), Brave gets
+`country`/`search_lang`/`ui_lang` (en→US/en/en-US, it→IT/it/it-IT, es, fr, de
+likewise). At most 10 results per search on both.
+
+### What each vendor returns
+
+| | Serper | Brave |
+|---|---|---|
+| organic results (title, URL, snippet, position) | yes | yes; position is the place in Brave's list |
+| date beside a result | Google's printed date (`dates.ts`) | `page_age` (an instant, precision day), else the printed `age` |
+| "People also ask" | yes | **none**: `peopleAlsoAsk: []` |
+| related searches | yes | **none**: `relatedSearches: []` |
+| date window (`maxAgeDays`, Reddit's archive window in discovery) | `tbs=qdr:…` (`timeFilter`) | `freshness`: `pd` ≤1 day, `pw` ≤7, `pm` ≤31, beyond that an explicit `YYYY-MM-DDtoYYYY-MM-DD` range ending today (`braveFreshness`) |
+
+Empty questions and related searches are a normal state, not a failure:
+the serp-analysis agent, the outline, the writer's evidence, the refresh plan
+and discovery each add those sections only when there is something in them,
+and no quality gate reads them (the numbers gate reads the evidence text,
+which then holds the results' titles and snippets alone). The analysis still
+may still return `questions`, read from the results' titles and snippets.
+
+A Brave position is Brave's ranking, not Google's. Rank measurement stores
+every SERP position as `source: "serp"` (`content_metrics`), so switching
+vendor on a deployment starts a new series without saying so: the first
+weeks after a switch compare one engine's position with the other's.
+
+### Failures
+
+Both vendors throw `SerpProviderError` with the HTTP status, and every caller
+reports it through `reportProviderError` with `provider.name` (`serper` or
+`brave`), so the one classifier (`lib/providers/failure.ts`) decides the kind
+and the operator hears once a day per (provider, kind). Brave's own words:
+a 402 is `billing`; a 429 is `rate_limit`, except when Brave's `meta` shows
+the month's quota spent (or the code is `QUOTA_LIMITED`), which is `quota`;
+an invalid token is a 422 `SUBSCRIPTION_TOKEN_INVALID`, read as `auth`. On a
+429 whose per-second window reopens within two seconds
+(`X-RateLimit-Reset`), Brave is asked once more before the error is thrown;
+a 429 is not billed. A plan limited to one request per second still loses
+most of discovery's five parallel scopes to its rate limit: discovery stops
+for the run, as with any vendor's 429.
 
 ## The research step
 
@@ -62,7 +108,8 @@ was best-effort; it now decides two things before anything is written (see
 
 ### What research decides
 
-- **No provider configured** (`SERPER_API_KEY` unset) or no keyword row: the
+- **No provider configured** (no SERP key set, or `SERP_PROVIDER` names one
+  without its key) or no keyword row: the
   step reports `skipped` and the article is written without evidence, as
   before. That is a setting, not a failure. Without evidence the writer is
   told to state no figures, and the numbers gate holds it to that.
@@ -392,6 +439,13 @@ way in refuses), `tests/keywords/overlap-fix-store.test.ts` (the sweep),
 
 ## Tests
 
+- `tests/providers/serp-brave.test.ts` — Brave: request mapping (token
+  header, country, `search_lang`, count ≤ 10), `freshness` from the date
+  window, payload parsing (empty "People also ask" and related searches,
+  dates), HTTP errors, 402, 429 (one short retry, quota vs rate limit), and
+  web-search discovery on Brave.
+- `tests/providers/serp-registry.test.ts` — vendor selection: `SERP_PROVIDER`,
+  the Brave-then-Serper default, kill switches, none without a key.
 - `tests/intelligence/serp.test.ts` — Serper payload parsing (SERP-order
   position fallback, domain extraction, incomplete rows dropped) and
   competitor discovery (own domain + subdomains excluded, generic platforms

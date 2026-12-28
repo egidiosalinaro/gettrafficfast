@@ -18,7 +18,7 @@
  * line says when the text changed, not when the page was rendered. Change it
  * with the text, in the same commit.
  */
-export const LEGAL_LAST_UPDATED = "2026-12-05";
+export const LEGAL_LAST_UPDATED = "2026-12-28";
 
 /** "17 November 2026", the way the pages print LEGAL_LAST_UPDATED. */
 export function formatLegalDate(iso: string = LEGAL_LAST_UPDATED): string {
@@ -70,6 +70,7 @@ export type ProviderId =
   | "openai"
   | "perplexity"
   | "serper"
+  | "brave"
   | "x"
   | "unavatar";
 
@@ -204,6 +205,14 @@ export const SERVICE_PROVIDERS: readonly ServiceProvider[] = [
     evidence: { file: "lib/providers/serp/serper.ts", contains: "google.serper.dev" },
   },
   {
+    id: "brave",
+    name: "Brave Search API",
+    purpose: "Web search results from Brave's own index, for keyword research, rank checks and finding public conversations, when it is the search provider in use.",
+    data: "Search queries built from your site's keywords and topics.",
+    privacyUrl: "https://search.brave.com/help/privacy-policy",
+    evidence: { file: "lib/providers/serp/brave.ts", contains: "api.search.brave.com" },
+  },
+  {
     id: "x",
     name: "X (official API and embeds)",
     purpose: "Finding public posts on X worth answering, reading a post you add, reading the public numbers of replies you posted and of your own account, and, if you connect the X account a site posts from, posting on X from it when you press Post.",
@@ -293,7 +302,7 @@ export const PROVIDER_MODULES: Record<string, ModuleDisclosure> = {
   "lib/providers/discovery/reddit.ts": { kind: "disabled", id: "reddit-api" },
   "lib/providers/discovery/registry.ts": INTERNAL,
   "lib/providers/discovery/types.ts": INTERNAL,
-  "lib/providers/discovery/web-search.ts": { kind: "provider", ids: ["serper"] },
+  "lib/providers/discovery/web-search.ts": { kind: "provider", ids: ["serper", "brave"] },
   "lib/providers/images/google.ts": { kind: "provider", ids: ["google-gemini"] },
   "lib/providers/images/openai.ts": { kind: "provider", ids: ["openai"] },
   "lib/providers/images/registry.ts": INTERNAL,
@@ -314,6 +323,7 @@ export const PROVIDER_MODULES: Record<string, ModuleDisclosure> = {
     kind: "source",
     ids: ["hackernews", "stackexchange", "devto", "reddit", "github"],
   },
+  "lib/providers/serp/brave.ts": { kind: "provider", ids: ["brave"] },
   "lib/providers/serp/dates.ts": INTERNAL,
   "lib/providers/serp/registry.ts": INTERNAL,
   "lib/providers/serp/serper.ts": { kind: "provider", ids: ["serper"] },

@@ -249,6 +249,7 @@ describe("the agents of a job on an arm", () => {
   it("hands the stored arm to every agent, the writer included, and records who answered", async () => {
     vi.setSystemTime(new Date("2026-11-10T08:00:00Z"));
     vi.stubEnv("SERPER_API_KEY", "");
+    vi.stubEnv("BRAVE_SEARCH_API_KEY", "");
     stubModel();
     const db = seed();
 

@@ -77,6 +77,20 @@ describe("refresh-plan agent", () => {
     expect(prompt).toContain("Quanto costa generare codici unici?");
   });
 
+  it("plans from the rivals alone when the search engine gives no questions", async () => {
+    let prompt = "";
+    setLlmProvider(
+      stubProvider({
+        structured: { verdict: "leave", reason: "regge", revisions: [], additions: [], metaDescription: null },
+        capture: (p) => (prompt = p),
+      })
+    );
+    const result = await runAgent(refreshPlanAgent, { ...INPUT, questions: [] }, ctx());
+    expect(result.verdict).toBe("leave");
+    expect(prompt).toContain("rival.com");
+    expect(prompt).not.toContain("Questions searchers ask");
+  });
+
   it("keeps a refresh verdict with concrete work attached", async () => {
     setLlmProvider(
       stubProvider({

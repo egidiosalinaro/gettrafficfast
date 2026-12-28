@@ -577,6 +577,18 @@ describe("produce-article: research, revision and settling", () => {
       expect(outputs.research).toMatchObject({ canRank: true });
     });
 
+    it("writes the whole article from research with no People also ask and no related searches", async () => {
+      search({ ...ARTICLES, peopleAlsoAsk: [], relatedSearches: [] });
+      const calls = model({ drafts: [CLEAN], audits: [audit(80)] });
+      const outputs = await run(ALL);
+      expect(searches).toBe(1);
+      expect(outputs.research).toMatchObject({ canRank: true, evidence: { questions: [], relatedSearches: [] } });
+      expect(calls.analyses).toBe(1);
+      expect(calls.structured.some((p) => p.includes("People also ask:"))).toBe(false);
+      expect(row().status).toBe("generated");
+      expect(row().last_error).toBeNull();
+    });
+
     it("still writes without research when no search provider is configured", async () => {
       setSerpProvider(null);
       model({ drafts: [CLEAN], audits: [audit(80)] });

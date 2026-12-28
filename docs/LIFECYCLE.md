@@ -93,7 +93,7 @@ of the article on the customer's site.
 | --- | --- |
 | `/api/cron/grow-articles` | daily (07:40 UTC), `CRON_SECRET`; Grow what Google already shows (it replaced Push page 3's weekly `/api/cron/push-articles` on 2026-12-06) for sites with `pushPage3` on (the default), owners who pay and are under the spend ceiling; at most 2 articles per site per day |
 | `/api/cron/refresh-articles` | weekly (Mon 09:00 UTC), `CRON_SECRET`; measures and refreshes the articles of owners who pay only (`hasPaidAccess`): 40 picked from a pool of 200 after the others are left out, which are logged as `cron.unpaid_skipped` |
-| `SERPER_API_KEY` | enables rank measurement — without it the sweep still runs and falls back to the staleness signal |
+| `BRAVE_SEARCH_API_KEY` or `SERPER_API_KEY` | the SERP provider (docs/INTELLIGENCE.md) enables rank measurement — without one the sweep still runs and falls back to the staleness signal. Positions are the selected engine's: a Brave position is not a Google one, and every position is stored as `source: "serp"`, so a change of vendor starts a different series in the same rows |
 | `AGENT_BUDGET_USD` | per-job ceiling, shared with production |
 
 ## Citation probing

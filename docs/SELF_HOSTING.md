@@ -94,12 +94,12 @@ your customers never see the vendor's error.
 | Feature | Variables | Without it |
 |---|---|---|
 | Claude as fallback or writer | `ANTHROPIC_API_KEY`: with it, Claude stands behind Gemini for any failed request (`LLM_FALLBACK=none` keeps Gemini alone). `LLM_WRITER_PROVIDER=anthropic` makes Claude the writer | Gemini only |
-| SERP research | `SERPER_API_KEY` | Research step skipped, web-search discovery off |
+| SERP research | `BRAVE_SEARCH_API_KEY` (Brave Search API) or `SERPER_API_KEY` (Serper.dev); `SERP_PROVIDER=brave\|serper` picks one when both are set, otherwise Brave wins (docs/INTELLIGENCE.md) | Research step skipped, web-search discovery off |
 | Citation probes (AEO) | `OPENAI_API_KEY` (ChatGPT), `ANTHROPIC_API_KEY` (Claude), `GEMINI_API_KEY` (Gemini), `PERPLEXITY_API_KEY`: each engine is on when its key is set, `CITATIONS_<ENGINE>=false` turns one off. A self-hoster with the writing keys pays for answer checks too (docs/CITATIONS.md, cost per week) | The weekly sweep reports itself disabled and records nothing |
 | Search Console | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, redirect URI `<your-origin>/api/integrations/search-console/callback` | Connect flow unavailable, no rank or click data |
 | Fresh posts on X | `X_API_BEARER_TOKEN`, `X_API_MONTHLY_CAP_USD` (default $20); `X_API_ENABLED=false` turns it off | Users add posts by pasting links; web search still finds some |
 | Post on X from a site's connected account | `X_OAUTH_CLIENT_ID`, `X_OAUTH_CLIENT_SECRET` (both: the switch); see "Posting on X" below | No Connect in Settings, no onboarding step, every reply opens in X for the person to post |
-| Reddit API | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | Reddit threads come from web search (`SERPER_API_KEY`) |
+| Reddit API | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | Reddit threads come from web search (the SERP provider) |
 | GitHub discovery | `GITHUB_TOKEN`, or `PLACEMENTS_GITHUB=true` without a token; `PLACEMENTS_GITHUB=false` turns it off | Off |
 | Images and video | `GEMINI_API_KEY` (or `OPENAI_API_KEY`, or `IMAGE_PROVIDER` to pick), `YOUTUBE_API_KEY`; `IMAGES_ENABLED=false` turns images off | No video without `YOUTUBE_API_KEY`. Images are on with the image provider's key; the default provider, imagen, uses `GEMINI_API_KEY`, the text models' key, so the writing key also pays for a featured image per article (on by default per site, turned off in Settings → Autopilot, Images and video). Without a billed key or credit, articles are published without images |
 | Notification email | `RESEND_API_KEY`, `NOTIFICATIONS_FROM_EMAIL` (a verified domain), `OPERATOR_EMAIL` | Notifications skipped |
@@ -335,7 +335,7 @@ before, set each vendor's own alert once, in its dashboard:
 - **OpenAI** (images, ChatGPT answer engine): a monthly budget with a
   notification threshold, and auto-recharge if you use prepaid credits.
 - **Anthropic Console** (Claude): auto-reload and the workspace spend limit.
-- **Perplexity**, **Serper**, **X developer console**: auto top-up or a
+- **Perplexity**, **Serper**, **Brave Search API**, **X developer console**: auto top-up or a
   usage email where the dashboard offers one; otherwise the refusal is the
   first signal.
 - **Resend**: it emails you about its own quota; the webhook above covers
