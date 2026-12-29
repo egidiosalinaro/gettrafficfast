@@ -24,6 +24,8 @@ export interface SchedulableKeyword {
    * pool with no intents is scheduled by score alone, as before.
    */
   intent?: TopicIntent | null;
+  /** Asked in a public thread: it waits while a comparison or a platform how-to can take the day (`takeWeek`). */
+  isQuestion?: boolean;
 }
 
 /** Opportunity and difficulty as stored, folded into one comparable number. */
@@ -195,10 +197,11 @@ export const MAX_QUESTIONS_PER_DAY = 3;
  * the same list (`findOverlaps`, the rule every add follows), up to what is
  * left of today's cap.
  *
- * Free by construction: the ideas are rows discovery already stored, the
- * check reads the site's own topics, and a topic in the pool costs nothing
- * until a day is scheduled for it, which Autopilot does one a day whatever
- * the pool holds. A bigger pool means fewer keywords bought.
+ * Whether a question is worth an article on this site at all is judged
+ * apart (lib/keywords/question-gate.ts). This check is free: the ideas are
+ * rows discovery already stored, it reads the site's own topics, and a topic
+ * in the pool costs nothing until a day is scheduled for it, which Autopilot
+ * does one a day whatever the pool holds. A bigger pool means fewer keywords bought.
  */
 export function questionsToAdd<T extends { question: string }>(params: {
   topics: SiteTopics;

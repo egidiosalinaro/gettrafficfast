@@ -99,7 +99,7 @@ export type QuestionIdeasRead = { ok: true; questions: QuestionIdea[] } | { ok: 
 export async function loadQuestionIdeas(
   supabase: SupabaseClient,
   businessId: string,
-  { limit }: { limit?: number } = {}
+  { limit, isRefused }: { limit?: number; isRefused?: (question: string) => boolean } = {}
 ): Promise<QuestionIdeasRead> {
   const [threads, keywords, articles] = await Promise.all([
     supabase
@@ -125,6 +125,7 @@ export async function loadQuestionIdeas(
       keywords: ((keywords.data ?? []) as Array<{ keyword?: unknown }>).map((k) => k.keyword).filter(text),
       articleTitles: ((articles.data ?? []) as Array<{ title?: unknown }>).map((a) => a.title).filter(text),
       limit,
+      isRefused,
     }),
   };
 }

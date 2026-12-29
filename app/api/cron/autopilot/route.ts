@@ -11,6 +11,8 @@ import {
 } from "@/lib/automation/autopilot";
 import { addAskedQuestions } from "@/lib/automation/questions";
 import { chooseForPool, intentOf, parseTopicIntent, type TopicIntent } from "@/lib/keywords/intent";
+import { loadQuestionVerdicts, passesQuestionGate, questionJudge, questionKey, type QuestionVerdicts } from "@/lib/keywords/question-gate";
+import { QUESTION_SOURCE } from "@/lib/keywords/questions";
 import { loadNamedTools, settleSuggestions } from "@/lib/keywords/named-tools";
 import { loadSiteTopics } from "@/lib/keywords/overlap";
 import { applyOverlapResolution, planOverlapResolution, topicsAfterResolution } from "@/lib/keywords/resolve-overlaps";
@@ -75,9 +77,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * covers, so a site with a long history is not offered them again.
  *
  * Before scheduling, up to 3 "Questions people ask" a day go into the pool
- * on their own (lib/automation/questions.ts): free, read from threads
- * discovery already stored, and checked against the site's topics like
- * every add. They are fuel like any other keyword, so a pool topped up this
+ * on their own (lib/automation/questions.ts): read from threads discovery
+ * already stored, and checked against the site's topics like every add. A
+ * question is added, and one already in the pool is scheduled, only when it
+ * was judged relevant to the site (lib/keywords/question-gate.ts): judged
+ * once, at most two fast-tier calls a site a run, none while AI work is
+ * paused or the owner is at the spend limit, and a question not judged
+ * waits. They are fuel like any other keyword, so a pool topped up this
  * way buys fewer keywords. Keywords Autopilot buys are stored with
  * `source` "autopilot", for the Content screen to say so.
  *
@@ -182,14 +188,38 @@ async function run(request: NextRequest) {
       })
     ).map((tool) => tool.name);
 
-    // ── Questions people ask: free fuel, at most 3 a day ────────────────────
-    // Its own try: a failure here leaves the rest of the run untouched.
+    // ── Questions people ask: at most 3 a day, only relevant ones ───────────
+    // Its own try: a failure here leaves the rest of the run untouched. With
+    // no verdicts read, none is added and none in the pool is scheduled.
+    let verdicts: QuestionVerdicts = new Map();
+    let verdictsRead = false;
+    const judge = () =>
+      verdictsRead && verdict === true && !llmPausedUntil
+        ? questionJudge(
+            supabase,
+            {
+              id: businessId,
+              userId,
+              name: (business.name as string | null) ?? null,
+              niche: (business.niche as string | null) ?? null,
+              description: (business.description as string | null) ?? null,
+            },
+            today
+          )
+        : null;
+    const questionsFailed = async (what: string, err: unknown) => {
+      notes.push(`${business.id}: ${what} (${err instanceof Error ? err.message : String(err)})`);
+      const refused = await recordLlmBillingRefusal(supabase, err, { source: "cron.autopilot" });
+      if (refused) llmPausedUntil = refused.pausedUntil;
+    };
     try {
-      const asked = await addAskedQuestions({ supabase, userId, businessId, now: today, names });
+      verdicts = await loadQuestionVerdicts(supabase, businessId);
+      verdictsRead = true;
+      const asked = await addAskedQuestions({ supabase, userId, businessId, now: today, names, verdicts, judge: judge() });
       questionsAdded += asked.added.length;
       record.questionsAdded = asked.added.length;
     } catch (err) {
-      notes.push(`${business.id}: questions not added (${err instanceof Error ? err.message : String(err)})`);
+      await questionsFailed("questions not added", err);
     }
 
     // ── Cadence: fewer new articles while Google's impressions wait ───────
@@ -215,13 +245,32 @@ async function run(request: NextRequest) {
 
       const { data: freeKeywords } = await supabase
         .from("keywords")
-        .select("id, keyword, intent, opportunity, difficulty, search_volume")
+        .select("id, keyword, intent, opportunity, difficulty, search_volume, source")
         .eq("business_id", businessId)
         .is("article_id", null)
         .eq("status", "available");
 
-      const pool = (freeKeywords ?? []).map((row) => ({
+      // Questions stored before the gate, or added by a person: judged here,
+      // a bounded number a day, before Autopilot may schedule them.
+      const poolQuestions = (freeKeywords ?? []).filter((row) => row.source === QUESTION_SOURCE).map((row) => String(row.keyword ?? ""));
+      const unjudged = poolQuestions.filter((question) => !verdicts.has(questionKey(question)));
+      const judgePool = judge();
+      if (judgePool && unjudged.length > 0) {
+        try {
+          for (const [key, relevant] of await judgePool(unjudged)) verdicts.set(key, relevant);
+        } catch (err) {
+          await questionsFailed("questions in the pool not judged", err);
+        }
+      }
+      const allowed = (freeKeywords ?? []).filter((row) => passesQuestionGate({ keyword: String(row.keyword ?? ""), source: row.source }, verdicts));
+      const heldQuestions = (freeKeywords ?? []).length - allowed.length;
+      if (heldQuestions > 0) {
+        notes.push(`${business.id}: ${heldQuestions} question(s) not scheduled, not judged relevant to the site`);
+      }
+
+      const pool = allowed.map((row) => ({
         id: row.id as string,
+        isQuestion: row.source === QUESTION_SOURCE,
         score: keywordScore({
           opportunity: row.opportunity as string | null,
           difficulty: row.difficulty as number | null,

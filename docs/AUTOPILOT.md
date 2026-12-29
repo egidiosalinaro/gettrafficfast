@@ -219,13 +219,42 @@ questions.ts`), before it schedules:
   both again with the thread, which must be one of the site's.
 - **Stored as what it is**: `source` "question", the thread in `source_url`,
   every figure null (docs/INTELLIGENCE.md). It scores as any keyword with no
-  figures, so it is written after the high-opportunity ones.
+  figures, so it is written after the high-opportunity ones, and it waits
+  while the pool holds a comparison or a platform how-to the week has room
+  for ("A week's mix").
+- **Only a relevant one** (below).
 - **Behind the opt-in**: only for a site with Autopilot on, only for an
   owner who pays (the sweep skips a lapsed owner's site whole, as before).
 
-What it costs, worked out before switching it on: nothing. The ideas are
-rows discovery already stored and paid for; the check reads the site's own
-keywords and articles; no model and no provider is called. A topic in the
+### Only questions this site's buyer would search (2026-12-29)
+
+Discovery judges a thread for whether it is worth a reply. That says nothing
+about its title as an article, and the titles reached the calendar unread:
+questions nobody understands without the thread, a word of the niche used in
+another field, small talk. Now a question passes a gate first
+(`lib/keywords/question-gate.ts`):
+
+- **Two questions, both a yes**, asked by the `question-relevance` agent
+  against the site's name, niche and description: can a stranger understand
+  it without its thread, and would somebody who could buy what the site
+  sells search for it?
+- **At both doors.** Before a question is added to the pool, and before one
+  already in the pool (added before the gate, or by a person) is scheduled by
+  Autopilot. "Next topics" on Content leaves out what the gate holds; it
+  stays in All topics, where a person can schedule it: that is their decision
+  and passes no gate.
+- **Not judged is not scheduled.** The model failed or left it out, AI work
+  is paused, the owner is at the spend limit, the site has neither a niche
+  nor a description, the verdicts cannot be read: the question waits, and
+  the rest of the run goes on.
+- **Judged once.** The verdict is kept in `question_verdicts` (migration
+  `20261229100000_question_verdicts.sql`), refused ones included, so nothing
+  is asked twice. A verdict is not revisited when the site's profile changes.
+
+What it costs: at most two fast-tier calls a site a day, up to 30 questions
+each, a fraction of a cent, recorded in `agent_runs`; none on a day with
+nothing new to judge. The ideas are rows discovery already stored and paid
+for, and the overlap check reads the site's own keywords and articles. A topic in the
 pool costs nothing until a day is scheduled for it, and Autopilot schedules
 one a day whatever the pool holds. It saves money where it does anything:
 questions count as fuel, so a pool they keep above `keywordFloor` buys no
@@ -290,6 +319,9 @@ applied by `planSchedule`):
   best of them anyway: an empty day is worse than a third comparison.
 - **Within a week, best first**: the chosen topics go on its free days in
   score order, the earliest day getting the best.
+- **Buying searches before questions**: a question asked in a thread is not
+  taken while the pool holds a comparison or a platform how-to the week has
+  room for, unless it is one itself.
 - **"When available"**: an intent the pool does not hold is not invented
   and not bought on purpose; the day goes to the best topic there is.
 - **Nothing else moved**: the overlap guard runs first, exactly as before
@@ -340,6 +372,11 @@ a UTC day across runs and the person's own adds, no overlap, every figure
 null, no table but the site's own; `tests/cron/autopilot-questions.test.ts`
 that the sweep adds them only with Autopilot on, schedules from them in the
 same run, and stores what it buys as `source` "autopilot".
+`tests/agents/question-relevance.test.ts` pins the question gate (both
+answers a yes, a question left out has no verdict, the bound of a call),
+`tests/automation/questions.test.ts` and
+`tests/cron/autopilot-questions.test.ts` that nothing unjudged is added or
+scheduled, stored questions included, and that none is judged twice.
 `tests/automation/autopilot.test.ts` ("a week's mix") and
 `tests/keywords/intent.test.ts` pin the mix: an empty week's minimums, the
 day a daily run adds weighed with the booked six, the maxima, the score

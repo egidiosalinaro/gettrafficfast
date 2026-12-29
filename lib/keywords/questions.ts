@@ -255,6 +255,8 @@ export function questionIdeas(input: {
   /** Titles of the site's written articles. */
   articleTitles: readonly string[];
   limit?: number;
+  /** A question to leave out, by its wording: Autopilot's refused ones (lib/keywords/question-gate.ts). */
+  isRefused?: (question: string) => boolean;
 }): QuestionIdea[] {
   const limit = Math.max(1, Math.min(input.limit ?? QUESTION_IDEAS_DEFAULT, QUESTION_IDEAS_MAX));
   const existing = [...input.keywords, ...input.articleTitles].map(questionTokens).filter((tokens) => tokens.size > 0);
@@ -277,7 +279,7 @@ export function questionIdeas(input: {
     const host = threadHost(thread.url);
     if (!host) continue;
     const question = questionFromTitle(thread.title);
-    if (!question) continue;
+    if (!question || input.isRefused?.(question)) continue;
     const tokens = questionTokens(question);
 
     const group = groups.find((g) => sameQuestion(g.tokens, tokens));

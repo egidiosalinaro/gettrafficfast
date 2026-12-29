@@ -65,6 +65,8 @@ export const OWNED_TABLES: ReadonlySet<string> = new Set([
   "placement_targets",
   "placements",
   "publish_attempts",
+  // Which questions people ask suit the site (lib/keywords/question-gate.ts); the owner reads, the platform writes.
+  "question_verdicts",
   // Google's searches per page, 7 and 28 days (lib/analytics/search-queries.ts).
   "search_queries",
   // What the daily overlap fixes did (lib/keywords/overlap-fix-store.ts); the owner reads, the platform writes.

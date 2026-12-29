@@ -200,6 +200,7 @@ export function nextTopics(input: { pool: readonly PoolTopic[]; topics: SiteTopi
       topic,
       score: keywordScore({ opportunity: topic.opportunity, difficulty: topic.difficulty, searchVolume: topic.searchVolume }),
       intent: intentOf(topic.intent, topic.keyword),
+      isQuestion: topicSource(topic.source) === "question",
     }));
   const { schedulable, refused } = withoutOverlapping(input.topics, scored);
   return {

@@ -5,6 +5,7 @@ import { describeAutopilotRun, readAutopilotRun, type AutopilotRunView } from "@
 import { businessHostname } from "@/lib/domain/business-display";
 import { loadSiteTopics } from "@/lib/keywords/overlap";
 import { loadOverlapStatus, type OverlapStatus } from "@/lib/keywords/overlap-fix-store";
+import { loadQuestionVerdicts, passesQuestionGate, type QuestionVerdicts } from "@/lib/keywords/question-gate";
 import { loadQuestionIdeas } from "@/lib/keywords/read";
 import {
   describeWeek,
@@ -176,7 +177,18 @@ export async function loadContentView(
   });
   const overlapStatus = await loadOverlapStatus(supabase, businessId, { topics });
   const limit = Math.max(0, Math.min(options.topicLimit ?? NEXT_TOPICS_SHOWN, NEXT_TOPICS_MAX));
-  const next = nextTopics({ pool: free, topics, limit });
+  // What Autopilot would not schedule is not a next topic: a question not
+  // judged relevant to the site, or any while the verdicts cannot be read.
+  // They stay in "All topics", where a person can schedule them.
+  let verdicts: QuestionVerdicts = new Map();
+  if (free.some((topic) => topic.source === "question")) {
+    try {
+      verdicts = await loadQuestionVerdicts(supabase, businessId);
+    } catch (error) {
+      console.error("Error reading question verdicts for Content:", error);
+    }
+  }
+  const next = nextTopics({ pool: free.filter((topic) => passesQuestionGate(topic, verdicts)), topics, limit });
 
   return {
     ok: true,

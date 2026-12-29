@@ -312,7 +312,12 @@ export interface MixCandidate {
   score: number;
   /** Null or absent: a core topic, as far as the mix is concerned. */
   intent?: TopicIntent | null;
+  /** Asked in a public thread (lib/keywords/questions.ts). */
+  isQuestion?: boolean;
 }
+
+/** The searches of somebody choosing or setting up a tool: closest to buying. */
+const BUYING_INTENTS: readonly TopicIntent[] = ["comparison", "platform_howto"];
 
 /**
  * Takes up to `slots` candidates for one week out of `queue` (best score
@@ -324,6 +329,10 @@ export interface MixCandidate {
  * those are left, the best of them anyway: an empty day is worse than a
  * third comparison. With no intents in the pool this is the score order,
  * exactly as before.
+ *
+ * A question asked in a thread comes after the searches closest to buying:
+ * it is not taken while the queue holds a comparison or a platform how-to
+ * the week has room for, unless it is one itself.
  */
 export function takeWeek<T extends MixCandidate>(queue: T[], held: Partial<Record<TopicIntent, number>>, slots: number): T[] {
   const counts: Record<TopicIntent, number> = {
@@ -340,6 +349,12 @@ export function takeWeek<T extends MixCandidate>(queue: T[], held: Partial<Recor
     chosen.push(picked);
   };
 
+  const buys = (c: T) => BUYING_INTENTS.includes(kind(c));
+  const next = (wanted: (c: T) => boolean): number => {
+    const buyingLeft = queue.some((c) => buys(c) && counts[kind(c)] < WEEKLY_MIX[kind(c)].max);
+    return queue.findIndex((c) => wanted(c) && !(buyingLeft && c.isQuestion && !buys(c)));
+  };
+
   let progressed = true;
   while (chosen.length < slots && progressed) {
     progressed = false;
@@ -348,7 +363,7 @@ export function takeWeek<T extends MixCandidate>(queue: T[], held: Partial<Recor
     );
     for (const intent of short) {
       if (chosen.length >= slots) break;
-      const index = queue.findIndex((c) => kind(c) === intent);
+      const index = next((c) => kind(c) === intent);
       if (index === -1) continue;
       take(index);
       progressed = true;
@@ -356,7 +371,7 @@ export function takeWeek<T extends MixCandidate>(queue: T[], held: Partial<Recor
   }
 
   while (chosen.length < slots && queue.length > 0) {
-    const index = queue.findIndex((c) => counts[kind(c)] < WEEKLY_MIX[kind(c)].max);
+    const index = next((c) => counts[kind(c)] < WEEKLY_MIX[kind(c)].max);
     take(index === -1 ? 0 : index);
   }
 

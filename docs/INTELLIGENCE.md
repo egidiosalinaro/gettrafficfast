@@ -199,9 +199,9 @@ What follows from null: a question keyword is never a best pick
 (`lib/keywords/picks.ts` needs a High opportunity and a difficulty), sorts
 last on every column, and autopilot's `keywordScore` reads it as it reads any
 keyword with unknown fields (docs/AUTOPILOT.md). With Autopilot on, up to 3
-questions a site a day go into the pool on their own, free, checked against
-the site's topics like any add (docs/AUTOPILOT.md, "Questions people ask, on
-their own"); with it off, a person adds them.
+questions a site a day go into the pool on their own, each judged relevant to
+the site first and checked against its topics like any add (docs/AUTOPILOT.md,
+"Questions people ask, on their own"); with it off, a person adds them.
 
 Surfaces: the "Questions people ask" section of Content → All topics
 (`/content/topics#questions-people-ask`; `components/keywords/question-ideas.tsx`,

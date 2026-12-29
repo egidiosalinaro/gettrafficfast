@@ -2,14 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSupabase } from "../support/fake-supabase";
 import { MAX_QUESTIONS_PER_DAY, questionsToAdd } from "@/lib/automation/autopilot";
 import { addAskedQuestions } from "@/lib/automation/questions";
+import { questionKey, type QuestionJudge, type QuestionVerdicts } from "@/lib/keywords/question-gate";
 import type { SiteTopics } from "@/lib/keywords/overlap";
 
 /**
  * Autopilot adds "Questions people ask" to the pool on its own: at most 3 a
  * site a UTC day, counting every question added that day; never one that
  * overlaps a keyword the site has, a published article or an earlier idea;
- * stored as asked in a public thread, with no figure. Free: no model, no
- * provider, only the site's own rows.
+ * stored as asked in a public thread, with no figure. Only a question
+ * judged relevant to the site, each judged once: not judged is not added.
  */
 
 const topics = (keywords: string[], published: string[] = []): SiteTopics => ({
@@ -94,7 +95,24 @@ beforeEach(() => {
 });
 
 const NOW = new Date("2026-11-14T06:00:00.000Z");
-const run = () => addAskedQuestions({ supabase: db as never, userId: "user-1", businessId: "biz-1", now: NOW });
+/** Judges everything relevant but what `refuse` names, and remembers what it was asked. */
+function judgeOf(refuse: RegExp | null = null): { judge: QuestionJudge; asked: string[][] } {
+  const asked: string[][] = [];
+  const judge: QuestionJudge = async (questions) => {
+    asked.push([...questions]);
+    return new Map(questions.map((q) => [questionKey(q), !(refuse?.test(q) ?? false)]));
+  };
+  return { judge, asked };
+}
+const run = (over: { verdicts?: QuestionVerdicts; judge?: QuestionJudge | null } = {}) =>
+  addAskedQuestions({
+    supabase: db as never,
+    userId: "user-1",
+    businessId: "biz-1",
+    now: NOW,
+    verdicts: over.verdicts ?? new Map(),
+    judge: over.judge === undefined ? judgeOf().judge : over.judge,
+  });
 const added = () => db.tables.keywords.filter((k) => k.source === "question");
 
 describe("addAskedQuestions", () => {
@@ -141,11 +159,40 @@ describe("addAskedQuestions", () => {
     expect(result.added).toHaveLength(1);
   });
 
-  it("calls no model and no provider: it reads and writes the site's own rows only", async () => {
+  it("reads and writes the site's own rows only", async () => {
     await run();
     const allowed = new Set(["articles", "keywords", "placement_targets", "serp_snapshots"]);
     expect(db.calls.map((call) => call.split(":")[1]).filter((table) => !allowed.has(table))).toEqual([]);
     expect(db.calls.filter((call) => call.startsWith("insert:"))).toEqual(["insert:keywords"]);
+  });
+
+  it("adds only what the judge finds relevant, asking once for them all", async () => {
+    const { judge, asked } = judgeOf(/programmatic|schema/i);
+    const verdicts: QuestionVerdicts = new Map();
+    await run({ verdicts, judge });
+    expect(asked).toHaveLength(1);
+    const words = added().map((k) => k.keyword as string);
+    expect(words.length).toBeGreaterThan(0);
+    expect(words.filter((w) => /programmatic|schema/i.test(w))).toEqual([]);
+    expect(verdicts.get(questionKey("Is programmatic SEO dead in 2026?"))).toBe(false);
+  });
+
+  it("adds none that was not judged: no judge, a judge that leaves it out, a judge that fails", async () => {
+    expect((await run({ judge: null })).added).toEqual([]);
+    expect((await run({ judge: async () => new Map() })).added).toEqual([]);
+    await expect(run({ judge: async () => Promise.reject(new Error("refused")) })).rejects.toThrow("refused");
+    expect(added()).toEqual([]);
+  });
+
+  it("does not ask again about a question it has a verdict for", async () => {
+    const verdicts: QuestionVerdicts = new Map();
+    const first = judgeOf(/./);
+    await run({ verdicts, judge: first.judge });
+    const second = judgeOf();
+    await run({ verdicts, judge: second.judge });
+    expect(first.asked).toHaveLength(1);
+    expect(second.asked).toEqual([]);
+    expect(added()).toEqual([]);
   });
 
   it("adds nothing when discovery has found no question", async () => {

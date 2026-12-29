@@ -81,6 +81,33 @@ describe("get_content", () => {
     expect(one.ok && one.output).toMatchObject({ nextTopics: [{ id: KW_A3 }], topicsTotal: 2 });
   });
 
+  it("leaves out of the next topics a question not judged relevant, which Autopilot would not schedule", async () => {
+    const question = (id: string, keyword: string) => ({
+      id,
+      user_id: USER,
+      business_id: SITE_A,
+      keyword,
+      status: "available",
+      article_id: null,
+      source: "question",
+      source_url: "https://www.reddit.com/r/SaaS/comments/8/",
+      is_starred: false,
+    });
+    db.tables.keywords.push(
+      question("kw-yes", "How do I get my startup quoted by chatbots?"),
+      question("kw-no", "Anyone else tired of this?"),
+      question("kw-unjudged", "Does a glossary page still pay off?")
+    );
+    db.tables.question_verdicts = [
+      { business_id: SITE_A, user_id: USER, question: "how do i get my startup quoted by chatbots?", relevant: true },
+      { business_id: SITE_A, user_id: USER, question: "anyone else tired of this?", relevant: false },
+    ];
+    const run = await call();
+    if (!run.ok) throw new Error(JSON.stringify(run));
+    const asked = (run.output.nextTopics as Array<{ id: string; source: string }>).filter((t) => t.source === "question");
+    expect(asked.map((t) => t.id)).toEqual(["kw-yes"]);
+  });
+
   it("says why a held article waits", async () => {
     Object.assign(db.tables.articles.find((a) => a.id === ART_A2)!, { status: "needs_review", quality_report: QUALITY });
     const run = await call();

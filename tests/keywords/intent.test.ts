@@ -151,6 +151,17 @@ describe("the weekly mix", () => {
     expect(takeWeek([k("c1", 9, "comparison"), k("c2", 8, "comparison"), k("c3", 7, "comparison")], {}, 3)).toHaveLength(3);
   });
 
+  it("takes a comparison or a platform how-to before a question asked in a thread, and the question when they are gone", () => {
+    const asked = (id: string, score: number, intent?: TopicIntent) => ({ ...k(id, score, intent), isQuestion: true });
+    const pool = [asked("q-problem", 9, "problem"), asked("q-core", 8), k("versus", 2, "comparison"), k("how", 1, "platform_howto")];
+    expect(takeWeek([...pool], {}, 2).map((c) => c.id)).toEqual(["versus", "how"]);
+    expect(takeWeek([...pool], {}, 7)).toHaveLength(4);
+    // A comparison somebody asked for is a comparison.
+    expect(takeWeek([asked("q-versus", 3, "comparison"), asked("q-core", 8)], {}, 1).map((c) => c.id)).toEqual(["q-versus"]);
+    // The week has its comparisons: the question's turn, before a third.
+    expect(takeWeek([asked("q-core", 1), k("versus", 9, "comparison")], { comparison: 2 }, 1).map((c) => c.id)).toEqual(["q-core"]);
+  });
+
   it("is the score order exactly when the pool has no intents", () => {
     const pool = [k("a", 1), k("b", 9), k("c", 5), k("d", 7)];
     expect(mixOrder(pool).map((c) => c.id)).toEqual(["b", "d", "c", "a"]);
