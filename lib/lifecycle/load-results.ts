@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hasActiveSearchConsoleIngest } from "@/lib/analytics/runs";
 import { SEARCH_CONSOLE, missingQuerySnapshot, searchConsoleNeedsPull } from "@/lib/analytics/search-console";
+import { readAllRows } from "@/lib/supabase/read-all";
 import type { CitationPoint } from "./citations";
 import type { RankPoint } from "./rank";
 import { latestPushes } from "./push-store";
@@ -86,8 +87,10 @@ export interface PublishedArticle {
 
 /**
  * Rank, traffic and citations for each article, from two bulk reads rather
- * than two per article. `traffic` is every Search Console day of every
- * article, for the per-day series.
+ * than two per article, each read to its last page: oldest first, a read cut
+ * at PostgREST's 1,000 rows would lose the newest measurements. Throws when
+ * either cannot be read: unreadable is not "not measured". `traffic` is
+ * every Search Console day of every article, for the per-day series.
  *
  * Rank is split by source rather than merged: a scraped SERP position and
  * the average Google actually served are different measurements, and a
@@ -101,17 +104,29 @@ export async function articleResults(
   if (articles.length === 0) return { results: [], traffic: [] };
   const ids = articles.map((a) => a.id);
 
-  const [{ data: metrics }, { data: citations }, pushes] = await Promise.all([
-    supabase
-      .from("content_metrics")
-      .select("article_id, captured_on, position, source, impressions, clicks")
-      .in("article_id", ids)
-      .order("captured_on", { ascending: true }),
-    supabase
-      .from("ai_citations")
-      .select("article_id, checked_on, engine, cited")
-      .in("article_id", ids)
-      .order("checked_on", { ascending: true }),
+  const [metrics, citations, pushes] = await Promise.all([
+    readAllRows(
+      (from, to) =>
+        supabase
+          .from("content_metrics")
+          .select("article_id, captured_on, position, source, impressions, clicks")
+          .in("article_id", ids)
+          .order("captured_on", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "content metrics" }
+    ),
+    readAllRows(
+      (from, to) =>
+        supabase
+          .from("ai_citations")
+          .select("article_id, checked_on, engine, cited")
+          .in("article_id", ids)
+          .order("checked_on", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "ai citations" }
+    ),
     latestPushes(supabase, ids),
   ]);
 
@@ -119,7 +134,7 @@ export async function articleResults(
   const consoleByArticle = new Map<string, RankPoint[]>();
   const trafficByArticle = new Map<string, TrafficPoint[]>();
 
-  for (const row of metrics ?? []) {
+  for (const row of metrics) {
     const articleId = row.article_id as string;
     const point: RankPoint = {
       capturedOn: row.captured_on as string,
@@ -143,7 +158,7 @@ export async function articleResults(
   }
 
   const citationsByArticle = new Map<string, CitationPoint[]>();
-  for (const row of citations ?? []) {
+  for (const row of citations) {
     const list = citationsByArticle.get(row.article_id as string) ?? [];
     list.push({
       checkedOn: row.checked_on as string,

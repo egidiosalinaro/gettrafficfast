@@ -9,6 +9,7 @@ import {
   ComparisonRun,
   ProviderComparison,
 } from "@/lib/content/provider-comparison";
+import { readAllRows } from "@/lib/supabase/read-all";
 import { SEARCH_CONSOLE } from "@/lib/analytics/search-console";
 import { isSubscriptionInactive } from "@/lib/jobs/types";
 import { armOf, isIntentSkip, PRODUCE_ARTICLE } from "@/lib/jobs/workflows/produce-article";
@@ -37,7 +38,6 @@ export const MAX_COMPARISON_JOBS = 1000;
 
 /** Ids per `in (...)` filter: short enough for a URL, and for a page to hold every run of the chunk. */
 const CHUNK = 40;
-const PAGE = 1000;
 
 export interface ProviderComparisonView extends ProviderComparison {
   window: {
@@ -90,18 +90,6 @@ function chunks<T>(items: T[], size = CHUNK): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
-}
-
-/** Every row of a query that pages with `range`, a page at a time. */
-async function readAll(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>): Promise<Row[]> {
-  const rows: Row[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await page(from, from + PAGE - 1);
-    if (error) throw new Error(error instanceof Error ? error.message : String((error as { message?: unknown }).message ?? error));
-    const batch = (Array.isArray(data) ? data : []) as Row[];
-    rows.push(...batch);
-    if (batch.length < PAGE) return rows;
-  }
 }
 
 function numberOrNull(value: unknown): number | null {
@@ -185,7 +173,7 @@ export async function loadProviderComparison(params: {
   const arms = new Map<string, string | null>();
   const settles = new Map<string, Row>();
   for (const ids of chunks(jobIds)) {
-    const steps = await readAll((from, to) =>
+    const steps = await readAllRows((from, to) =>
       admin
         .from("job_steps")
         .select("job_id, step, output")
@@ -205,7 +193,7 @@ export async function loadProviderComparison(params: {
   const validated = new Set<string>();
   const failedIds = jobRows.filter((row) => row.status === "failed").map((row) => String(row.id));
   for (const ids of chunks(failedIds)) {
-    const steps = await readAll((from, to) =>
+    const steps = await readAllRows((from, to) =>
       admin.from("job_steps").select("job_id").in("job_id", ids).eq("step", "validate").eq("status", "completed").range(from, to)
     );
     for (const step of steps) validated.add(String(step.job_id));
@@ -230,7 +218,7 @@ export async function loadProviderComparison(params: {
   const armed = jobs.filter((job) => job.arm).map((job) => job.jobId);
   const runs: ComparisonRun[] = [];
   for (const ids of chunks(armed)) {
-    const rows = await readAll((from, to) =>
+    const rows = await readAllRows((from, to) =>
       admin
         .from("agent_runs")
         .select("job_id, agent, status, cost_usd, latency_ms, llm_calls")
@@ -269,7 +257,7 @@ export async function loadProviderComparison(params: {
     const firstDelivery = new Map<string, string>();
     const refreshed = new Map<string, string | null>();
     for (const ids of chunks(articleIds)) {
-      const attempts = await readAll((from, to) =>
+      const attempts = await readAllRows((from, to) =>
         client
           .from("publish_attempts")
           .select("article_id, ok, created_at")
@@ -286,7 +274,7 @@ export async function loadProviderComparison(params: {
         if (!known || at < known) firstDelivery.set(articleId, at);
       }
 
-      const articles = await readAll((from, to) =>
+      const articles = await readAllRows((from, to) =>
         client.from("articles").select("id, last_refreshed_at").eq("business_id", businessId).in("id", ids).range(from, to)
       );
       for (const article of articles) refreshed.set(String(article.id), (article.last_refreshed_at as string | null) ?? null);
@@ -298,7 +286,7 @@ export async function loadProviderComparison(params: {
 
     if (syncedThrough) {
       for (const ids of chunks([...firstDelivery.keys()])) {
-        const rows = await readAll((from, to) =>
+        const rows = await readAllRows((from, to) =>
           client
             .from("content_metrics")
             .select("article_id, captured_on, position, impressions, clicks")
@@ -306,6 +294,7 @@ export async function loadProviderComparison(params: {
             .eq("source", SEARCH_CONSOLE)
             .in("article_id", ids)
             .order("captured_on", { ascending: true })
+            .order("id", { ascending: true })
             .range(from, to)
         );
         for (const row of rows) {

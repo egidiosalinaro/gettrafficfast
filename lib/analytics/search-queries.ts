@@ -343,7 +343,12 @@ export async function loadSearchQueries(
       .eq("business_id", businessId)
       .eq("window_days", days);
     if (filter.articleId) request = request.eq("article_id", filter.articleId);
-    const { data, error } = await request.order("impressions", { ascending: false }).range(from, from + READ_PAGE - 1);
+    // The page and the query settle ties, so no row is read twice or missed between two pages.
+    const { data, error } = await request
+      .order("impressions", { ascending: false })
+      .order("page", { ascending: true })
+      .order("query", { ascending: true })
+      .range(from, from + READ_PAGE - 1);
     if (error) throw new Error(`search queries: ${error.message}`);
     stored.push(...((data ?? []) as StoredRow[]));
     if ((data ?? []).length < READ_PAGE) break;

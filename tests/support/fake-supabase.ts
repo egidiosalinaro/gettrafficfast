@@ -6,8 +6,11 @@
  * measurement invariants (negatives stored, unmeasured stays null) can be
  * asserted without a database.
  *
- * It is a fake, not a Postgres: filters are equality-shaped, `order` sorts one
- * column, `count` counts what the filters match, and conflict handling follows
+ * A select answers at most `maxRows` rows, 1,000 by default, whatever `limit`
+ * asks for and without saying so: that is what PostgREST does, and a read
+ * that forgets it must lose rows here too.
+ *
+ * It is a fake, not a Postgres: filters are equality-shaped, `count` counts what the filters match, and conflict handling follows
  * the `onConflict` columns it is given.
  */
 
@@ -83,7 +86,10 @@ export class FakeSupabase {
   readonly tables: Record<string, Row[]>;
   readonly calls: string[] = [];
 
-  constructor(seed: Record<string, Row[]> = {}) {
+  constructor(
+    seed: Record<string, Row[]> = {},
+    private readonly maxRows = 1000
+  ) {
     this.tables = { jobs: [], job_steps: [], articles: [], agent_runs: [], ...seed };
   }
 
@@ -99,7 +105,7 @@ export class FakeSupabase {
     let returning = false;
     let head = false;
     let counting = false;
-    let ordering: { column: string; ascending: boolean } | null = null;
+    const ordering: Array<{ column: string; ascending: boolean }> = [];
     let limit: number | null = null;
     let offset = 0;
     let conflict: string[] | null = null;
@@ -107,13 +113,17 @@ export class FakeSupabase {
 
     const shape = (rows: Row[]): Row[] => {
       let out = rows;
-      if (ordering) {
-        const { column, ascending } = ordering;
-        out = [...out].sort((a, b) => compare(a[column], b[column]) * (ascending ? 1 : -1));
+      if (ordering.length > 0) {
+        out = [...out].sort((a, b) => {
+          for (const { column, ascending } of ordering) {
+            const by = compare(a[column], b[column]);
+            if (by !== 0) return ascending ? by : -by;
+          }
+          return 0;
+        });
       }
       if (offset > 0) out = out.slice(offset);
-      if (limit !== null) out = out.slice(0, limit);
-      return out;
+      return out.slice(0, Math.min(limit ?? this.maxRows, this.maxRows));
     };
 
     const execute = (): Result => {
@@ -240,8 +250,7 @@ export class FakeSupabase {
         return builder;
       },
       order: (column: string, options?: { ascending?: boolean }) => {
-        // Only the first order() is honoured; enough for the callers here.
-        if (!ordering) ordering = { column, ascending: options?.ascending ?? true };
+        ordering.push({ column, ascending: options?.ascending ?? true });
         return builder;
       },
       limit: (n: number) => ((limit = n), builder),

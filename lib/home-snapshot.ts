@@ -12,7 +12,7 @@ import {
 } from "@/lib/domain/operating-loop";
 import type { TargetStatus } from "@/lib/placements/workflow";
 import { isArticleState, type ArticleState } from "@/lib/domain/lifecycle";
-import { summarizeTotals } from "@/lib/lifecycle/results";
+import { summarizeTotals, type ArticleResult } from "@/lib/lifecycle/results";
 import { articleResults, loadSearchConsoleStatus } from "@/lib/lifecycle/load-results";
 
 /**
@@ -80,7 +80,7 @@ async function countRepliesPosted(
   return live.error ? await posted() : live;
 }
 
-/** The Overview of the site `businessId`. Refused only when the calendar or the pool cannot be read. */
+/** The Overview of the site `businessId`. Refused only when the calendar, the pool or the measurements cannot be read. */
 export async function loadHomeSnapshot(supabase: SupabaseClient, businessId: string, now = new Date()): Promise<HomeRead> {
   const today = now.toISOString().slice(0, 10);
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000).toISOString();
@@ -157,10 +157,15 @@ export async function loadHomeSnapshot(supabase: SupabaseClient, businessId: str
     }));
 
   // The same aggregation as the Results screen; only rank and citations are read here.
-  const { results } = await articleResults(
-    supabase,
-    publishedIds.map((id) => ({ id, keyword: "", publishedUrl: null }))
-  );
+  let results: ArticleResult[];
+  try {
+    ({ results } = await articleResults(
+      supabase,
+      publishedIds.map((id) => ({ id, keyword: "", publishedUrl: null }))
+    ));
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
   const totals = summarizeTotals(results);
   // Per engine, never the pooled rate in totals: engines disagree.
   const citationsByEngine: EngineCitationRate[] = citationRatesByEngine(results);

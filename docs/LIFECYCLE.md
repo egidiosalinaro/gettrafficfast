@@ -680,7 +680,8 @@ no switch:
    the better average position (all stored `content_metrics` days; the 28-day
    `search_queries` sums for an article with no daily row; unmeasured ranks
    last, never as 0), then the older. Then articles being written, written,
-   failed.
+   failed. Every stored row is read, past PostgREST's 1,000 a request; when
+   one page of them cannot be, the site's live pages wait for the next run.
 3. A weaker **live** page:
    - **retarget** when it already gets at least 10 impressions over 28 days
      (`search_queries`) for a search of two words or more that overlaps
@@ -757,6 +758,14 @@ reads), `loadSearchConsoleStatus` and `loadResults`. Growth's route
 Overview (`lib/home-snapshot.ts`) and the `get_results` tool all call it, so
 none of them computes a number the others compute differently
 (`tests/lifecycle/load-results.test.ts` pins both routes' answers).
+
+Both bulk reads go to their last page (`readAllRows`,
+`lib/supabase/read-all.ts`): PostgREST answers at most 1,000 rows a request
+and does not say it cut the answer, so a read of daily rows that does not page
+loses its newest days and shows 0 impressions for pages Google shows. Any read
+of `content_metrics`, `ai_citations` or `search_queries` that is not one
+article's goes through it, ordered down to one row. A page that cannot be read
+is an error, never "not measured".
 
 - **Overview** (`lib/domain/operating-loop.ts`): the Measure stage prints one
   citation rate per engine ("Gemini 20% · Perplexity 1 of 4"), pooled per

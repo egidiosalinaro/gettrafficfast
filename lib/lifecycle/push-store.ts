@@ -15,6 +15,7 @@ import {
 } from "./push";
 import { ctrOf, GROW_OUTCOME_DAYS, growLine, type GrowAction, type GrowOutcome } from "./grow";
 import { loadPageQueries } from "@/lib/keywords/overlap-fix-store";
+import { readAllRows } from "@/lib/supabase/read-all";
 
 /**
  * Push page 3, the I/O half (docs/LIFECYCLE.md, "Push page 3"): reading
@@ -195,29 +196,30 @@ export async function loadWatermark(supabase: SupabaseClient, businessId: string
 
 /** Search Console days per article of the site since `since`, every page of them. */
 export async function loadSiteMetrics(supabase: SupabaseClient, businessId: string, since: string): Promise<Map<string, MetricDay[]>> {
+  const rows = await readAllRows(
+    (from, to) =>
+      supabase
+        .from("content_metrics")
+        .select("article_id, captured_on, impressions, clicks, position")
+        .eq("business_id", businessId)
+        .eq("source", SEARCH_CONSOLE)
+        .gte("captured_on", since)
+        .order("captured_on", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "content_metrics" }
+  );
   const byArticle = new Map<string, MetricDay[]>();
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase
-      .from("content_metrics")
-      .select("article_id, captured_on, impressions, clicks, position")
-      .eq("business_id", businessId)
-      .eq("source", SEARCH_CONSOLE)
-      .gte("captured_on", since)
-      .order("captured_on", { ascending: true })
-      .range(from, from + 999);
-    if (error) throw new Error(`content_metrics: ${error.message}`);
-    for (const row of (data ?? []) as Row[]) {
-      const id = String(row.article_id);
-      const list = byArticle.get(id) ?? [];
-      list.push({
-        capturedOn: String(row.captured_on),
-        impressions: Number(row.impressions ?? 0),
-        clicks: Number(row.clicks ?? 0),
-        position: num(row.position),
-      });
-      byArticle.set(id, list);
-    }
-    if ((data ?? []).length < 1000) break;
+  for (const row of rows) {
+    const id = String(row.article_id);
+    const list = byArticle.get(id) ?? [];
+    list.push({
+      capturedOn: String(row.captured_on),
+      impressions: Number(row.impressions ?? 0),
+      clicks: Number(row.clicks ?? 0),
+      position: num(row.position),
+    });
+    byArticle.set(id, list);
   }
   return byArticle;
 }

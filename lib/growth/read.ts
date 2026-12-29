@@ -12,6 +12,7 @@ import type { CitationSource } from "@/lib/providers/citations/types";
 import { isSourceRedirect } from "@/lib/providers/citations/resolve";
 import { getCitationProviders } from "@/lib/providers/citations/registry";
 import { isCompanySource } from "@/lib/domain/source-matching";
+import { readAllRows } from "@/lib/supabase/read-all";
 import { activeEngines, countCitedPlaces, listRuns } from "@/lib/visibility/read";
 import { businessIdentity, parseAeoSettings } from "@/lib/visibility/settings";
 import type { RunRecord } from "@/lib/visibility/summary";
@@ -38,9 +39,7 @@ type Row = Record<string, unknown>;
 export const AI_SAMPLED_NOTE =
   "Sampled: each ask is one question put once to one engine, either an article's keyword (asked weekly, never naming the site) or one of the questions you chose (asked as you wrote it), and we look for your site among the sources it returns. Not every AI answer.";
 
-/** Rows read at most per table for a window; a page of PostgREST is 1,000. */
-const PAGE = 1000;
-const MAX_PAGES = 10;
+/** Rows read at most per table for a window. */
 const MAX_PROBES = 2000;
 const MAX_ARTICLE_CHECKS = 2000;
 const MAX_OPEN_PLACES = 500;
@@ -65,29 +64,25 @@ async function publishedArticles(client: SupabaseClient, businessId: string): Pr
 /** Search Console days of the site's published articles since `since`, every page of them. */
 async function searchDays(client: SupabaseClient, articleIds: readonly string[], since: string): Promise<SearchDay[]> {
   if (articleIds.length === 0) return [];
-  const out: SearchDay[] = [];
-  for (let page = 0; page < MAX_PAGES; page += 1) {
-    const { data, error } = await client
-      .from("content_metrics")
-      .select("article_id, captured_on, position, impressions, clicks")
-      .in("article_id", [...articleIds])
-      .eq("source", SEARCH_CONSOLE)
-      .gte("captured_on", since)
-      .order("captured_on", { ascending: true })
-      .range(page * PAGE, page * PAGE + PAGE - 1);
-    if (error) throw new Error(`content metrics: ${error.message}`);
-    const rows = (data ?? []) as Row[];
-    for (const row of rows) {
-      out.push({
-        day: String(row.captured_on).slice(0, 10),
-        impressions: Number(row.impressions ?? 0),
-        clicks: Number(row.clicks ?? 0),
-        position: row.position === null || row.position === undefined ? null : Number(row.position),
-      });
-    }
-    if (rows.length < PAGE) break;
-  }
-  return out;
+  const rows = await readAllRows(
+    (from, to) =>
+      client
+        .from("content_metrics")
+        .select("article_id, captured_on, position, impressions, clicks")
+        .in("article_id", [...articleIds])
+        .eq("source", SEARCH_CONSOLE)
+        .gte("captured_on", since)
+        .order("captured_on", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "content metrics" }
+  );
+  return rows.map((row) => ({
+    day: String(row.captured_on).slice(0, 10),
+    impressions: Number(row.impressions ?? 0),
+    clicks: Number(row.clicks ?? 0),
+    position: row.position === null || row.position === undefined ? null : Number(row.position),
+  }));
 }
 
 async function loadGoogle(
@@ -174,17 +169,21 @@ async function loadAsks(
       .order("checked_at", { ascending: false })
       .limit(MAX_PROBES),
     articleIds.length === 0
-      ? Promise.resolve({ data: [] as Row[], error: null })
-      : client
-          .from("ai_citations")
-          .select("engine, cited, checked_on")
-          .in("article_id", [...articleIds])
-          .gte("checked_on", since)
-          .order("checked_on", { ascending: false })
-          .limit(MAX_ARTICLE_CHECKS),
+      ? Promise.resolve([] as Row[])
+      : readAllRows(
+          (from, to) =>
+            client
+              .from("ai_citations")
+              .select("engine, cited, checked_on")
+              .in("article_id", [...articleIds])
+              .gte("checked_on", since)
+              .order("checked_on", { ascending: false })
+              .order("id", { ascending: true })
+              .range(from, to),
+          { label: "ai citations", max: MAX_ARTICLE_CHECKS }
+        ),
   ]);
   if (probes.error) throw new Error(`aeo probes: ${probes.error.message}`);
-  if (checks.error) throw new Error(`ai citations: ${checks.error.message}`);
 
   const asks: Ask[] = [];
   for (const row of (probes.data ?? []) as Row[]) {
@@ -193,7 +192,7 @@ async function loadAsks(
     if (!at || !["cited", "not_cited", "invalid", "error"].includes(status)) continue;
     asks.push({ engine: row.engine as string, kind: "prompt", askedAt: at, status: status as AnswerStatus });
   }
-  for (const row of (checks.data ?? []) as Row[]) {
+  for (const row of checks) {
     asks.push({
       engine: row.engine as string,
       kind: "article",
@@ -360,17 +359,21 @@ export async function listAiAnswers(client: SupabaseClient, businessId: string, 
       .order("checked_at", { ascending: false })
       .limit(MAX_PROBES),
     articleIds.length === 0
-      ? Promise.resolve({ data: [] as Row[], error: null })
-      : client
-          .from("ai_citations")
-          .select("id, article_id, engine, query, cited, source_url, snippet, checked_on")
-          .in("article_id", articleIds)
-          .gte("checked_on", window.from)
-          .order("checked_on", { ascending: false })
-          .limit(MAX_ARTICLE_CHECKS),
+      ? Promise.resolve([] as Row[])
+      : readAllRows(
+          (from, to) =>
+            client
+              .from("ai_citations")
+              .select("id, article_id, engine, query, cited, source_url, snippet, checked_on")
+              .in("article_id", articleIds)
+              .gte("checked_on", window.from)
+              .order("checked_on", { ascending: false })
+              .order("id", { ascending: true })
+              .range(from, to),
+          { label: "ai citations", max: MAX_ARTICLE_CHECKS }
+        ),
   ]);
   if (probes.error) throw new Error(`aeo probes: ${probes.error.message}`);
-  if (checks.error) throw new Error(`ai citations: ${checks.error.message}`);
 
   const answers: AiAnswer[] = [];
   for (const row of (probes.data ?? []) as Row[]) {
@@ -404,7 +407,7 @@ export async function listAiAnswers(client: SupabaseClient, businessId: string, 
       error: str(row.error),
     });
   }
-  for (const row of (checks.data ?? []) as Row[]) {
+  for (const row of checks) {
     const day = String(row.checked_on).slice(0, 10);
     if (day > window.to) continue;
     const cited = Boolean(row.cited);

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { transitionArticle } from "@/lib/domain/lifecycle";
 import { enqueueJob } from "@/lib/jobs/queue";
+import { readAllRows } from "@/lib/supabase/read-all";
 import { countOverlapClusters, loadSiteTopics, MERGED_KEYWORD_STATUS, totalsOf, type SiteTopics } from "./overlap";
 import {
   FIX_OVERLAP,
@@ -28,10 +29,6 @@ import { applyOverlapResolution, planOverlapResolution, topicsAfterResolution } 
 
 /** How far back earlier fixes are read: the retarget cooldown and the screens' "what was done". */
 export const PRIOR_FIX_DAYS = 60;
-/** Search Console rows read per site for the articles' strength. */
-const METRIC_ROWS = 10_000;
-/** Searches read per site for the retarget's new topic. */
-const QUERY_ROWS = 5_000;
 /** Fixes the status shows. */
 export const STATUS_FIXES = 20;
 
@@ -46,7 +43,11 @@ function daysAgo(now: Date, days: number): string {
   return new Date(now.getTime() - days * 86_400_000).toISOString();
 }
 
-/** What Search Console measured for each article: content_metrics over every stored day, else the 28-day searches. */
+/**
+ * What Search Console measured for each article: content_metrics over every
+ * stored day, else the 28-day searches. Throws when either cannot be read:
+ * which page is kept is never decided on part of the numbers.
+ */
 export async function loadArticleStrength(
   supabase: SupabaseClient,
   businessId: string,
@@ -55,22 +56,34 @@ export async function loadArticleStrength(
   const strength = new Map<string, ArticleStrength>();
   if (articleIds.length === 0) return strength;
   const [metrics, searches] = await Promise.all([
-    supabase
-      .from("content_metrics")
-      .select("article_id, position, impressions, clicks")
-      .in("article_id", [...articleIds])
-      .eq("source", "search_console")
-      .limit(METRIC_ROWS),
-    supabase
-      .from("search_queries")
-      .select("article_id, impressions, clicks, position")
-      .eq("business_id", businessId)
-      .eq("window_days", 28)
-      .in("article_id", [...articleIds])
-      .limit(QUERY_ROWS),
+    readAllRows(
+      (from, to) =>
+        supabase
+          .from("content_metrics")
+          .select("article_id, position, impressions, clicks")
+          .in("article_id", [...articleIds])
+          .eq("source", "search_console")
+          .order("captured_on", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "content metrics" }
+    ),
+    readAllRows(
+      (from, to) =>
+        supabase
+          .from("search_queries")
+          .select("article_id, impressions, clicks, position")
+          .eq("business_id", businessId)
+          .eq("window_days", 28)
+          .in("article_id", [...articleIds])
+          .order("page", { ascending: true })
+          .order("query", { ascending: true })
+          .range(from, to),
+      { label: "search queries" }
+    ),
   ]);
   const rowsBy = new Map<string, Array<{ position: number | null; impressions: number | null; clicks: number | null }>>();
-  for (const row of (metrics.data ?? []) as Array<Record<string, unknown>>) {
+  for (const row of metrics) {
     const id = str(row.article_id);
     if (!id) continue;
     rowsBy.set(id, [...(rowsBy.get(id) ?? []), { position: num(row.position), impressions: num(row.impressions), clicks: num(row.clicks) }]);
@@ -82,7 +95,7 @@ export async function loadArticleStrength(
   // An article Search Console has no daily row for, but whose searches are
   // stored: the 28 days' sums. Never a zero for "not measured".
   const fromSearches = new Map<string, Array<{ position: number | null; impressions: number | null; clicks: number | null }>>();
-  for (const row of (searches.data ?? []) as Array<Record<string, unknown>>) {
+  for (const row of searches) {
     const id = str(row.article_id);
     if (!id || strength.has(id)) continue;
     fromSearches.set(id, [...(fromSearches.get(id) ?? []), { position: num(row.position), impressions: num(row.impressions), clicks: num(row.clicks) }]);
@@ -94,22 +107,28 @@ export async function loadArticleStrength(
   return strength;
 }
 
-/** The searches Google showed each article for, over the newest 28 days. */
+/** The searches Google showed each article for, over the newest 28 (or 7) days, every one stored. Throws when they cannot be read. */
 export async function loadPageQueries(supabase: SupabaseClient, businessId: string, windowDays: 7 | 28 = 28): Promise<Map<string, PageQuery[]>> {
-  const { data } = await supabase
-    .from("search_queries")
-    .select("article_id, query, impressions, clicks, position")
-    .eq("business_id", businessId)
-    .eq("window_days", windowDays)
-    .not("article_id", "is", null)
-    .gt("impressions", 0)
-    .order("impressions", { ascending: false })
-    .limit(QUERY_ROWS);
+  const rows = await readAllRows(
+    (from, to) =>
+      supabase
+        .from("search_queries")
+        .select("article_id, query, impressions, clicks, position")
+        .eq("business_id", businessId)
+        .eq("window_days", windowDays)
+        .not("article_id", "is", null)
+        .gt("impressions", 0)
+        .order("impressions", { ascending: false })
+        .order("page", { ascending: true })
+        .order("query", { ascending: true })
+        .range(from, to),
+    { label: "search queries" }
+  );
   // One article can have rows under several addresses (before and after a
   // move, lib/analytics/url.ts articleUrlMatcher): one search is summed
   // across them, the position weighted by impressions.
   const sums = new Map<string, Map<string, { impressions: number; clicks: number; weighted: number; weight: number }>>();
-  for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+  for (const row of rows) {
     const id = str(row.article_id);
     const query = str(row.query);
     if (!id || !query) continue;

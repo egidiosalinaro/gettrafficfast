@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatPosition, roundPosition } from "@/lib/format";
+import { readAllRows } from "@/lib/supabase/read-all";
 import {
   DUPLICATE_REASON_TEXT,
   clusterDuplicates,
@@ -38,8 +39,6 @@ export const MERGED_KEYWORD_STATUS = "merged";
 
 /** How many of the site's most recent SERP snapshots are read for the second signal. */
 export const SERP_SNAPSHOTS_READ = 500;
-/** How many Search Console rows are read for the clusters' articles. */
-export const METRIC_ROWS_READ = 5000;
 
 export interface TopicKeyword {
   id: string;
@@ -483,16 +482,23 @@ export async function loadOverlappingTopics(supabase: SupabaseClient, businessId
 
   const metricsByArticle = new Map<string, Array<{ position: number | null; impressions: number | null; clicks: number | null }>>();
   if (articleIds.length > 0) {
-    const { data, error } = await supabase
-      .from("content_metrics")
-      .select("article_id, captured_on, position, impressions, clicks, source")
-      .in("article_id", articleIds)
-      .eq("source", "search_console")
-      .order("captured_on", { ascending: false })
-      .limit(METRIC_ROWS_READ);
-    if (error) return { ok: false, error };
+    let rows: Array<Record<string, unknown>>;
+    try {
+      rows = await readAllRows((from, to) =>
+        supabase
+          .from("content_metrics")
+          .select("article_id, captured_on, position, impressions, clicks, source")
+          .in("article_id", articleIds)
+          .eq("source", "search_console")
+          .order("captured_on", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+    } catch (error) {
+      return { ok: false, error };
+    }
     const num = (value: unknown): number | null => (value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Number(value));
-    for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+    for (const row of rows) {
       const articleId = str(row.article_id);
       if (!articleId) continue;
       const list = metricsByArticle.get(articleId) ?? [];
