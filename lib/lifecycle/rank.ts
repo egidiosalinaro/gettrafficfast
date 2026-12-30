@@ -74,7 +74,7 @@ export interface RankPoint {
   position: number | null;
 }
 
-/** The article's measured rank history, oldest first. */
+/** The article's newest `limit` rank measurements, returned oldest first. */
 export async function loadRankHistory(params: {
   supabase: SupabaseClient;
   articleId: string;
@@ -84,11 +84,13 @@ export async function loadRankHistory(params: {
     .from("content_metrics")
     .select("captured_on, position")
     .eq("article_id", params.articleId)
-    .order("captured_on", { ascending: true })
+    .order("captured_on", { ascending: false })
     .limit(params.limit ?? 60);
 
-  return (data ?? []).map((row) => ({
-    capturedOn: row.captured_on as string,
-    position: row.position === null ? null : Number(row.position),
-  }));
+  return (data ?? [])
+    .map((row) => ({
+      capturedOn: row.captured_on as string,
+      position: row.position === null ? null : Number(row.position),
+    }))
+    .reverse();
 }
