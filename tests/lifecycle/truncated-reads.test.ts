@@ -6,6 +6,8 @@ import { loadSiteMetrics } from "@/lib/lifecycle/push-store";
 import { loadArticleStrength, loadPageQueries, sweepSiteOverlaps } from "@/lib/keywords/overlap-fix-store";
 import { loadOverlappingTopics } from "@/lib/keywords/overlap";
 import { readAllRows } from "@/lib/supabase/read-all";
+import { listAiAnswers, loadGrowth } from "@/lib/growth/read";
+import { loadReplyMetricsHistory } from "@/lib/placements/reply-metrics-read";
 
 /**
  * PostgREST answers at most 1,000 rows a request and does not say it cut the
@@ -195,5 +197,60 @@ describe("loadSiteMetrics past 1,000 rows", () => {
     const byArticle = await loadSiteMetrics(client(db), SITE, day(0));
     expect(byArticle.size).toBe(70);
     for (const days of byArticle.values()) expect(new Set(days.map((d) => d.capturedOn)).size).toBe(30);
+  });
+});
+
+describe("the AI checks behind Growth past 1,000 rows", () => {
+  const now = new Date("2026-03-01T12:00:00Z");
+  // 1,300 answers in the current week, the oldest of them the only cited one.
+  const seed = () =>
+    new FakeSupabase({
+      businesses: [{ id: SITE, name: "Garden Test", website_url: "https://garden.test", aeo_settings: null }],
+      aeo_probes: Array.from({ length: 1300 }, (_, i) => ({
+        id: id(),
+        business_id: SITE,
+        run_id: "run-1",
+        query_id: "q-1",
+        query: "best hose reel",
+        engine: "gemini",
+        status: i === 1299 ? "cited" : "not_cited",
+        cited: i === 1299,
+        sources: [],
+        checked_at: new Date(now.getTime() - i * 60_000).toISOString(),
+      })),
+    });
+
+  it("counts and lists every answer", async () => {
+    const growth = await loadGrowth(client(seed()), SITE, { days: 7, xApiEnabled: false, now, engines: ["gemini"] });
+    expect(growth.ai.engines).toMatchObject([{ engine: "gemini", current: { asks: 1300, cited: 1 } }]);
+    const page = await listAiAnswers(client(seed()), SITE, { days: 7, now });
+    expect(page.total).toBe(1300);
+  });
+
+  it("throws when a page of them cannot be read", async () => {
+    await expect(listAiAnswers(failing(seed(), "aeo_probes", 1), SITE, { days: 7, now })).rejects.toThrow("aeo probes: statement timeout");
+  });
+});
+
+describe("the replies' daily numbers past 1,000 rows", () => {
+  const seed = () =>
+    new FakeSupabase({
+      placement_metrics: Array.from({ length: 30 }, (_, d) =>
+        Array.from({ length: 50 }, (_, r) => ({ target_id: `r-${r}`, business_id: SITE, day: day(d), impressions: d }))
+      ).flat(),
+    });
+  const read = (db: SupabaseClient) => loadReplyMetricsHistory(db, SITE, { days: 60, now: new Date(`${day(30)}T12:00:00Z`) });
+
+  it("reads each reply's every day, newest first", async () => {
+    const history = await read(client(seed()));
+    expect(history?.size).toBe(50);
+    for (const list of history!.values()) {
+      expect(list).toHaveLength(30);
+      expect(list[0].day).toBe(day(29));
+    }
+  });
+
+  it("is unknown when a page cannot be read", async () => {
+    expect(await read(failing(seed(), "placement_metrics", 1))).toBeNull();
   });
 });

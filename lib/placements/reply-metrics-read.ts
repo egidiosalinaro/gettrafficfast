@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readAllRows } from "@/lib/supabase/read-all";
 import { mapReplyMetrics, type ReplyMetrics } from "./reply-metrics";
 
 /**
@@ -46,19 +47,16 @@ export async function loadReplyMetricsHistory(
   if (options.targetIds && options.targetIds.length === 0) return new Map();
   const now = options.now ?? new Date();
   const since = utcDay(new Date(now.getTime() - (options.days ?? LATEST_LOOKBACK_DAYS) * 86_400_000));
-  let query = supabase
-    .from(PLACEMENT_METRICS_TABLE)
-    .select(METRIC_COLUMNS)
-    .eq("business_id", businessId)
-    .gte("day", since)
-    .order("day", { ascending: false })
-    .limit(options.limit ?? 2000);
-  if (options.targetIds) query = query.in("target_id", [...options.targetIds]);
+  const page = (from: number, to: number) => {
+    let query = supabase.from(PLACEMENT_METRICS_TABLE).select(METRIC_COLUMNS).eq("business_id", businessId).gte("day", since);
+    if (options.targetIds) query = query.in("target_id", [...options.targetIds]);
+    // One row a reply a day: the two together settle every tie between pages.
+    return query.order("day", { ascending: false }).order("target_id", { ascending: true }).range(from, to);
+  };
   try {
-    const { data, error } = await query;
-    if (error) return null;
+    const rows = await readAllRows(page, { max: options.limit ?? 2000 });
     const out = new Map<string, ReplyMetrics[]>();
-    for (const row of (data ?? []) as Record<string, unknown>[]) {
+    for (const row of rows) {
       const id = row.target_id as string;
       const list = out.get(id) ?? [];
       list.push(mapReplyMetrics(row));

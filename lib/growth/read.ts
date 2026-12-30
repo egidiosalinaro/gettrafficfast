@@ -161,13 +161,18 @@ async function loadAsks(
   since: string
 ): Promise<Ask[]> {
   const [probes, checks] = await Promise.all([
-    client
-      .from("aeo_probes")
-      .select("engine, status, checked_at")
-      .eq("business_id", businessId)
-      .gte("checked_at", `${since}T00:00:00.000Z`)
-      .order("checked_at", { ascending: false })
-      .limit(MAX_PROBES),
+    readAllRows(
+      (from, to) =>
+        client
+          .from("aeo_probes")
+          .select("engine, status, checked_at")
+          .eq("business_id", businessId)
+          .gte("checked_at", `${since}T00:00:00.000Z`)
+          .order("checked_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "aeo probes", max: MAX_PROBES }
+    ),
     articleIds.length === 0
       ? Promise.resolve([] as Row[])
       : readAllRows(
@@ -183,10 +188,9 @@ async function loadAsks(
           { label: "ai citations", max: MAX_ARTICLE_CHECKS }
         ),
   ]);
-  if (probes.error) throw new Error(`aeo probes: ${probes.error.message}`);
 
   const asks: Ask[] = [];
-  for (const row of (probes.data ?? []) as Row[]) {
+  for (const row of probes) {
     const status = row.status as string;
     const at = str(row.checked_at);
     if (!at || !["cited", "not_cited", "invalid", "error"].includes(status)) continue;
@@ -351,13 +355,18 @@ export async function listAiAnswers(client: SupabaseClient, businessId: string, 
   const articleIds = articles.map((a) => a.id);
 
   const [probes, checks] = await Promise.all([
-    client
-      .from("aeo_probes")
-      .select("id, run_id, query_id, query, engine, status, cited, source_url, position, mentioned, answer_excerpt, sources, error, checked_at")
-      .eq("business_id", businessId)
-      .gte("checked_at", `${window.from}T00:00:00.000Z`)
-      .order("checked_at", { ascending: false })
-      .limit(MAX_PROBES),
+    readAllRows(
+      (from, to) =>
+        client
+          .from("aeo_probes")
+          .select("id, run_id, query_id, query, engine, status, cited, source_url, position, mentioned, answer_excerpt, sources, error, checked_at")
+          .eq("business_id", businessId)
+          .gte("checked_at", `${window.from}T00:00:00.000Z`)
+          .order("checked_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "aeo probes", max: MAX_PROBES }
+    ),
     articleIds.length === 0
       ? Promise.resolve([] as Row[])
       : readAllRows(
@@ -373,10 +382,9 @@ export async function listAiAnswers(client: SupabaseClient, businessId: string, 
           { label: "ai citations", max: MAX_ARTICLE_CHECKS }
         ),
   ]);
-  if (probes.error) throw new Error(`aeo probes: ${probes.error.message}`);
 
   const answers: AiAnswer[] = [];
-  for (const row of (probes.data ?? []) as Row[]) {
+  for (const row of probes) {
     const status = row.status as string;
     const askedAt = str(row.checked_at);
     if (!askedAt || askedAt.slice(0, 10) > window.to || !["cited", "not_cited", "invalid", "error"].includes(status)) continue;

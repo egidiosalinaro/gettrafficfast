@@ -763,8 +763,9 @@ Both bulk reads go to their last page (`readAllRows`,
 `lib/supabase/read-all.ts`): PostgREST answers at most 1,000 rows a request
 and does not say it cut the answer, so a read of daily rows that does not page
 loses its newest days and shows 0 impressions for pages Google shows. Any read
-of `content_metrics`, `ai_citations` or `search_queries` that is not one
-article's goes through it, ordered down to one row. A page that cannot be read
+of `content_metrics`, `ai_citations`, `search_queries`, `aeo_probes` over a
+period or `placement_metrics` that is not one article's goes through it,
+ordered down to one row. A page that cannot be read
 is an error, never "not measured".
 
 - **Overview** (`lib/domain/operating-loop.ts`): the Measure stage prints one
